@@ -4,10 +4,18 @@ Last updated: December 21, 2026
 
 ## Public URLs
 
-- Production site: https://nerdvark-zh4cle.freebuff.site/
-- Preview site: https://nerdvark-zh4cle-preview.freebuff.site/
+- Preview site (public): https://nerdvark-zh4cle-preview.freebuff.site/
+- Production site (unpublished, hidden from non-owners): https://nerdvark-zh4cle.freebuff.site/
 
-Both environments are published and open without a sign-in.
+Only the preview environment is published. It opens without a sign-in. Production is deployed but unpublished, so its URL returns HTTP 404 to the public.
+
+## Share tags
+
+Both `og:image` and `twitter:image` use the public preview share image:
+
+`https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png`
+
+The image is 1200 × 630 pixels.
 
 ## Hosting details
 
@@ -16,7 +24,6 @@ Both environments are published and open without a sign-in.
 - Host: Freebuff Sites (Cloudflare Workers)
 - Preview environment ID: `fc14a37d-96c2-4c72-944a-e58c7eedb7ab`
 - Production environment ID: `af73e7af-597d-42a4-bf67-8635f8b8d17e`
-- Deployed git commit: `aafede6` ("Add deployment files for the public site")
 
 ## Deployment files
 
@@ -27,20 +34,53 @@ Both environments are published and open without a sign-in.
 
 The source files are in the project root. If a source file changes, copy it to `dist/` before deploying.
 
-## Publishing
+## Publishing and hiding
 
 Deploy with the Sites tool using the manifest `freebuff-site.json` and the matching `environment` value (`preview` or `production`). Use a new request ID for each deploy.
 
 A deploy that succeeds is not proof that the site is public. After each deploy, inspect the environment and check that `published` is `true`. If it is `false`, publish that environment with `set_published`.
 
+To hide an environment from non-owners, call `set_published` with `published: false`. This keeps the code, data, and URL. The public URL returns HTTP 404 until the environment is published again.
+
+## Preview publish record
+
+- Latest deploy: December 21, 2026 at 17:15 UTC
+- Preview deploy operation ID: `7ff59631-9176-4e63-b493-97501a52dd6e`
+- Preview deploy request ID: `6ab9d0e4-4eab-415a-b08b-0674f43d8ffd`
+- Preview environment state after deploy: `published: true`
+- This deploy serves share tags that point to the preview share image URL.
+
 ## Production publish record
 
-- Published: December 21, 2026 at 17:01 UTC
-- Production deploy operation ID: `fb41101d-bbc8-4261-b5cc-4023e8f06ee3`
-- Production deploy request ID: `f7619ef7-2f9e-4c12-ba65-feb0751d9d92`
-- Production environment state after deploy: `published: true`
+- First published: December 21, 2026 at 17:01 UTC
+  - Deploy operation ID: `fb41101d-bbc8-4261-b5cc-4023e8f06ee3`
+  - Deploy request ID: `f7619ef7-2f9e-4c12-ba65-feb0751d9d92`
+- Redeployed with the first share-tag update: December 21, 2026 at 17:09 UTC
+  - Deploy operation ID: `0ea4894e-ba4d-4e7e-936e-361ba13da2c1`
+  - Deploy request ID: `ce909b2e-ef4f-41c7-8f58-b44251bdea57`
+- Unpublished and hidden from non-owners: December 21, 2026 at 17:12 UTC
+  - Unpublish operation ID: `dc00efdb-074b-4b1f-af40-5ddb93cf0e2d`
+  - Unpublish request ID: `fc5132d3-cf5e-4f81-9149-53743878d397`
+  - Production environment state after unpublish: `published: false`
+  - `unpublished_at`: `2026-12-21T17:12:00.169Z`
 
 ## Checks on December 21, 2026
+
+### After production was hidden and preview was redeployed
+
+- Production environment: `published: false`; `unpublished_at` is `2026-12-21T17:12:00.169Z`.
+- Public request to `https://nerdvark-zh4cle.freebuff.site/` returned HTTP 404 (`text/plain;charset=UTF-8`).
+- Public request to `https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png` returned HTTP 404.
+- Preview environment: `published: true`.
+- `https://nerdvark-zh4cle-preview.freebuff.site/` returned HTTP 200 (`text/html`).
+- The live preview page has these share tags:
+  - `og:image`: `https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png`
+  - `twitter:image`: `https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png`
+- The preview share image returned HTTP 200 (`image/png`, 166,763 bytes, 1200 × 630 pixels).
+
+### Checks from the first production publish (historical)
+
+These results were recorded while production was published. They no longer describe production, which now returns HTTP 404.
 
 - HTTP checks on `https://nerdvark-zh4cle.freebuff.site/`:
   - `/` returned 200 (`text/html`, 31,068 bytes)
