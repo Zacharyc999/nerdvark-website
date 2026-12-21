@@ -1,0 +1,9 @@
+{
+  "name": "nerdvark-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Marketing site and interactive sample-run lab for Nerdvark, the AI agent that digs deeper.",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
