@@ -1663,7 +1663,9 @@ The installer is an owner-only download. The public repository does **not** uplo
 artifact. Until the private repository and secret exist, the Windows workflow builds and tests the
 installer and then fails with a clear message naming the missing secret.
 
-1. Create a **private** GitHub repository `Zacharyc999/nerdvark-hub-desktop-releases` (empty is fine).
+1. Create a **private** GitHub repository `Zacharyc999/nerdvark-hub-desktop-releases`. Empty is fine:
+   the publish step adds an initial `README.md` commit automatically when the repository is empty,
+   because GitHub cannot create a release in an empty repository.
 2. Create a GitHub **fine-grained personal access token** for `Zacharyc999` with repository access
    **Only select repositories** → `Zacharyc999/nerdvark-hub-desktop-releases`, permission
    **Contents: Read and write** (`Metadata: Read-only` is automatic). Set an expiration you will renew.
@@ -1680,7 +1682,10 @@ installer and then fails with a clear message naming the missing secret.
 
 Workflow failure messages: missing secret → `Missing HUB_DESKTOP_RELEASE_TOKEN secret`; missing or
 inaccessible private repository or insufficient token → `Private release repository not reachable`
-(naming the repository). The publish step does not run on pull requests.
+(naming the repository); empty repository whose README commit cannot be created → `Could not
+initialize empty release repository`; release creation or upload error → `Could not publish release`
+or `Could not upload installer`. If the repository is empty, the publish step first adds an initial
+`README.md` commit through the GitHub Contents API. The publish step does not run on pull requests.
 
 ### Cloudflare and Porkbun: move DNS and create the named tunnel
 
