@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeHubAddress, validateTunnelToken } from '../src/settings.js';
+import { normalizeHubAddress, validateSiteGithubToken, validateTunnelToken } from '../src/settings.js';
 
 test('normalizeHubAddress accepts the documented example and keeps the domain a setting', () => {
   assert.deepEqual(normalizeHubAddress('hub.nerdvark.com'), {
@@ -60,5 +60,17 @@ test('validateTunnelToken accepts Cloudflare-like tokens and rejects junk', () =
     const result = validateTunnelToken(input);
     assert.equal(result.ok, false, `expected rejection for length ${input.length}`);
     assert.match(result.error, /token/i);
+  }
+});
+
+test('validateSiteGithubToken accepts fine-grained and classic GitHub tokens and rejects junk', () => {
+  const fineGrained = `github_pat_${'A1b2_'.repeat(10)}`;
+  const classic = `ghp_${'a1B2'.repeat(10)}`;
+  assert.deepEqual(validateSiteGithubToken(`  ${fineGrained}  `), { ok: true, token: fineGrained });
+  assert.deepEqual(validateSiteGithubToken(classic), { ok: true, token: classic });
+  for (const input of ['', 'short', 'ghp_short', `github_pat_${'a'.repeat(9)}`, 'github_pat_has space and is long enough', `github_pat_${'a'.repeat(513)}`, 'not-a-token-but-long-enough-to-fail']) {
+    const result = validateSiteGithubToken(input);
+    assert.equal(result.ok, false, `expected rejection for length ${String(input).length}`);
+    assert.match(result.error, /GitHub|token/i);
   }
 });

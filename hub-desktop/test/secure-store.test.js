@@ -35,6 +35,7 @@ test('HubSecureStore starts with safe defaults when files are missing', async (t
     hubAddress: '',
     autoStart: true,
     tunnelToken: '',
+    siteGithubToken: '',
     ownerSetupCode: ''
   });
 });
@@ -44,11 +45,13 @@ test('HubSecureStore keeps settings in settings.json and secrets encrypted in se
   const backend = fakeBackend();
   const store = new HubSecureStore({ directory, backend });
   const secretToken = 'eyJhIjoiZmFrZS10dW5uZWwtdG9rZW4tZm9yLXRlc3RpbmcifQ==';
+  const siteToken = `github_pat_${'A'.repeat(40)}`;
   const ownerCode = '0123456789abcdef'.repeat(3);
   await store.save({
     hubAddress: 'https://hub.nerdvark.com',
     autoStart: false,
     tunnelToken: secretToken,
+    siteGithubToken: siteToken,
     ownerSetupCode: ownerCode
   });
 
@@ -60,11 +63,14 @@ test('HubSecureStore keeps settings in settings.json and secrets encrypted in se
   assert.equal(settings.autoStart, false);
   assert.equal(settingsText.includes(secretToken), false);
   assert.equal(settingsText.includes(ownerCode), false);
+  assert.equal(settingsText.includes(siteToken), false);
   assert.equal(secretsText.includes(secretToken), false);
+  assert.equal(secretsText.includes(siteToken), false);
   assert.equal(secretsText.includes(ownerCode), false);
   assert.equal(typeof secrets.ciphertext, 'string');
   assert.ok(secrets.ciphertext.length > 20);
   assert.equal(JSON.stringify(settings).includes('tunnelToken'), false);
+  assert.equal(JSON.stringify(settings).includes('siteGithubToken'), false);
   assert.equal(JSON.stringify(settings).includes('ownerSetupCode'), false);
 
   const loaded = await store.load();
@@ -72,6 +78,7 @@ test('HubSecureStore keeps settings in settings.json and secrets encrypted in se
     hubAddress: 'https://hub.nerdvark.com',
     autoStart: false,
     tunnelToken: secretToken,
+    siteGithubToken: siteToken,
     ownerSetupCode: ownerCode
   });
   assert.ok(backend.encryptCalls >= 1);
@@ -108,6 +115,7 @@ test('HubSecureStore tolerates corrupt files and failed decryption', async (t) =
     hubAddress: '',
     autoStart: true,
     tunnelToken: '',
+    siteGithubToken: '',
     ownerSetupCode: ''
   });
 
@@ -116,6 +124,7 @@ test('HubSecureStore tolerates corrupt files and failed decryption', async (t) =
   const loaded = await store.load();
   assert.equal(loaded.hubAddress, 'https://hub.example.org');
   assert.equal(loaded.tunnelToken, '');
+  assert.equal(loaded.siteGithubToken, '');
   assert.equal(loaded.ownerSetupCode, '');
 });
 

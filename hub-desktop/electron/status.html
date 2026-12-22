@@ -51,6 +51,16 @@
       <p id="platform-error" class="message error" role="alert" hidden></p>
     </section>
 
+    <section class="panel">
+      <h2>Site updates</h2>
+      <p class="lede">Open the owner-only Site Updates page for nerdvark.com. It opens in this app; <strong>Open in browser</strong> is the fallback.</p>
+      <div class="row gap action-row">
+        <button id="open-site-updates" type="button" class="primary" disabled>Site Updates</button>
+        <button id="open-site-updates-browser" type="button" class="secondary" disabled>Open in browser</button>
+      </div>
+      <p id="site-updates-message" class="message info" role="status" hidden></p>
+    </section>
+
     <section id="owner-panel" class="panel owner-panel" hidden>
       <h2>Owner setup code</h2>
       <p class="lede">Copy this code now. On the Hub signup page, enter it in the <strong>Owner setup code</strong> field and create the first account with a passkey. Save the 10 recovery codes the Hub shows you. This app clears the setup code after the owner account exists.</p>
@@ -74,6 +84,19 @@
       <p id="settings-message" class="message info" role="status" hidden></p>
       <button id="save-settings" type="button" class="primary">Save settings</button>
       <p class="hint">Saving new settings restarts the Hub and tunnel. The Hub listens only on <strong>127.0.0.1:8787</strong>.</p>
+    </section>
+
+    <section class="panel">
+      <h2>GitHub token for site updates</h2>
+      <p class="lede">Create one fine-grained GitHub token for <strong>Zacharyc999/nerdvark-website</strong> with <strong>Contents: Read and write</strong>, <strong>Actions: Read-only</strong> and <strong>Metadata: Read-only</strong>. It is stored encrypted on this PC and passed only to the Hub child process. It is never shown in this window or logs.</p>
+      <label for="site-github-token">GitHub token</label>
+      <input id="site-github-token" type="password" placeholder="Paste the fine-grained GitHub token" autocomplete="off" spellcheck="false" maxlength="512">
+      <p class="hint" id="site-token-hint">The token is stored encrypted on this PC with Windows protection. It is passed only to the local Hub child process and is never sent to this page.</p>
+      <div class="row gap action-row">
+        <button id="save-site-token" type="button" class="primary">Save token</button>
+        <button id="clear-site-token" type="button" class="secondary" disabled>Remove token</button>
+      </div>
+      <p id="site-token-message" class="message info" role="status" hidden></p>
     </section>
 
     <section class="panel">

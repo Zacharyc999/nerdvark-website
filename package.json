@@ -5,10 +5,15 @@
   "description": "Nerdvark marketing site with a live AI chat agent, served by a Cloudflare Worker on Freebuff Sites.",
   "scripts": {
     "start": "node server.js",
+    "build": "node scripts/build-site.mjs",
     "test:ui": "node test/byok-ui.mjs",
-    "test:worker": "node --test test/token-savings.test.mjs"
+    "test:worker": "node --test test/token-savings.test.mjs",
+    "test:site": "node --test test/site-build.test.mjs"
   },
   "dependencies": {
     "playwright": "^1.66.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

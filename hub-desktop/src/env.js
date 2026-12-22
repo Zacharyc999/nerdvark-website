@@ -18,6 +18,7 @@ export function buildHubEnv({
   publicDir,
   backupDir,
   ownerSetupCode = '',
+  siteGithubToken = '',
   port = HUB_PORT,
   baseEnv = process.env
 }) {
@@ -46,7 +47,9 @@ export function buildHubEnv({
   delete env.NERDVARK_OWNER_ACCOUNT_IDS;
   delete env.NERDVARK_OWNER_PASSKEYS;
   delete env.NERDVARK_OWNER_CREDENTIALS;
+  delete env.SITE_GITHUB_TOKEN;
   if (ownerSetupCode) env.NERDVARK_OWNER_SETUP_CODE = ownerSetupCode;
+  if (siteGithubToken) env.SITE_GITHUB_TOKEN = siteGithubToken;
   return env;
 }
 
@@ -62,6 +65,7 @@ export function buildCloudflaredEnv({ tunnelToken, baseEnv = process.env }) {
   delete env.NERDVARK_OWNER_ACCOUNT_IDS;
   delete env.NERDVARK_OWNER_PASSKEYS;
   delete env.NERDVARK_OWNER_CREDENTIALS;
+  delete env.SITE_GITHUB_TOKEN;
   return env;
 }
 

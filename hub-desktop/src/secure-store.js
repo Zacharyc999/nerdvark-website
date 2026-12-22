@@ -13,8 +13,9 @@ const writeAtomic = async (file, text) => {
   }
 };
 
-// Settings stay in settings.json. The tunnel token and pending owner setup code
-// stay encrypted in secrets.json through Electron safeStorage (DPAPI on Windows).
+// Settings stay in settings.json. The tunnel token, GitHub site-update token and
+// pending owner setup code stay encrypted in secrets.json through Electron
+// safeStorage (DPAPI on Windows).
 export class HubSecureStore {
   constructor({ directory, backend }) {
     if (!directory || !backend) throw new Error('HubSecureStore needs a directory and an encryption backend.');
@@ -56,18 +57,20 @@ export class HubSecureStore {
       hubAddress: typeof settings.hubAddress === 'string' ? settings.hubAddress : '',
       autoStart: settings.autoStart !== false,
       tunnelToken: typeof secrets.tunnelToken === 'string' ? secrets.tunnelToken : '',
+      siteGithubToken: typeof secrets.siteGithubToken === 'string' ? secrets.siteGithubToken : '',
       ownerSetupCode: typeof secrets.ownerSetupCode === 'string' ? secrets.ownerSetupCode : ''
     };
   }
 
   async save(state) {
     if (!(await this.isAvailable())) {
-      throw new Error('Operating system encryption is not available, so the app will not save the tunnel token or owner setup code. Repair Windows protected storage and try again.');
+      throw new Error('Operating system encryption is not available, so the app will not save the tunnel token, GitHub token or owner setup code. Repair Windows protected storage and try again.');
     }
     const {
       hubAddress = '',
       autoStart = true,
       tunnelToken = '',
+      siteGithubToken = '',
       ownerSetupCode = ''
     } = state || {};
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -78,6 +81,7 @@ export class HubSecureStore {
     }, null, 2)}\n`);
     const ciphertext = await this.backend.encryptString(JSON.stringify({
       tunnelToken: String(tunnelToken || ''),
+      siteGithubToken: String(siteGithubToken || ''),
       ownerSetupCode: String(ownerSetupCode || '')
     }));
     await writeAtomic(this.secretsFile, `${JSON.stringify({ version: 1, ciphertext }, null, 2)}\n`);

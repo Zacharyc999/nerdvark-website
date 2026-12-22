@@ -58,6 +58,14 @@ jobs:
           npm test
           for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$file"; done
 
+      - name: Run Site Updates Hub tests and syntax checks
+        working-directory: hub
+        shell: bash
+        run: |
+          node --check src/site-files.js
+          node --check src/site-updates.js
+          node --test test/site-updates.test.js
+
       - name: Stage Hub, download and verify bundled Node and cloudflared
         shell: pwsh
         run: |

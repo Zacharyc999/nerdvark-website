@@ -863,6 +863,9 @@ button.link-danger:hover:not(:disabled) {
 }
 
 @media (max-width: 860px) {
+  .site-actions button {
+    flex-basis: 100%;
+  }
   .auth-wrap {
     grid-template-columns: 1fr;
     gap: 1.4rem;
@@ -889,6 +892,10 @@ button.link-danger:hover:not(:disabled) {
   .tab {
     font-size: 0.84rem;
     padding: 0.65rem 0.2rem;
+  }
+  .site-preview-result,
+  .site-build-box {
+    padding: 0.7rem;
   }
   .item {
     flex-direction: column;
@@ -1091,7 +1098,102 @@ button.link-danger:hover:not(:disabled) {
 .badge.removed::before {
   background: #868e96;
 }
+.badge.failed {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: #ebb9b3;
+}
 #new-logins-card,
 #actions-card {
   margin-top: 1.25rem;
+}
+.site-updates-card {
+  margin-bottom: 1.25rem;
+  scroll-margin-top: 1rem;
+}
+.site-updates-card .card-head code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.86em;
+}
+.site-updates-card input[type="file"] {
+  padding: 0.5rem;
+  background: #faf8f2;
+}
+.site-preview-result {
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem 0.95rem;
+  background: #fbfaf6;
+}
+.site-preview-result h3,
+.site-build-box h3,
+.site-log-heading {
+  margin-top: 0;
+  font-size: 1rem;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.site-preview-table {
+  margin: 0.4rem 0 0;
+  background: #ffffff;
+}
+.site-preview-table th,
+.site-preview-table td {
+  font-size: 0.88rem;
+}
+.site-path {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.site-actions {
+  margin-top: 0.8rem;
+}
+.site-actions button {
+  flex: 1 1 200px;
+}
+.site-build-box {
+  margin-top: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem 0.95rem;
+  background: #fbfaf6;
+}
+.site-build-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+.site-build-head h3 {
+  margin: 0;
+}
+.site-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+}
+.site-log-heading {
+  margin-top: 1.25rem;
+}
+.site-log-link {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+  .site-actions button {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .site-preview-result,
+  .site-build-box {
+    padding: 0.7rem;
+  }
 }

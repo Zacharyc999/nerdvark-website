@@ -24,7 +24,7 @@ import {
   LOG_MAX_BYTES
 } from '../src/constants.js';
 import { HubSecureStore } from '../src/secure-store.js';
-import { normalizeHubAddress, validateTunnelToken } from '../src/settings.js';
+import { normalizeHubAddress, validateSiteGithubToken, validateTunnelToken } from '../src/settings.js';
 import { generateOwnerSetupCode, isOwnerSetupCodeFormat } from '../src/owner-format.js';
 import {
   buildCloudflaredEnv,
@@ -74,8 +74,9 @@ const cloudflaredExe = app.isPackaged
 
 let tray = null;
 let statusWindow = null;
+let siteUpdatesWindow = null;
 let store = null;
-let state = { hubAddress: '', autoStart: true, tunnelToken: '', ownerSetupCode: '' };
+let state = { hubAddress: '', autoStart: true, tunnelToken: '', siteGithubToken: '', ownerSetupCode: '' };
 let ownerExists = false;
 let platformError = '';
 let lastEvent = 'Starting…';
@@ -113,7 +114,7 @@ const readableError = (error) => (error instanceof Error && error.message ? erro
 
 const redact = (line) => {
   let out = String(line ?? '');
-  for (const secret of [state.tunnelToken, state.ownerSetupCode]) {
+  for (const secret of [state.tunnelToken, state.siteGithubToken, state.ownerSetupCode]) {
     if (secret && secret.length >= 8) out = out.split(secret).join('[redacted]');
   }
   return out.replace(/eyJ[A-Za-z0-9_-]{24,}/g, '[redacted-token]');
@@ -248,6 +249,7 @@ function buildSnapshot() {
     appName: APP_NAME,
     hubAddress: state.hubAddress || '',
     tunnelTokenSaved: tokenSaved,
+    siteGithubTokenSaved: Boolean(state.siteGithubToken),
     autoStart: autoStartEnabled(),
     ownerSetupCode: state.ownerSetupCode || '',
     ownerExists,
@@ -340,6 +342,16 @@ function updateTrayMenu() {
       click: () => { openHub(); }
     },
     {
+      label: 'Site Updates',
+      enabled: Boolean(state.hubAddress),
+      click: () => { openSiteUpdates(); }
+    },
+    {
+      label: 'Open Site Updates in browser',
+      enabled: Boolean(state.hubAddress),
+      click: () => { openSiteUpdates({ external: true }); }
+    },
+    {
       label: 'Copy address',
       enabled: Boolean(state.hubAddress),
       click: () => { copyAddress(); }
@@ -388,6 +400,78 @@ function openHub() {
   }
 }
 
+function openSiteUpdates({ external = false } = {}) {
+  if (!state.hubAddress) return false;
+  let targetUrl;
+  try {
+    const base = new URL(state.hubAddress);
+    if (base.protocol !== 'https:') return false;
+    targetUrl = new URL('/admin#site-updates', base.origin);
+  } catch {
+    return false;
+  }
+  if (external) {
+    shell.openExternal(targetUrl.href).catch(() => {});
+    lastEvent = 'Opened Site Updates in your browser.';
+    broadcast();
+    return true;
+  }
+  if (siteUpdatesWindow && !siteUpdatesWindow.isDestroyed()) {
+    siteUpdatesWindow.show();
+    siteUpdatesWindow.focus();
+    if (siteUpdatesWindow.webContents.getURL() !== targetUrl.href) {
+      siteUpdatesWindow.loadURL(targetUrl.href).catch(() => {});
+    }
+    return true;
+  }
+  siteUpdatesWindow = new BrowserWindow({
+    width: 1080,
+    height: 900,
+    minWidth: 520,
+    minHeight: 620,
+    title: `Site Updates · ${APP_NAME}`,
+    icon: iconPath,
+    backgroundColor: '#f4f1e9',
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  });
+  siteUpdatesWindow.setMenuBarVisibility(false);
+  siteUpdatesWindow.webContents.setWindowOpenHandler(({ url: raw }) => {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(parsed.href).catch(() => {});
+    } catch {
+      // Ignore malformed links.
+    }
+    return { action: 'deny' };
+  });
+  siteUpdatesWindow.webContents.on('will-navigate', (event, raw) => {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.origin !== targetUrl.origin) {
+        event.preventDefault();
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(parsed.href).catch(() => {});
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+  siteUpdatesWindow.once('ready-to-show', () => siteUpdatesWindow.show());
+  siteUpdatesWindow.on('closed', () => { siteUpdatesWindow = null; });
+  siteUpdatesWindow.loadURL(targetUrl.href).catch(() => {
+    lastEvent = 'Could not open Site Updates in the app window. Use Open in browser.';
+    broadcast();
+  });
+  lastEvent = 'Opening Site Updates…';
+  broadcast();
+  return true;
+}
+
 function copyAddress() {
   if (!state.hubAddress) return { ok: false, error: 'Set up the Hub address first.' };
   clipboard.writeText(state.hubAddress);
@@ -401,6 +485,7 @@ async function persistState() {
     hubAddress: state.hubAddress,
     autoStart: autoStartEnabled(),
     tunnelToken: state.tunnelToken,
+    siteGithubToken: state.siteGithubToken,
     ownerSetupCode: state.ownerSetupCode
   });
 }
@@ -495,7 +580,8 @@ function startHub() {
     dbPath: paths.dbPath,
     publicDir: path.join(hubDir, 'public'),
     backupDir: paths.backupDir,
-    ownerSetupCode: state.ownerSetupCode
+    ownerSetupCode: state.ownerSetupCode,
+    siteGithubToken: state.siteGithubToken
   });
   hubSupervisor = new ProcessSupervisor({
     name: 'Hub',
@@ -557,6 +643,18 @@ async function stopTunnel() {
   if (supervisor) await supervisor.stop();
   tunnelProcess = { state: 'stopped', error: '' };
   tunnelHealth = { ok: false, error: '', checkedAt: null };
+}
+
+async function restartHubOnly() {
+  await stopHub();
+  hubHealth = { ok: false, error: '', checkedAt: null };
+  if (!state.hubAddress) {
+    broadcast();
+    return;
+  }
+  startHub();
+  scheduleSoon(() => pollHubHealth(), 400);
+  broadcast();
 }
 
 async function restartServices() {
@@ -755,6 +853,41 @@ ipcMain.handle('hub:backup-now', async () => runBackupNow({ manual: true }));
 
 ipcMain.handle('hub:open-hub', () => ({ ok: openHub() }));
 
+ipcMain.handle('hub:open-site-updates', () => ({ ok: openSiteUpdates() }));
+
+ipcMain.handle('hub:open-site-updates-browser', () => ({ ok: openSiteUpdates({ external: true }) }));
+
+ipcMain.handle('hub:save-site-token', async (_event, input) => {
+  const checked = validateSiteGithubToken(input && input.token);
+  if (!checked.ok) return { ok: false, error: checked.error, field: 'siteToken' };
+  const previous = state;
+  state = { ...state, siteGithubToken: checked.token };
+  const error = await saveStateOrReport();
+  if (error) {
+    state = previous;
+    return { ok: false, error };
+  }
+  lastEvent = 'GitHub token saved encrypted. Restarting the Hub with it…';
+  broadcast();
+  await restartHubOnly();
+  return { ok: true };
+});
+
+ipcMain.handle('hub:clear-site-token', async () => {
+  if (!state.siteGithubToken) return { ok: true };
+  const previous = state;
+  state = { ...state, siteGithubToken: '' };
+  const error = await saveStateOrReport();
+  if (error) {
+    state = previous;
+    return { ok: false, error };
+  }
+  lastEvent = 'GitHub token removed. Restarting the Hub without it…';
+  broadcast();
+  await restartHubOnly();
+  return { ok: true };
+});
+
 ipcMain.handle('hub:copy-address', () => copyAddress());
 
 ipcMain.handle('hub:copy-owner-code', () => {
@@ -781,13 +914,13 @@ if (!app.requestSingleInstanceLock()) {
     };
     store = new HubSecureStore({ directory: profileDir, backend: encryptionBackend });
     if (SMOKE_MODE) {
-      state = { hubAddress: SMOKE_ADDRESS, autoStart: false, tunnelToken: '', ownerSetupCode: '' };
+      state = { hubAddress: SMOKE_ADDRESS, autoStart: false, tunnelToken: '', siteGithubToken: '', ownerSetupCode: '' };
       await prepareOwnerSetupCode();
     } else {
       try {
         state = await store.load();
       } catch {
-        state = { hubAddress: '', autoStart: true, tunnelToken: '', ownerSetupCode: '' };
+        state = { hubAddress: '', autoStart: true, tunnelToken: '', siteGithubToken: '', ownerSetupCode: '' };
       }
       await prepareOwnerSetupCode();
     }

@@ -104,9 +104,13 @@ export async function runHubSmokeTest({
     ownerCode: document.getElementById('owner-code')?.textContent || '',
     openDisabled: Boolean(document.getElementById('open-hub')?.disabled),
     copyDisabled: Boolean(document.getElementById('copy-address')?.disabled),
+    siteUpdatesDisabled: Boolean(document.getElementById('open-site-updates')?.disabled),
+    siteUpdatesBrowserDisabled: Boolean(document.getElementById('open-site-updates-browser')?.disabled),
+    siteTokenType: document.getElementById('site-github-token')?.type || '',
+    siteTokenPlaceholder: document.getElementById('site-github-token')?.placeholder || '',
     autoStartChecked: Boolean(document.getElementById('auto-start')?.checked),
     backupPath: document.getElementById('backup-path')?.textContent || '',
-    bridgeOk: ['getState', 'saveSettings', 'setAutoStart', 'backupNow', 'openHub', 'copyAddress', 'copyOwnerCode', 'onState']
+    bridgeOk: ['getState', 'saveSettings', 'setAutoStart', 'backupNow', 'openHub', 'openSiteUpdates', 'openSiteUpdatesInBrowser', 'saveSiteToken', 'clearSiteToken', 'copyAddress', 'copyOwnerCode', 'onState']
       .every((key) => typeof window.hubBridge?.[key] === 'function'),
     noNodeGlobals: typeof require === 'undefined' && typeof process === 'undefined' && typeof Buffer === 'undefined'
   }))()`);
@@ -120,13 +124,16 @@ export async function runHubSmokeTest({
   assert(statusUi.publicAddress === 'https://hub.nerdvark.com', 'Public address box is wrong.');
   assert(statusUi.ownerVisible && statusUi.ownerCode === ownerCode, 'Owner setup code was not shown in the status window.');
   assert(!statusUi.openDisabled && !statusUi.copyDisabled, 'Open Hub or Copy address should be enabled.');
+  assert(!statusUi.siteUpdatesDisabled && !statusUi.siteUpdatesBrowserDisabled, 'Site Updates buttons should be enabled.');
+  assert(statusUi.siteTokenType === 'password', 'GitHub token field is not a password field.');
+  assert(statusUi.siteTokenPlaceholder.includes('GitHub'), 'GitHub token placeholder is missing.');
   assert(statusUi.autoStartChecked === false, 'Smoke profile should have Start with Windows off.');
   assert(statusUi.backupPath === paths.backupDir, 'Backup folder path is not shown.');
   assert(statusUi.bridgeOk && statusUi.noNodeGlobals, 'Preload bridge or renderer isolation check failed.');
   log('[electron-smoke] status window rendered with sandboxed preload bridge');
 
   const trayLabels = getTrayLabels();
-  for (const required of ['Open Hub', 'Copy address', 'Backup now', 'Start with Windows', 'Quit']) {
+  for (const required of ['Open Hub', 'Site Updates', 'Open Site Updates in browser', 'Copy address', 'Backup now', 'Start with Windows', 'Quit']) {
     assert(trayLabels.includes(required), `Tray menu item missing: ${required}`);
   }
   assert(trayLabels.some((label) => label.startsWith('Nerdvark Hub:')), 'Tray status line is missing.');
@@ -147,6 +154,7 @@ export async function runHubSmokeTest({
   const loaded = await store.load();
   assert(loaded.hubAddress === 'https://hub.nerdvark.com', 'SecureStore did not restore the Hub address.');
   assert(loaded.ownerSetupCode === ownerCode, 'SecureStore did not restore the owner setup code.');
+  assert(loaded.siteGithubToken === '', 'Fresh profile should have no GitHub token.');
   log('[electron-smoke] settings and encrypted secrets stored correctly');
 
   assert((await checkOwner()) === false, 'A fresh database should not have an owner yet.');
@@ -159,6 +167,46 @@ export async function runHubSmokeTest({
   const rejectedToken = await execute(statusWin, `window.hubBridge.saveSettings({ hubAddress: 'https://hub.nerdvark.com', tunnelToken: '' })`);
   assert(rejectedToken && rejectedToken.ok === false && rejectedToken.field === 'token', 'Missing tunnel token was not rejected by the bridge.');
   log('[electron-smoke] settings bridge rejects invalid addresses and missing tokens');
+
+  const rejectedSiteToken = await execute(statusWin, `window.hubBridge.saveSiteToken({ token: 'not-a-github-token' })`);
+  assert(rejectedSiteToken && rejectedSiteToken.ok === false && rejectedSiteToken.field === 'siteToken', 'Invalid GitHub token was not rejected by the bridge.');
+  assert(getSnapshot().siteGithubTokenSaved === false, 'Invalid GitHub token changed the saved state.');
+  assert(!('siteGithubToken' in getSnapshot()), 'Snapshot must expose only the saved flag, not the GitHub token.');
+
+  const fakeSiteToken = 'github_pat_' + 'A'.repeat(40);
+  const tokenGenerationBefore = getSnapshot().hub.generation;
+  const savedSiteToken = await execute(statusWin, `window.hubBridge.saveSiteToken({ token: ${JSON.stringify(fakeSiteToken)} })`);
+  assert(savedSiteToken && savedSiteToken.ok === true, 'Saving a valid GitHub token failed.');
+  await waitFor(() => {
+    const current = getSnapshot();
+    return current.siteGithubTokenSaved === true
+      && current.hub.generation > tokenGenerationBefore
+      && current.hub.ok === true;
+  }, 'GitHub token save and Hub restart', 30000);
+  const tokenSnapshot = getSnapshot();
+  assert(tokenSnapshot.siteGithubTokenSaved === true, 'GitHub token saved flag was not set.');
+  assert(!('siteGithubToken' in tokenSnapshot), 'Snapshot leaked the GitHub token property.');
+  assert(!JSON.stringify(tokenSnapshot).includes(fakeSiteToken), 'Snapshot leaked the GitHub token value.');
+  const tokenUi = await execute(statusWin, `(() => ({ text: document.body.innerText, placeholder: document.getElementById('site-github-token')?.placeholder || '' }))()`);
+  assert(!tokenUi.text.includes(fakeSiteToken), 'The GitHub token appeared in the status window text.');
+  assert(tokenUi.placeholder.includes('Saved on this device only'), 'Saved GitHub token placeholder is missing.');
+  const storedAfterSiteToken = await store.load();
+  assert(storedAfterSiteToken.siteGithubToken === fakeSiteToken, 'SecureStore did not restore the GitHub token.');
+  const secretsAfterSiteToken = await fs.readFile(`${profileDir}/secrets.json`, 'utf8');
+  assert(!secretsAfterSiteToken.includes(fakeSiteToken), 'secrets.json stored the GitHub token in plain text.');
+  log('[electron-smoke] GitHub token saved encrypted, hidden from the window and snapshot, and Hub restarted');
+
+  const clearGenerationBefore = getSnapshot().hub.generation;
+  const clearedSiteToken = await execute(statusWin, `window.hubBridge.clearSiteToken()`);
+  assert(clearedSiteToken && clearedSiteToken.ok === true, 'Clearing the GitHub token failed.');
+  await waitFor(() => {
+    const current = getSnapshot();
+    return current.siteGithubTokenSaved === false
+      && current.hub.generation > clearGenerationBefore
+      && current.hub.ok === true;
+  }, 'GitHub token clear and Hub restart', 30000);
+  assert((await store.load()).siteGithubToken === '', 'GitHub token was not removed from secrets.json.');
+  log('[electron-smoke] GitHub token removed and Hub restarted without it');
 
   const backup = await backupNow();
   assert(backup && backup.ok === true, `Backup failed: ${backup && backup.error ? backup.error : 'unknown error'}`);

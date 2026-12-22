@@ -1,6 +1,7 @@
 const HOSTNAME_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const TUNNEL_TOKEN_PATTERN = /^[A-Za-z0-9+/=_-]+$/;
+const SITE_GITHUB_TOKEN_PATTERN = /^(?:github_pat_[A-Za-z0-9_]{20,500}|ghp_[A-Za-z0-9]{20,500})$/;
 
 // Accepts a hostname or a full HTTPS address and returns the exact origin.
 // The Hub address stays a setting; no domain is built in.
@@ -55,6 +56,17 @@ export function validateTunnelToken(input) {
   }
   if (token.length < 20 || token.length > 8192 || !TUNNEL_TOKEN_PATTERN.test(token)) {
     return { ok: false, error: 'That does not look like a Cloudflare Tunnel token. Copy the whole token from Cloudflare and paste it again.' };
+  }
+  return { ok: true, token };
+}
+
+export function validateSiteGithubToken(input) {
+  const token = String(input ?? '').trim();
+  if (!token) {
+    return { ok: false, error: 'Paste the GitHub token first.' };
+  }
+  if (token.length < 20 || token.length > 512 || !SITE_GITHUB_TOKEN_PATTERN.test(token)) {
+    return { ok: false, error: 'That does not look like a GitHub fine-grained token. Copy the whole token from GitHub and paste it again.' };
   }
   return { ok: true, token };
 }

@@ -15,6 +15,7 @@
     <nav class="topnav" aria-label="Main">
       <a href="/">Account</a>
       <a href="/admin" class="active" aria-current="page">Owner admin</a>
+      <a href="/admin#site-updates">Site updates</a>
     </nav>
   </header>
 
@@ -44,6 +45,60 @@
           <p id="recheck-status" class="muted">Checking…</p>
         </div>
         <button type="button" class="primary" id="recheck-button">Confirm with passkey</button>
+      </section>
+
+      <section class="card site-updates-card" id="site-updates" aria-labelledby="site-updates-heading">
+        <div class="card-head">
+          <div>
+            <h2 id="site-updates-heading">Site updates</h2>
+            <p class="muted">Update nerdvark.com from here. A file or zip is previewed first, then committed to <code>main</code>; the Cloudflare Pages workflow deploys it.</p>
+          </div>
+          <button type="button" class="secondary" id="site-refresh-button">Refresh</button>
+        </div>
+        <p id="site-token-status" class="message info" role="status">Checking the GitHub token…</p>
+        <p id="site-message" class="message" role="status" hidden></p>
+
+        <label for="site-file">Choose a site file or zip</label>
+        <input id="site-file" type="file" accept=".zip,.html,.js,.css,.svg,.txt,.xml,.png,.jpg,.jpeg,.webp,.ico,.woff,.woff2,font/*,image/*">
+        <p class="hint">Limits: upload 25 MB, unpacked total 25 MB, 200 files, 10 MB per file. Allowed: root site files (<code>index.html</code>, <code>app.js</code>, <code>styles.css</code>, <code>worker.js</code>, and the other root site files) plus files inside <code>assets/</code>. Zips must be plain, unencrypted zips with no hidden files or symlinks. Repo files such as <code>.github/</code>, <code>hub/</code>, <code>package.json</code> and <code>wrangler.jsonc</code> are blocked.</p>
+
+        <div id="site-preview-result" class="site-preview-result" hidden>
+          <h3>Preview</h3>
+          <p id="site-preview-summary" class="muted"></p>
+          <div class="table-wrap">
+            <table class="guide-table site-preview-table">
+              <thead>
+                <tr><th scope="col">Path</th><th scope="col">Change</th><th scope="col">Size</th></tr>
+              </thead>
+              <tbody id="site-preview-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <label for="site-commit-message">Commit message</label>
+        <input id="site-commit-message" type="text" maxlength="300" placeholder="Update site files from Nerdvark Hub" autocomplete="off" disabled>
+        <div class="row site-actions">
+          <button type="button" class="primary" id="site-update-button" disabled>Update site</button>
+          <button type="button" class="secondary" id="site-rollback-button" disabled>Roll back last update</button>
+        </div>
+        <p id="site-rollback-reason" class="hint"></p>
+
+        <div id="site-build-box" class="site-build-box" hidden>
+          <div class="site-build-head">
+            <h3>Latest update status</h3>
+            <span id="site-build-badge" class="badge offline">Unknown</span>
+          </div>
+          <p id="site-build-summary" class="muted"></p>
+          <p id="site-build-message"></p>
+          <p class="site-links">
+            <a id="site-commit-link" href="#" target="_blank" rel="noopener noreferrer" hidden>View commit on GitHub</a>
+            <a id="site-build-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Open workflow run in GitHub</a>
+          </p>
+        </div>
+
+        <h3 class="site-log-heading">Update log</h3>
+        <ul id="site-update-log" class="list audit"></ul>
+        <p id="site-log-empty" class="empty" hidden>No site updates yet.</p>
       </section>
 
       <div class="grid admin-grid">

@@ -28,9 +28,11 @@ test('buildHubEnv uses the approved Hub settings and strips inherited secrets', 
     publicDir,
     backupDir: 'C:\\Users\\Zach\\AppData\\Roaming\\Nerdvark Hub\\backups',
     ownerSetupCode: 'a'.repeat(48),
+    siteGithubToken: `github_pat_${'T'.repeat(30)}`,
     baseEnv: {
       PATH: '/usr/bin',
       TUNNEL_TOKEN: 'should-not-leak',
+      SITE_GITHUB_TOKEN: 'old-site-token',
       NERDVARK_OWNER_SETUP_CODE: 'old-code',
       NERDVARK_OWNER_IDS: 'old-owner',
       NERDVARK_OWNER_ACCOUNT_IDS: 'old-owner-id',
@@ -53,6 +55,7 @@ test('buildHubEnv uses the approved Hub settings and strips inherited secrets', 
   assert.equal(env.BACKUP_KEEP, '7');
   assert.equal(env.TRUST_PROXY, '1');
   assert.equal(env.NERDVARK_OWNER_SETUP_CODE, 'a'.repeat(48));
+  assert.equal(env.SITE_GITHUB_TOKEN, `github_pat_${'T'.repeat(30)}`);
   assert.equal(env.PATH, '/usr/bin');
   for (const stripped of [
     'TUNNEL_TOKEN',
@@ -78,9 +81,21 @@ test('buildHubEnv only supplies the owner setup code when one is pending', () =>
     baseEnv: { NERDVARK_OWNER_SETUP_CODE: 'must-be-removed' }
   });
   assert.equal(Object.hasOwn(env, 'NERDVARK_OWNER_SETUP_CODE'), false);
+  assert.equal(Object.hasOwn(env, 'SITE_GITHUB_TOKEN'), false);
   assert.equal(env.RP_ID, 'hub.example.org');
   assert.equal(env.HUB_ORIGIN, 'https://hub.example.org');
   assert.equal(env.PORT, '8787');
+});
+
+test('buildHubEnv strips an inherited SITE_GITHUB_TOKEN when no token is saved', () => {
+  const env = buildHubEnv({
+    origin: 'https://hub.example.org',
+    dbPath: '/tmp/hub.sqlite',
+    publicDir: '/tmp/public',
+    backupDir: '/tmp/backups',
+    baseEnv: { PATH: '/usr/bin', SITE_GITHUB_TOKEN: 'must-not-pass' }
+  });
+  assert.equal(Object.hasOwn(env, 'SITE_GITHUB_TOKEN'), false);
 });
 
 test('buildCloudflaredEnv passes the tunnel token only through TUNNEL_TOKEN', () => {
@@ -91,10 +106,12 @@ test('buildCloudflaredEnv passes the tunnel token only through TUNNEL_TOKEN', ()
       NERDVARK_OWNER_SETUP_CODE: 'owner-code-must-not-leak',
       NERDVARK_OWNER_SETUP_CODES: 'more-owner-codes',
       NERDVARK_OWNER_IDS: 'owner-id',
-      NERDVARK_OWNER_PASSKEYS: 'owner-passkey'
+      NERDVARK_OWNER_PASSKEYS: 'owner-passkey',
+      SITE_GITHUB_TOKEN: 'github-token-must-not-reach-cloudflared'
     }
   });
   assert.equal(env.TUNNEL_TOKEN, 'eyJhIjoidGVzdC10b2tlbi0xMjM0NTY3ODkwYWJjZGVmIn0=');
+  assert.equal(Object.hasOwn(env, 'SITE_GITHUB_TOKEN'), false);
   assert.equal(env.PATH, '/usr/bin');
   assert.equal(Object.hasOwn(env, 'NERDVARK_OWNER_SETUP_CODE'), false);
   assert.equal(Object.hasOwn(env, 'NERDVARK_OWNER_SETUP_CODES'), false);

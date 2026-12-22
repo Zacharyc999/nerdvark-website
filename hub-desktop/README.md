@@ -8,9 +8,9 @@ only to `127.0.0.1:8787`, and connects it to the internet through a named Cloudf
   `cloudflared` as child processes.
 - **Hub address is a setting.** The documented example is `https://hub.nerdvark.com`; the app never
   hardcodes a domain. Passkeys and cookies are tied to the address, so set the final address first.
-- **Secrets are encrypted.** The Cloudflare Tunnel token and the one-time owner setup code are
-  stored in `secrets.json` with Electron `safeStorage` (Windows DPAPI, tied to the Windows user).
-  `settings.json` holds only the Hub address and the Start with Windows flag.
+- **Secrets are encrypted.** The Cloudflare Tunnel token, the GitHub token for Site Updates and the
+  one-time owner setup code are stored in `secrets.json` with Electron `safeStorage` (Windows DPAPI,
+  tied to the Windows user). `settings.json` holds only the Hub address and the Start with Windows flag.
 - **Owner setup is one-time.** While no owner exists, the app shows a 48-character hex setup code,
   passes it to the Hub only while pending, and clears it and restarts the Hub after the Hub SQLite
   database shows an owner or a consumed setup code.
@@ -24,7 +24,7 @@ only to `127.0.0.1:8787`, and connects it to the internet through a named Cloudf
 | --- | --- |
 | App install (per-user, no admin) | `%LOCALAPPDATA%\Programs\Nerdvark Hub\` |
 | Settings | `%APPDATA%\Nerdvark Hub\settings.json` |
-| Encrypted token and pending owner setup code | `%APPDATA%\Nerdvark Hub\secrets.json` |
+| Encrypted tokens (tunnel, GitHub) and pending owner setup code | `%APPDATA%\Nerdvark Hub\secrets.json` |
 | Hub SQLite database | `%APPDATA%\Nerdvark Hub\data\hub.sqlite` |
 | Backups (newest 7 kept) | `%APPDATA%\Nerdvark Hub\backups\hub-*.sqlite` |
 | Logs (rotated at 1 MB to `.old`) | `%APPDATA%\Nerdvark Hub\logs\hub.log`, `tunnel.log` |
@@ -37,7 +37,9 @@ folder manually only if you want a clean start.
 ## What Zach does once (in order)
 
 Do the parts below in this order. Parts A and B can be done in parallel; Part C needs the domain
-active in Cloudflare; Part D needs the installer and the tunnel token; Part E needs Part D online.
+active in Cloudflare; Part D needs the installer and the tunnel token; Part E needs Part D online;
+Parts G and H need the owner account and the Cloudflare zone active. **Until Part G's custom-domain
+cutover, `https://nerdvark.com` keeps running on Freebuff.**
 
 ### Part A — Private release download
 
@@ -156,9 +158,9 @@ app runs on the PC; that is expected.
    **Checking** while it verifies `https://hub.nerdvark.com/healthz`; **Not set** means no token is
    saved yet.
 6. Close the window with the X if you like: the app keeps running in the notification area (tray).
-   Right-click the tray icon for **Open Nerdvark Hub**, **Open Hub**, **Copy address**,
-   **Backup now**, **Start with Windows**, and **Quit**. **Quit** stops the Hub and tunnel; closing
-   the window does not.
+   Right-click the tray icon for **Open Nerdvark Hub**, **Open Hub**, **Site Updates**,
+   **Open Site Updates in browser**, **Copy address**, **Backup now**, **Start with Windows**, and
+   **Quit**. **Quit** stops the Hub and tunnel; closing the window does not.
 
 Changing the address later asks for confirmation because existing passkeys are tied to the old
 address. Leaving the token box blank when saving keeps the saved encrypted token; paste a new token
@@ -176,8 +178,8 @@ only to replace it.
    restarts the Hub without the setup-code environment variable. The Hub badge briefly shows
    Checking/Restarting, then Healthy again. No further setup code is generated while an owner exists.
 5. Open the account page: the owner sees the **Owner admin** button. Open
-   `https://hub.nerdvark.com/admin` and confirm users, devices, settings, sign-ins, and the admin
-   action log load.
+   `https://hub.nerdvark.com/admin` and confirm users, devices, settings, sign-ins, the admin action
+   log, and the owner-only **Site updates** section load.
 6. In a private window, create a second normal account with a passkey and **without** an owner
    setup code. Confirm there is no **Owner admin** button, and opening `/admin` returns HTTP 403
    with **Owner access only** and no admin data. Existing Hub `/admin`, rate-limit, and admin
@@ -203,27 +205,125 @@ only to replace it.
 6. **Start with Windows:** the checkbox is on by default. When enabled, the next sign-in starts the
    app hidden in the tray (`--hidden`). Untick it to stop that.
 7. **Logs:** `%APPDATA%\Nerdvark Hub\logs\hub.log` and `tunnel.log` show process output. The app
-   redacts the tunnel token and owner setup code, but review logs before sharing them anywhere.
+   redacts the tunnel token, GitHub token and owner setup code, but review logs before sharing them anywhere.
 8. **Connector:** in the Connector's status window, enter `https://hub.nerdvark.com` as the Hub
-   address. No site, Hub server, or Connector code changed for this app.
+   address. No Connector code changed for the desktop app.
+
+### Part G — Cloudflare Pages project, secrets and first deploy (the cutover)
+
+The site build is now `npm run build` (`scripts/build-site.mjs`). It copies only the allowlisted
+root site files and `assets/` into `dist/`, copies `worker.js` unchanged to `dist/_worker.js`, and
+leaves `dist/` untracked (it is gitignored). `freebuff-site.json` and `.assetsignore` stay in place
+during the cutover, and the live Freebuff site is not changed. **Until the custom-domain step below,
+`https://nerdvark.com` keeps running on Freebuff.**
+
+1. In the Cloudflare dashboard open **Workers & Pages** → **Create** → **Pages** → **Upload assets**
+   (Direct Upload). Name the project `nerdvark-site`, set the production branch to `main`, and create
+   it. If Cloudflare asks for a first file upload, upload any small placeholder `index.html`; the
+   first workflow run replaces it. (Alternative on the PC from the repository folder:
+   `npx wrangler pages project create nerdvark-site --production-branch=main`.)
+2. Create a Cloudflare API token: avatar → **My Profile** → **API Tokens** → **Create Token** →
+   **Create Custom Token**. Name it `nerdvark-site-pages`. Permissions: **Account** →
+   **Cloudflare Pages** → **Edit**. Account Resources: include your account. Create it and copy the
+   token.
+3. Copy the **Account ID** from the Cloudflare dashboard (Workers & Pages or the account home; it is
+   also in the dashboard URL).
+4. In GitHub `Zacharyc999/nerdvark-website` → **Settings** → **Secrets and variables** → **Actions**
+   → **New repository secret**, add:
+   - `CLOUDFLARE_API_TOKEN` = the token from step 2.
+   - `CLOUDFLARE_ACCOUNT_ID` = the account ID from step 3.
+   Do not put either value in a file or chat.
+5. Optional AI keys for the Pages project: open `nerdvark-site` → **Settings** → **Variables and
+   Secrets** (Production) and add `GEMINI_API_KEY` and `GROQ_API_KEY` (and any other provider keys
+   you want, such as `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `EXA_API_KEY`,
+   `TAVILY_API_KEY`, `SERPER_API_KEY`, `FREEBUFF_API_KEY`). The site works without them because each
+   visitor can save their own keys in Settings / Keys; add these only if you want server-side
+   fallback keys. Never put keys in the repository.
+6. In GitHub open **Actions** → **Site (Cloudflare Pages)** → **Run workflow** → branch `main` →
+   **Run workflow**. It runs `npm run test:worker`, `npm run test:site`, `npm run build`, checks both
+   Cloudflare secrets, then runs `wrangler pages deploy dist --project-name=nerdvark-site
+   --branch=main`. A missing secret stops it with a plain error naming that secret.
+7. Wait for the run to finish green. Open `https://nerdvark-site.pages.dev/` and
+   `https://nerdvark-site.pages.dev/api/health` (expect `{"ok":true,"chat":true}`). Check the home
+   page and live chat with your own browser key.
+8. In Cloudflare **Workers & Pages** → `nerdvark-site` → **Custom domains** → **Set up a custom
+   domain**, enter `nerdvark.com` (and `www.nerdvark.com` if you use it). Cloudflare shows the DNS
+   records to create. In the `nerdvark.com` zone, replace the old website `A`/`AAAA`/`CNAME` records
+   for `@`/`www` with the Pages records Cloudflare shows. Keep email and verification records, and
+   do not touch the `hub` tunnel record. **This DNS change is the cutover:** before it,
+   `nerdvark.com` is still the Freebuff site.
+9. Wait for the custom domain to show **Active**, then open `https://nerdvark.com/` and
+   `https://nerdvark.com/api/health`. Leave `freebuff-site.json` and `.assetsignore` in place for now;
+   Pages does not use them and the old Freebuff site stays untouched until you decide to remove them.
+
+### Part H — GitHub token in the desktop app and first Site Update
+
+1. In GitHub avatar → **Settings** → **Developer settings** → **Personal access tokens** →
+   **Fine-grained tokens** → **Generate new token**. Resource owner: `Zacharyc999`. Repository
+   access: **Only select repositories** → `Zacharyc999/nerdvark-website`. Repository permissions:
+   **Contents: Read and write**, **Actions: Read-only**, **Metadata: Read-only** (automatic). Leave
+   Workflows, Pages and Administration at no access. Pick an expiration and generate the token. Copy
+   it once. Never put it in a file, repository, issue, chat or screenshot.
+2. Open the Nerdvark Hub desktop status window (or tray → **Open Nerdvark Hub**). In **GitHub token
+   for site updates**, paste the token and click **Save token**. It is stored encrypted in
+   `%APPDATA%\Nerdvark Hub\secrets.json` with Windows DPAPI and passed only to the local Hub child
+   process as `SITE_GITHUB_TOKEN`; the Hub restarts and the window shows only the saved placeholder
+   (never the token). **Remove token** clears it and restarts the Hub without it.
+3. Click **Site Updates** in the status window or tray (or **Open in browser** as the fallback). It
+   opens `https://hub.nerdvark.com/admin#site-updates`; sign in as the owner and click **Confirm with
+   passkey** if the passkey bar is locked.
+4. Choose one allowed site file (for example `robots.txt` or `styles.css`), or a plain unencrypted
+   zip with allowed root files and files under `assets/` (one wrapping top-level folder is stripped).
+   Limits: 25 MB upload, 25 MB unpacked total, 200 files, 10 MB per file. Paths are checked against the
+   allowlist; `.github/`, `hub/`, `hub-desktop/`, `connector/`, `package*.json`, `wrangler*`,
+   `freebuff-site.json`, hidden files, symlinks, `..`, absolute paths, backslashes and drive letters
+   are blocked.
+5. Check the preview table (path, New/Changed/Unchanged, size), edit the commit message if wanted,
+   then click **Update site** and confirm. The Hub commits to `main` without force, starts the Pages
+   workflow, and shows the commit SHA and build badge (**Queued** → **Deploying** → **Deployed**).
+   Click **Open workflow run in GitHub** for the workflow log. The update log at the bottom shows
+   updates and rollbacks with time, actor, files and commit links.
+6. Open `https://nerdvark.com/` and confirm your change is live. If GitHub is unreachable or the
+   token is missing or refused, the page shows a plain message and nothing on the site changes. If the
+   Pages workflow fails, the badge shows **Failed** with a link to the workflow run; the commit is on
+   `main` and can be fixed or rolled back.
+
+### Part I — Roll back last update (test once)
+
+1. In **Site updates**, while the last update is still the latest commit on `main`, click **Roll back
+   last update** and confirm. The Hub creates a new commit that restores the files from before that
+   update (it never force-pushes) and starts the Pages workflow again.
+2. Wait for **Deployed**, refresh `https://nerdvark.com/`, and confirm the previous files are back.
+   The log shows the rollback commit and marks the old update **Rolled back**.
+3. If `main` has moved on since the update, rollback refuses with a plain message and changes
+   nothing. Make a new update instead.
 
 ## Using the app day to day
 
 - **Status window:** badges for Hub and Tunnel, public address with **Open Hub** / **Copy address**,
-  current activity line, owner setup panel only while pending, Cloudflare address/token form,
-  **Backup now** with backup and data folder paths, and the Start with Windows checkbox with limits.
+  **Site Updates** and **Open in browser** buttons, current activity line, owner setup panel only
+  while pending, Cloudflare address/tunnel form, **GitHub token for site updates** panel with
+  **Save token** / **Remove token**, **Backup now** with backup and data folder paths, and the Start
+  with Windows checkbox with limits.
 - **Tray menu:** disabled status line (`Nerdvark Hub: Online`, `Tunnel offline`, `Hub not healthy`,
-  or `Setup needed`), **Open Nerdvark Hub**, **Open Hub**, **Copy address**, **Backup now**,
-  **Start with Windows** checkbox, and **Quit**. Clicking the tray icon opens the window.
+  or `Setup needed`), **Open Nerdvark Hub**, **Open Hub**, **Site Updates**, **Open Site Updates in
+  browser**, **Copy address**, **Backup now**, **Start with Windows** checkbox, and **Quit**. Clicking
+  the tray icon opens the window. **Site Updates** opens the Hub admin page in a locked app window;
+  links to other sites open in the default browser, and **Open in browser** is always available.
+- **GitHub token safety:** the token is encrypted with DPAPI in `secrets.json`, never included in
+  the status snapshot or window text, never passed to cloudflared or renderer windows, and passed
+  only to the Hub child process as `SITE_GITHUB_TOKEN`. Saving or removing it restarts only the Hub.
+  Logs redact it along with the tunnel token and owner setup code.
 - **Restart behavior:** the Hub and tunnel restart with increasing backoff (1 s up to 15 s) if they
   exit unexpectedly. Changing settings stops both children and starts them again. On resume from
   sleep the app checks the Hub and restarts the tunnel if it was running.
 - **Single instance:** launching again focuses the existing window.
 - **Settings validation:** the Hub address must be HTTPS with no port, path, query, fragment, or
-  credentials, using a domain name rather than an IP or `localhost`. The token must be 20–8192
-  characters of token-safe characters. A blank token box keeps the saved token.
+  credentials, using a domain name rather than an IP or `localhost`. The tunnel token must be 20–8192
+  characters of token-safe characters. The GitHub token must be a fine-grained `github_pat_...`
+  token (or a classic `ghp_...` token). A blank tunnel token box keeps the saved token.
 - **Encryption unavailable:** if Windows protected storage cannot be used, the app refuses to save
-  the token/code and shows the error rather than writing plaintext.
+  the tunnel token, GitHub token or owner setup code and shows the error rather than writing plaintext.
 
 ### Backups and restore
 
@@ -316,7 +416,18 @@ backups to anyone.
   renderer with strict CSP and no Node globals), `smoke.js` (Electron smoke test).
 - **Core modules:** `hub-desktop/src/` has constants, settings validation, secure store, owner code
   helpers, environment builders, health checks, process supervisor, and backup runner. The Hub in
-  `hub/` is reused unchanged.
+  `hub/` is reused unchanged except for the owner-only Site Updates feature (Hub API, owner admin
+  page and SQLite update log; no site pages or Worker logic changed).
+- **Site Updates and site build:** `scripts/build-site.mjs` builds `dist/` from the allowlisted root
+  site files, `assets/` and `worker.js` → `dist/_worker.js`; `dist/` is gitignored and no longer
+  tracked. `wrangler.jsonc` targets the `nerdvark-site` Pages project with
+  `pages_build_output_dir: "./dist"`. `.github/workflows/site-pages.yml` runs Worker tests and site
+  build tests, builds the site, and Direct Uploads `dist/` to Cloudflare Pages on pushes to `main`
+  and manual runs. `freebuff-site.json` and `.assetsignore` stay in place during cutover. Hub
+  Site Updates uses the GitHub API with a fine-grained token (Contents read/write, Actions
+  read-only, Metadata read-only): preview compares Git blob hashes, commit uses non-force ref updates,
+  branch moves are refused, rollback only works while the update is the latest commit on `main`,
+  and every update or rollback is logged in SQLite and the admin action log.
 - **Bundled runtime:** `runtime/hub` (copy of `hub/src`, `hub/public`, `hub/package.json`,
   `hub/node_modules`), `runtime/bin/node.exe`, and `runtime/bin/cloudflared.exe` are copied into the
   installer's `resources/` folder by electron-builder. `hub-desktop/runtime/` is a build artifact and
@@ -332,10 +443,12 @@ backups to anyone.
   `HOST=127.0.0.1`, `PORT=8787`, `HUB_ORIGIN=https://<configured-domain>`,
   `RP_ID=<configured-domain>`, `RP_NAME=Nerdvark Hub`, `DB_PATH=%APPDATA%\Nerdvark Hub\data\hub.sqlite`,
   `PUBLIC_DIR=<resources>\hub\public`, `BACKUP_DIR=%APPDATA%\Nerdvark Hub\backups`, `BACKUP_KEEP=7`,
-  `TRUST_PROXY=1`, and `NERDVARK_OWNER_SETUP_CODE=<pending code>` only while no owner exists.
-  Inherited `TUNNEL_TOKEN`, Hub domain/version variables, and owner variables are removed first.
-- **Tunnel environment:** `buildCloudflaredEnv` passes the token only as `TUNNEL_TOKEN`;
-  cloudflared is started with `tunnel run`. Hub owner variables are stripped from its environment.
+  `TRUST_PROXY=1`, `NERDVARK_OWNER_SETUP_CODE=<pending code>` only while no owner exists, and
+  `SITE_GITHUB_TOKEN=<saved token>` only when a GitHub token is saved. Inherited `TUNNEL_TOKEN`,
+  `SITE_GITHUB_TOKEN`, Hub domain/version variables, and owner variables are removed first.
+- **Tunnel environment:** `buildCloudflaredEnv` passes the tunnel token only as `TUNNEL_TOKEN`;
+  cloudflared is started with `tunnel run`. Hub owner variables and `SITE_GITHUB_TOKEN` are stripped
+  from its environment.
 - **Owner detection:** a small helper run by the bundled Node opens the SQLite database read-only
   (WAL-safe, with `busy_timeout`) and checks for a `users` row with `role = 'owner'` or a row in
   `owner_setup_consumed`. It never writes to the database. Detection runs at startup and every 5
@@ -344,9 +457,9 @@ backups to anyone.
 - **Health:** Hub `http://127.0.0.1:8787/healthz` is checked every 5 seconds; public
   `<Hub address>/healthz` every 15 seconds (6 second timeout). The public check requires HTTP 200
   JSON with `ok: true` and refuses redirects.
-- **Logs:** child stdout/stderr are copied to size-capped log files with token/code redaction. The
-  token is never passed on a command line, and the owner code is never logged or written to
-  `settings.json`.
+- **Logs:** child stdout/stderr are copied to size-capped log files with tunnel token, GitHub token
+  and owner code redaction. Tokens are never passed on a command line, and the owner code is never
+  logged or written to `settings.json`.
 - **Unsigned build:** `CSC_IDENTITY_AUTO_DISCOVERY=false`. There is no code-signing certificate;
   SmartScreen may warn. Windows 10/11 x64 is required. The app does not auto-update; install a newer
   `Nerdvark-Hub-Setup-<version>.exe` over the existing install, which keeps `%APPDATA%` data.
@@ -359,7 +472,8 @@ that touch `hub-desktop/**`, `hub/**`, or the workflow file, and on manual **Run
 On `windows-latest` it:
 
 1. Installs Hub and desktop dependencies, then runs the desktop tests plus `node --check` syntax
-   checks. (The existing Hub tests (53) run separately in the Linux VM; see below.)
+   checks, then the Site Updates Hub tests (`hub/test/site-updates.test.js`) and syntax checks for
+   the new Hub modules. (The full existing Hub suite runs separately in the Linux VM; see below.)
 2. Copies `hub/src`, `hub/public`, `hub/package.json`, and `hub/node_modules` into
    `hub-desktop/runtime/hub`.
 3. Downloads the pinned Node 24.24.0 win-x64 zip and cloudflared 2026.12.2 Windows amd64 exe, checks
@@ -374,8 +488,9 @@ On `windows-latest` it:
    Menu shortcuts.
 8. Runs the installed app with `--smoke-test --smoke-report <file>`: real Hub on loopback, status
    window render, tray menu, preload isolation, encrypted secrets, owner setup code display and
-   clearing after a seeded owner, Hub restart, validation errors, Backup now, and LAN-unreachable
-   checks.
+   clearing after a seeded owner, GitHub token save/clear through the preload bridge (encrypted,
+   absent from the window and snapshot, Hub restart), validation errors, Backup now, and
+   LAN-unreachable checks.
 9. Runs the installer again over the installed app as the upgrade check, then uninstalls silently
    and confirms the executable and shortcuts are gone while `%APPDATA%\Nerdvark Hub` data is kept.
 10. On non-pull-request runs only, publishes `Nerdvark-Hub-Setup-<version>.exe` with `gh` to the
@@ -396,7 +511,8 @@ for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$f
 ```
 
 - `npm test` runs the built-in Node test suites (settings, secure store, owner code, environment,
-  health, supervisor, backup via the real Hub backup CLI, and a real Hub child on loopback).
+  health, supervisor, backup via the real Hub backup CLI, and a real Hub child on loopback),
+  including GitHub token validation, DPAPI storage and environment isolation tests.
 - `npm run test:electron` (Windows with a desktop session) runs the unpackaged Electron smoke test.
   Without `runtime/bin/cloudflared.exe`, leave the tunnel token blank; the smoke test does not start
   a tunnel. Set `NERDVARK_NODE_EXE` to use a specific Node 24 executable.
@@ -407,11 +523,16 @@ for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$f
 
 Run in this Linux VM on December 22, 2026:
 
-- Desktop Node tests pass (31), including the real Hub child on loopback, live LAN-address rejection,
-  backup CLI keeping 7 copies, owner detection on a real SQLite database, and environment checks.
-- Existing Hub tests pass (53). Syntax checks pass for all desktop JS/CJS files.
-- The pinned Node and cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and the
-  GitHub API asset digest for the 2026.12.2 release.
+- Desktop Node tests pass (33), including GitHub token validation/DPAPI storage and environment
+  isolation, the real Hub child on loopback, live LAN-address rejection, backup CLI keeping 7
+  copies, owner detection on a real SQLite database, and environment checks.
+- Hub tests pass (60, including 7 Site Updates tests for owner gate, passkey re-check, allowlist,
+  zip handling, size/file limits, GitHub mock commit/build/branch-move, rollback and plain errors).
+  Site build tests pass (3), Worker tests pass (5), `npm run build` produces the 15 expected files
+  with `worker.js` copied to `_worker.js`, and YAML parsing passes for both workflows.
+- Syntax checks pass for all desktop JS/CJS files and the new Hub site files. The pinned Node and
+  cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and the GitHub API asset digest
+  for the 2026.12.2 release.
 
 Windows GitHub Actions run `51137145063` on commit `3a5ce35` (December 22, 2026) passed every check
 step: desktop Node tests and syntax checks; bundled Node and cloudflared download, SHA-256 and
@@ -426,17 +547,24 @@ was uploaded to the public repository. The existing Hub tests (53) are not run o
 two pre-existing `admin.test.js` checks fail there; they pass in this Linux VM and Hub code was not
 changed.
 
-Still not verified (needs Zach's PC, a real Cloudflare tunnel, and the private release):
+Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the private release):
 
 - Real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS/Public Hostname, public
   HTTPS `/healthz`, and a real browser passkey signup.
-- Real `/admin` owner view and normal-account 403 in a browser after the desktop owner signup.
+- Real `/admin` owner view, Site Updates upload/preview/commit/build/rollback against GitHub and
+  Cloudflare Pages, and normal-account 403 in a browser after the desktop owner signup.
+- Real Cloudflare Pages project creation, API token permissions, GitHub Actions secrets
+  (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`), first Direct Upload deploy, custom-domain DNS
+  cutover, and live Pages project secrets.
+- Real GitHub fine-grained token save/DPAPI decryption on Windows, commit and rollback in the
+  repository, and the updated Windows job (which now includes Site Updates Hub tests and the
+  GitHub-token Electron smoke steps) has not run on GitHub yet; it needs a new Windows run.
 - Registry login-item behavior when **Start with Windows** is enabled (the smoke profile keeps it
   off).
 - The live private-release publish after `HUB_DESKTOP_RELEASE_TOKEN` and the private repository
   exist.
-- Cloudflare dashboard labels can change slightly; use the fields named above even if the menu
-  wording differs.
+- Cloudflare and GitHub dashboard labels can change slightly; use the fields named above even if
+  the menu wording differs.
 
 ## Limits and notes
 
@@ -447,7 +575,7 @@ Still not verified (needs Zach's PC, a real Cloudflare tunnel, and the private r
 - One PC/one Hub per app data folder. Moving to a new PC: install the app, set the same Hub address
   and tunnel token, and copy `%APPDATA%\Nerdvark Hub\data\hub.sqlite` while the app is stopped if you
   want the existing accounts and data.
-- The token and pending owner setup code are protected by DPAPI for the Windows user on that PC.
-  `settings.json`, the SQLite database, backups, and logs are ordinary user-profile files; keep the
-  Windows account and PC secure.
+- The tunnel token, GitHub token and pending owner setup code are protected by DPAPI for the
+  Windows user on that PC. `settings.json`, the SQLite database, backups, and logs are ordinary
+  user-profile files; keep the Windows account and PC secure.
 - The app is unsigned and has no auto-update. Only download it from the private release repository.
