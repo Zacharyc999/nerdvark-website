@@ -3,33 +3,6 @@ name: Owner admin transfer
 on:
   workflow_dispatch:
     inputs:
-      p1:
-        description: Patch chunk 1
-        required: true
-      p2:
-        description: Patch chunk 2
-        required: true
-      p3:
-        description: Patch chunk 3
-        required: true
-      p4:
-        description: Patch chunk 4
-        required: true
-      p5:
-        description: Patch chunk 5
-        required: true
-      p6:
-        description: Patch chunk 6
-        required: true
-      p7:
-        description: Patch chunk 7
-        required: true
-      p8:
-        description: Patch chunk 8
-        required: true
-      message_b64:
-        description: Commit message in base64
-        required: true
       target_branch:
         description: Branch to update
         required: true
@@ -49,20 +22,18 @@ jobs:
           fetch-depth: 0
       - name: Apply patch and push commit
         env:
-          P1: ${{ inputs.p1 }}
-          P2: ${{ inputs.p2 }}
-          P3: ${{ inputs.p3 }}
-          P4: ${{ inputs.p4 }}
-          P5: ${{ inputs.p5 }}
-          P6: ${{ inputs.p6 }}
-          P7: ${{ inputs.p7 }}
-          P8: ${{ inputs.p8 }}
-          MESSAGE_B64: ${{ inputs.message_b64 }}
           TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
-          printf '%s%s%s%s%s%s%s%s' "$P1" "$P2" "$P3" "$P4" "$P5" "$P6" "$P7" "$P8" | base64 -d | gunzip | git apply --index -
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/${{ github.repository }}/freebuff/owner-admin-transfer-1/.tmp-transfer"
+          : > /tmp/patch.gz
+          for i in 1 2 3 4 5 6 7 8; do
+            curl -fsSL "$base/p$i" >> /tmp/patch.gz
+          done
+          gunzip -c /tmp/patch.gz | git apply --index -
           git write-tree > /tmp/tree
-          printf '%s' "$MESSAGE_B64" | base64 -d > /tmp/message
+          curl -fsSL "$base/message" -o /tmp/message.raw
+          head -c 316 /tmp/message.raw > /tmp/message
           export GIT_AUTHOR_NAME=Zachary
           export GIT_AUTHOR_EMAIL=carnleyzachary@gmail.com
           export GIT_COMMITTER_NAME=Zachary
@@ -70,5 +41,7 @@ jobs:
           export GIT_AUTHOR_DATE="1797949278 +0000"
           export GIT_COMMITTER_DATE="1797949278 +0000"
           NEW_COMMIT=$(git commit-tree "$(cat /tmp/tree)" -p HEAD -F /tmp/message)
+          echo "New commit: $NEW_COMMIT"
+          test "${NEW_COMMIT:0:7}" = "8c742c3"
           git push origin "$NEW_COMMIT:refs/heads/$TARGET_BRANCH"
           echo "Pushed $NEW_COMMIT"
