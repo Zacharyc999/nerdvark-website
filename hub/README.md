@@ -37,7 +37,7 @@ HUB_ORIGIN=http://localhost:8787 npm start
 
 Open `http://localhost:8787`. Data is stored in `hub/data/hub.sqlite` by default.
 
-Environment variables can be placed in `hub/.env` (`npm start` loads it with `--env-file-if-exists`).
+Environment variables can be placed in `hub/.env` (`npm start` loads it with `--env-file-if-exists`). Do not copy the production `.env.example` for a local run: use the inline command above, or set `DB_PATH=./data/hub.sqlite`, `TRUST_PROXY=0`, `HUB_ORIGIN=http://localhost:8787`, and no `RP_ID`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -87,13 +87,17 @@ Passkey-only sign-in stays the same for owners (no password, no email). A recove
 - **Rate limits:** login keeps its IP and per-username limits; admin requests are limited per IP and per owner, passkey re-check prompts are limited per owner, and mutating admin actions have their own per-owner limit.
 - **Owner limits:** owners cannot remove their own account or another owner account. Account self-deletion also removes that account's `login_events`. Used setup code hashes and the admin action log stay.
 
+For a server deploy, `sudo ./deploy.sh hub.example.com` writes a random `NERDVARK_OWNER_SETUP_CODE` into `.env` when it is empty. Read it on the server, sign up once with it, then clear it and restart. Exact server steps are in `../DEPLOYMENT.md`.
+
 ## Deploy on your own server (Docker Compose + Caddy)
 
 1. Point a DNS record (for example `hub.example.com`) at the server. Open ports 80 and 443.
-2. Copy `.env.example` to `.env`. Set `HUB_DOMAIN`, `HUB_ORIGIN=https://hub.example.com` and `RP_ID=hub.example.com`. Add server keys only if you want the Hub to answer without visitor keys (all optional).
-3. Pull the published image `ghcr.io/zacharyc999/nerdvark-hub:latest` (pin a version with `HUB_VERSION=0.2.0` in `.env`) and run `docker compose up -d`. Add `--build` to build from this folder instead. The compose file includes a `/healthz` healthcheck and waits for it before starting Caddy.
-4. Caddy gets a TLS certificate automatically and proxies to the Hub container. The Hub port is not published directly.
-5. Back up the SQLite database with `docker compose exec hub npm run backup` (or `docker compose exec -T hub npm run backup | ...` in cron). It uses `VACUUM INTO`, writes to `/app/data/backups` by default, and keeps the newest 7 copies. Set `BACKUP_KEEP` to change that. Backups stay readable inside the `hub-data` volume. The image is published by `.github/workflows/hub-image.yml` as `ghcr.io/zacharyc999/nerdvark-hub:0.2.0`, `:latest` and a SHA tag. The first push can return `denied` after the blobs upload while GHCR creates the package; rerun the failed job (the second run succeeded here). The package is public here; if yours is private, set its visibility or give the repository write access under the package settings.
+2. From `hub/`, run `chmod +x deploy.sh && sudo ./deploy.sh hub.example.com` with your real Hub domain. The script checks Docker and Docker Compose, copies `.env.example` to `.env` if needed, sets `HUB_DOMAIN`, `HUB_ORIGIN=https://hub.example.com` and `RP_ID=hub.example.com`, generates a random `NERDVARK_OWNER_SETUP_CODE` when empty, pulls the published image, starts the stack, and waits for `/healthz`. It never prints secret values. To edit settings later, use `.env`; see `.env.example` for every variable and comment.
+3. The default Compose deploy pulls the pinned image `ghcr.io/zacharyc999/nerdvark-hub:0.2.0` (override with `HUB_VERSION` in `.env`). To build locally instead, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. The compose file includes a `/healthz` healthcheck and waits for it before starting Caddy.
+4. Caddy gets a TLS certificate automatically and proxies to the Hub container. It sends `X-Forwarded-For` with the real client IP; the Hub runs with `TRUST_PROXY=1` so rate limits and the admin action log use that IP. The Hub port is not published directly.
+5. Sign in with the owner setup code and check `/admin`, then clear the code from `.env` and run `docker compose up -d --force-recreate hub`. Exact first-signup and normal-account checks are in `../DEPLOYMENT.md`.
+6. Back up the SQLite database with `docker compose exec hub npm run backup` and check the files with `docker compose exec hub ls -lh /app/data/backups`. It uses `VACUUM INTO`, writes to `/app/data/backups` by default, and keeps the newest 7 copies (`BACKUP_KEEP`). Backups stay readable inside the `hub-data` volume. The image is published by `.github/workflows/hub-image.yml` as `ghcr.io/zacharyc999/nerdvark-hub:0.2.0`, `:latest` and a SHA tag. The first push can return `denied` after the blobs upload while GHCR creates the package; rerun the failed job (the second run succeeded here). The package is public here; if yours is private, set its visibility or give the repository write access under the package settings.
+7. Connector users enter the real Hub origin (for example `https://hub.example.com`) in the **Hub address** field, or pass `--hub https://hub.example.com` to the CLI. The Hub's `HUB_ORIGIN` must match that origin; pairing links and passkeys use it. The public site has no Hub URL setting and does not link to the Hub.
 
 > Docker, the image build and the backup script are tested in the Hub container workflow. This workspace VM has no Docker, so the container itself was not run here.
 

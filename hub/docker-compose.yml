@@ -1,8 +1,8 @@
 services:
   hub:
-    # Pull the published image or build it from this folder.
-    image: ghcr.io/zacharyc999/nerdvark-hub:${HUB_VERSION:-latest}
-    build: .
+    # Pull the pinned published image by default. To build from this folder, use
+    # docker-compose.build.yml (see README.md).
+    image: ghcr.io/zacharyc999/nerdvark-hub:${HUB_VERSION:-0.2.0}
     restart: unless-stopped
     env_file:
       - .env
@@ -33,7 +33,7 @@ services:
       hub:
         condition: service_healthy
     environment:
-      HUB_DOMAIN: ${HUB_DOMAIN}
+      HUB_DOMAIN: "${HUB_DOMAIN:?Set HUB_DOMAIN in .env}"
     ports:
       - "80:80"
       - "443:443"

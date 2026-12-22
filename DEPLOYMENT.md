@@ -1437,3 +1437,154 @@ Notes:
 3. Optional: set `ADMIN_RECHECK_TTL_MS` (default 300000 = 5 minutes) and rebuild/restart the Hub.
 4. After deploy, open `/admin` as the owner and confirm the user/device/settings lists and the action
    log. Check that a normal account gets 403 and has no Owner admin button.
+
+## Hub deploy kit and fresh-server steps (December 22, 2026)
+
+### Status
+
+The Hub is ready to deploy but is **not deployed yet**. No server address or Hub domain has been chosen,
+no owner account exists yet, and no Hub deploy was run in this task. This section is the runbook for
+when Zach provides the server and domain.
+
+What is needed from Zach:
+
+- The server address (IP address) and SSH access, or Zach runs the commands on the server.
+- The real Hub domain (for example `hub.example.com`). Do not guess it; passkeys and cookies are tied
+  to this exact origin.
+
+### What the deploy kit does
+
+- `hub/docker-compose.yml` pulls the pinned published image
+  `ghcr.io/zacharyc999/nerdvark-hub:0.2.0` by default (`HUB_VERSION` can override it). It no longer
+  builds locally by default. `hub/docker-compose.build.yml` keeps a local build option:
+  `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+- `hub/Caddyfile` gets a TLS certificate for `HUB_DOMAIN` automatically (Caddy serves HTTPS on 443 and
+  redirects HTTP on 80), sends HSTS, and forwards the real client IP with
+  `X-Forwarded-For: {remote_host}` plus `X-Forwarded-Proto` and `X-Forwarded-Host`. `TRUST_PROXY=1` makes
+  `request.ip`, rate limits, and the admin action log use that address. The Hub port 8787 is only
+  exposed on the Compose network; only ports 80 and 443 are published.
+- `hub/.env.example` has every production variable with a comment and placeholders only. The main
+  production settings are `HUB_DOMAIN`, `HUB_ORIGIN` (`https://` plus the domain, no trailing slash),
+  `RP_ID` (the hostname only), `RP_NAME`, `HUB_VERSION`, `HOST`, `PORT`, `DB_PATH`, `TRUST_PROXY`,
+  `ADMIN_RECHECK_TTL_MS`, and the owner variables `NERDVARK_OWNER_SETUP_CODE` (alias
+  `NERDVARK_OWNER_SETUP_CODES`), `NERDVARK_OWNER_IDS` (alias `NERDVARK_OWNER_ACCOUNT_IDS`), and
+  `NERDVARK_OWNER_PASSKEYS` (alias `NERDVARK_OWNER_CREDENTIALS`). Optional server AI keys (`GEMINI_API_KEY`,
+  `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `EXA_API_KEY`,
+  `TAVILY_API_KEY`, `SERPER_API_KEY`, `FREEBUFF_API_KEY`), model overrides (`GEMINI_MODEL`, `GROQ_MODEL`,
+  `OPENROUTER_MODEL`, `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `FREEBUFF_MODEL`), timeouts, and backup
+  settings (`BACKUP_KEEP`, `BACKUP_DIR`) are documented there and can stay empty.
+- `hub/deploy.sh` is a POSIX `sh` script for a fresh Ubuntu server with Docker installed. It checks
+  Docker, Docker Compose, curl, and `.env`; copies `.env.example` to `.env` on the first run; sets the
+  domain, origin, and relying party ID; generates a random 48-character hex
+  `NERDVARK_OWNER_SETUP_CODE` into `.env` when it is empty; sets `.env` to mode `600`; pulls the pinned
+  image; starts the stack; and waits for `https://<domain>/healthz`. It never prints secret values.
+- Backups use `docker compose exec hub npm run backup` (`VACUUM INTO`) and keep the newest `BACKUP_KEEP`
+  (default 7) files in `/app/data/backups` inside the `hub-data` volume.
+
+### Fresh Ubuntu server steps
+
+Replace `hub.example.com` with the real Hub domain in every command.
+
+1. **DNS and firewall:** add a DNS A record (and AAAA if the server has IPv6) for `hub.example.com`
+   pointing at the server IP. Wait until `getent hosts hub.example.com` returns that IP. Open inbound
+   TCP ports **80** and **443** in the cloud firewall. If `ufw` is enabled on the server, run:
+   `sudo ufw allow 80/tcp` and `sudo ufw allow 443/tcp`. Do not open the Hub port 8787.
+2. **Start the stack:** from the repository on the server:
+
+   ```sh
+   cd /path/to/nerdvark-website/hub
+   chmod +x deploy.sh
+   sudo ./deploy.sh hub.example.com
+   ```
+
+   On the first run this creates `.env`, sets `HUB_DOMAIN`, `HUB_ORIGIN`, and `RP_ID`, and writes a
+   random owner setup code. On later runs with an existing `.env`, `sudo ./deploy.sh` uses the saved
+   values. If the placeholder domain is still in `.env`, the script stops with an error.
+3. **Check health:**
+
+   ```sh
+   curl -fsS https://hub.example.com/healthz
+   ```
+
+   Expect HTTP 200 with JSON containing `"ok":true`; `serverKeys` lists names only. If this fails,
+   check DNS, ports 80/443, and `sudo docker compose ps` / `sudo docker compose logs --tail=50 caddy hub`.
+   Caddy needs DNS to resolve before it can get the certificate; after fixing DNS, run
+   `sudo docker compose restart caddy`.
+4. **Create the owner account:** read the generated setup code on the server (never paste it into chat
+   or logs):
+
+   ```sh
+   sudo grep '^NERDVARK_OWNER_SETUP_CODE=' .env
+   ```
+
+   Open `https://hub.example.com`, choose **Create account**, enter a username, paste the code in the
+   **Owner setup code** field, and press **Create account with a passkey**. Complete the browser passkey
+   prompt and save the 10 recovery codes shown once.
+5. **Confirm the owner sees `/admin`:** the account page shows the **Owner admin** button. Open
+   `https://hub.example.com/admin` and check the user list, device list, settings, sign-ins, and admin
+   action log. The action log should show the client IP from your connection (from Caddy's
+   `X-Forwarded-For`), not the Hub container address.
+6. **Confirm a normal account gets 403:** use a separate browser or private window, create a second
+   account with a passkey and **without** an owner setup code, and sign in. Confirm there is no
+   **Owner admin** button, and opening `https://hub.example.com/admin` returns HTTP 403 with
+   **Owner access only** and no admin data.
+7. **Remove the setup code and restart:** after the owner account exists, clear the code from `.env`
+   and recreate the Hub container so it no longer has a setup code:
+
+   ```sh
+   sudo sed -i 's/^NERDVARK_OWNER_SETUP_CODE=.*/NERDVARK_OWNER_SETUP_CODE=/' .env
+   sudo docker compose up -d --force-recreate hub
+   curl -fsS https://hub.example.com/healthz
+   ```
+
+   The owner role stays in SQLite; clearing the env value only stops new signups from using a setup
+   code. Do not rerun `deploy.sh` after clearing unless you want it to generate a new setup code; if you
+   do rerun it, clear the new code again after use.
+8. **Test a backup with the backup command:**
+
+   ```sh
+   sudo docker compose exec hub npm run backup
+   sudo docker compose exec hub ls -lh /app/data/backups
+   ```
+
+   Expect `Backup saved: /app/data/backups/hub-<UTC timestamp>.sqlite (<bytes> bytes)` and a readable
+   `.sqlite` file in the list. Optional integrity check of the newest backup:
+
+   ```sh
+   sudo docker compose exec hub node -e "const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite');const d='/app/data/backups',f=fs.readdirSync(d).filter(n=>n.endsWith('.sqlite')).sort().pop(),db=new DatabaseSync(d+'/'+f);console.log(f,db.prepare('PRAGMA integrity_check').get());db.close();"
+   ```
+
+   The result should include `integrity_check: 'ok'`. Backups stay inside the `hub-data` Docker volume;
+   copy them off the server if you need an off-site backup.
+
+### Hub address for the site and Connector
+
+- **Public site:** there is no site config for a Hub URL, and the public site does not link to the Hub.
+  Visitors open the Hub at `https://<real-hub-domain>` directly. If Zach later wants a public link on
+  the site, that is a separate site content change and deploy after the domain is known.
+- **Connector:** the Hub address is entered in the Connector status window **Hub address** field and
+  saved in its local config on that computer. For the CLI, pass `--hub https://<real-hub-domain>` (or
+  pair again). The Hub's `HUB_ORIGIN` must match this HTTPS origin, because passkey checks and pairing
+  links (`https://<real-hub-domain>/connect?code=...`) come from it. Connector docs now include this
+  line in `connector/README.md`. No other Connector or site setting is missing for a real HTTPS domain;
+  use the exact `https://` origin with no trailing slash.
+
+### Checks run without Docker (December 22, 2026)
+
+- `sh -n hub/deploy.sh` and `dash -n hub/deploy.sh`: passed.
+- Fake Docker/curl test of `hub/deploy.sh`: first run created `.env` (mode 600), replaced the domain,
+  origin, and RP ID placeholders, generated a 48-character hex owner setup code, kept the value out of
+  stdout/stderr, called `docker compose pull`, `docker compose up -d --remove-orphans`, and requested
+  `https://<domain>/healthz`; a second run without arguments kept the same owner code; a fresh run
+  without a domain and a run with the placeholder domain both failed safely without starting containers.
+- `.env.example` loaded through `loadConfig`: `host`, `port`, `origin`, `rpId`, `rpName`, `dbPath`,
+  `trustProxy`, and `adminRecheckTtlMs` parsed as expected. Env names were cross-checked against
+  `hub/src/config.js`, `hub/src/ai-keys.js`, `hub/src/backup-cli.js`, and `hub/src/server.js`; all
+  primary production names and owner variables are present (optional aliases are in comments).
+- `cd hub && npm test`: **53 passed, 0 failed**.
+- Backup CLI on a temporary database + `PRAGMA integrity_check`: backup saved and returned
+  `integrity_check: 'ok'`.
+- **Not tested:** real Docker image pull/start, `docker compose config` (Docker and Docker Compose are
+  not installed in this VM, and no YAML parser tool was available), Caddy certificate issuance, real
+  client IP through Caddy, and a real browser passkey prompt/signup. These must be checked on the real
+  server after the domain is known.
