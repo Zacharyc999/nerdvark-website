@@ -3,6 +3,10 @@ import path from 'node:path';
 
 const SNIPPET_ONE = 'The launch date is 14 March 2027.';
 const SNIPPET_TWO = 'Owner: Priya.';
+const SMOKE_OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
+const SMOKE_ANTHROPIC_KEY = 'sk-ant-api03-SmokeTestAnthropicKey1234567890abcdef';
+const SMOKE_TAVILY_KEY = 'tvly-SmokeTestTavilyKey1234567890abcdef';
+const KEY_IDS = ['key-gemini', 'key-groq', 'key-openrouter', 'key-anthropic', 'key-tavily'];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -147,8 +151,8 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
     pairButton: document.getElementById('pair-button')?.textContent || '',
     folderBox: document.getElementById('folder-path')?.textContent || '',
     errorHidden: Boolean(document.getElementById('error-message')?.hidden),
-    keyInputsPassword: ['key-gemini', 'key-groq'].every((id) => document.getElementById(id)?.type === 'password'),
-    keyButtons: Boolean(document.getElementById('save-keys') && document.getElementById('remove-gemini') && document.getElementById('remove-groq')),
+    keyInputsPassword: ['key-gemini', 'key-groq', 'key-openrouter', 'key-anthropic', 'key-tavily'].every((id) => document.getElementById(id)?.type === 'password'),
+    keyButtons: Boolean(document.getElementById('save-keys') && ['gemini', 'groq', 'openrouter', 'anthropic', 'tavily'].every((name) => document.getElementById('remove-' + name))),
     keyNote: (document.getElementById('ai-key-note')?.textContent || '').includes('Saved on this device only'),
     keyMessageHidden: Boolean(document.getElementById('key-message')?.hidden),
     bridgeOk: ['getState', 'chooseFolder', 'startPairing', 'saveAiKeys', 'removeAiKey', 'openExternal', 'onState', 'onApproval', 'respondApproval']
@@ -183,34 +187,70 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
       pendingPairing: null,
       aiKeys: {
         gemini: 'AIzaSySmokeTestGeminiKey1234567890abcd',
-        groq: 'gsk_smoketestgroqkey1234567890abcdef'
+        groq: 'gsk_smoketestgroqkey1234567890abcdef',
+        openrouter: SMOKE_OPENROUTER_KEY,
+        anthropic: SMOKE_ANTHROPIC_KEY,
+        tavily: SMOKE_TAVILY_KEY
       }
     };
 
-    // Save and remove a key through the real preload bridge and IPC handler.
-    const keySaved = await execute(statusWin, `window.connectorBridge.saveAiKeys({ gemini: ${JSON.stringify(sample.aiKeys.gemini)}, groq: '' })`);
-    assert(keySaved && keySaved.ok && keySaved.aiKeyStatus?.gemini === true, 'Saving an AI key through the status bridge failed.');
+    // Save and remove keys through the real preload bridge and IPC handler.
+    const keyInput = {
+      gemini: sample.aiKeys.gemini,
+      groq: '',
+      openrouter: SMOKE_OPENROUTER_KEY,
+      anthropic: SMOKE_ANTHROPIC_KEY,
+      tavily: SMOKE_TAVILY_KEY
+    };
+    const keySaved = await execute(statusWin, `window.connectorBridge.saveAiKeys(${JSON.stringify(keyInput)})`);
+    assert(
+      keySaved && keySaved.ok && keySaved.aiKeyStatus?.gemini === true && keySaved.aiKeyStatus?.groq === false
+        && keySaved.aiKeyStatus?.openrouter === true && keySaved.aiKeyStatus?.anthropic === true && keySaved.aiKeyStatus?.tavily === true,
+      'Saving AI keys through the status bridge failed.'
+    );
     await waitFor(async () => {
-      const saved = await execute(statusWin, `(() => ({ placeholder: document.getElementById('key-gemini')?.placeholder || '', removeDisabled: Boolean(document.getElementById('remove-gemini')?.disabled) }))()`);
-      return saved.placeholder.includes('Saved on this device only') && saved.removeDisabled === false;
+      const saved = await execute(statusWin, `(() => ({
+        geminiPlaceholder: document.getElementById('key-gemini')?.placeholder || '',
+        geminiRemoveDisabled: Boolean(document.getElementById('remove-gemini')?.disabled),
+        tavilyPlaceholder: document.getElementById('key-tavily')?.placeholder || '',
+        tavilyRemoveDisabled: Boolean(document.getElementById('remove-tavily')?.disabled)
+      }))()`);
+      return saved.geminiPlaceholder.includes('Saved on this device only')
+        && saved.geminiRemoveDisabled === false
+        && saved.tavilyPlaceholder.includes('Saved on this device only')
+        && saved.tavilyRemoveDisabled === false;
     }, 'saved AI key status');
-    const keyRemoved = await execute(statusWin, `window.connectorBridge.removeAiKey('gemini')`);
-    assert(keyRemoved && keyRemoved.ok && keyRemoved.aiKeyStatus?.gemini === false, 'Removing an AI key through the status bridge failed.');
-    console.log('[electron-smoke] AI key saved and removed through the status bridge');
+    for (const provider of ['gemini', 'openrouter', 'anthropic', 'tavily']) {
+      const keyRemoved = await execute(statusWin, `window.connectorBridge.removeAiKey(${JSON.stringify(provider)})`);
+      assert(keyRemoved && keyRemoved.ok && keyRemoved.aiKeyStatus?.[provider] === false, `Removing the ${provider} key through the status bridge failed.`);
+    }
+    await waitFor(async () => {
+      const cleared = await execute(statusWin, `(() => ({
+        gemini: document.getElementById('key-gemini')?.placeholder || '',
+        tavily: document.getElementById('key-tavily')?.placeholder || ''
+      }))()`);
+      return cleared.gemini.startsWith('Paste your Gemini key') && cleared.tavily.startsWith('Paste your Tavily key');
+    }, 'removed AI key status');
+    console.log('[electron-smoke] AI keys saved and removed through the status bridge');
 
     await store.save(sample);
     const configText = await fs.readFile(path.join(userDataDir, 'config.json'), 'utf8');
     const secretsText = await fs.readFile(path.join(userDataDir, 'secrets.json'), 'utf8');
     assert(!configText.includes(sample.deviceToken) && !configText.includes('BEGIN PRIVATE KEY'), 'config.json leaked secret material.');
     assert(!secretsText.includes(sample.deviceToken) && !secretsText.includes('BEGIN PRIVATE KEY'), 'secrets.json stored plaintext secret material.');
-    assert(!configText.includes('SmokeTestGeminiKey') && !configText.includes('smoketestgroqkey'), 'config.json leaked AI keys.');
-    assert(!secretsText.includes('SmokeTestGeminiKey') && !secretsText.includes('smoketestgroqkey'), 'secrets.json stored plaintext AI keys.');
+    const plaintextKeyParts = ['SmokeTestGeminiKey', 'smoketestgroqkey', '0123456789abcdef0123456789abcdef', 'SmokeTestAnthropicKey', 'SmokeTestTavilyKey'];
+    for (const part of plaintextKeyParts) {
+      assert(!configText.includes(part), 'config.json leaked AI keys.');
+      assert(!secretsText.includes(part), 'secrets.json stored plaintext AI keys.');
+    }
     const storedSecrets = JSON.parse(secretsText);
     assert(typeof storedSecrets.ciphertext === 'string' && storedSecrets.ciphertext.length > 20, 'secrets.json has no ciphertext.');
     const loaded = await store.load();
     assert(loaded.deviceName === sample.deviceName && loaded.hubUrl === sample.hubUrl, 'SecureStore did not restore config.');
     assert(loaded.deviceToken === sample.deviceToken && loaded.privateKeyPem === sample.privateKeyPem, 'SecureStore did not restore encrypted secrets.');
-    assert(loaded.aiKeys?.gemini === sample.aiKeys.gemini && loaded.aiKeys?.groq === sample.aiKeys.groq, 'SecureStore did not restore encrypted AI keys.');
+    for (const provider of ['gemini', 'groq', 'openrouter', 'anthropic', 'tavily']) {
+      assert(loaded.aiKeys?.[provider] === sample.aiKeys[provider], `SecureStore did not restore the encrypted ${provider} AI key.`);
+    }
     console.log('[electron-smoke] secure store encrypted and restored state');
   } else {
     console.log('[electron-smoke] secure store round-trip skipped (no OS encryption on this host)');

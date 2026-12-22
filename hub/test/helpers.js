@@ -11,6 +11,9 @@ export const TEST_ORIGIN = 'http://localhost:8787';
 export const TEST_RP_ID = 'localhost';
 export const TEST_GEMINI_KEY = 'AIzaSyTestGeminiKey1234567890abcdefgh';
 export const TEST_GROQ_KEY = 'gsk_testgroqkey1234567890abcdefghijkl';
+export const TEST_OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
+export const TEST_ANTHROPIC_KEY = 'sk-ant-api03-TestAnthropicKey1234567890abcdefghij';
+export const TEST_TAVILY_KEY = 'tvly-testtavilykey1234567890abcdef';
 export const TEST_AI_KEYS = { gemini: TEST_GEMINI_KEY };
 
 const b64u = (value) => Buffer.from(value).toString('base64url');
@@ -149,7 +152,7 @@ export const makeFakeAi = ({ fail = false, reply = null } = {}) => {
         aiKeys: aiKeys ? { ...aiKeys } : null
       });
       if (fail) throw new Error('fake AI failure');
-      if (!aiKeys || (!aiKeys.gemini && !aiKeys.groq)) throw new Error('No AI key was provided for local research.');
+      if (!aiKeys || !['gemini', 'groq', 'openrouter', 'anthropic'].some((name) => aiKeys[name])) throw new Error('No AI key was provided for local research.');
       return {
         reply: reply || `Fake answer from ${snippets.length} local snippet${snippets.length === 1 ? '' : 's'}.`,
         provider: 'fake'

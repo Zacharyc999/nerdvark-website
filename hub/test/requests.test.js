@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TEST_AI_KEYS,
+  TEST_ANTHROPIC_KEY,
   TEST_GEMINI_KEY,
   TEST_GROQ_KEY,
+  TEST_OPENROUTER_KEY,
+  TEST_TAVILY_KEY,
   VirtualAuthenticator,
   createTestHub,
   deviceHeaders,
@@ -360,6 +363,12 @@ test('ask validates the question, device ownership and AI key format', async () 
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { gemini: 'not-a-key' } }, alice.cookie, 400, 'invalid_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { gemini: 'AQ.short' } }, alice.cookie, 400, 'invalid_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { groq: TEST_GEMINI_KEY } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { openrouter: 'sk-or-v1-short' } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { openrouter: `sk-or-v1-${'A'.repeat(64)}` } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { anthropic: 'sk-ant-admin01-AdminKey1234567890abcdefghij' } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { anthropic: 'sk-ant-api03-short' } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { tavily: 'tvly-short' } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { tavily: TEST_TAVILY_KEY } }, alice.cookie, 400, 'missing_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: TEST_GEMINI_KEY }, alice.cookie, 400, 'invalid_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: {} }, alice.cookie, 400, 'missing_ai_key']
   ];
@@ -386,7 +395,13 @@ test('AI keys come from the device with the request, stay in memory only, and ne
   const { app, db } = hub;
   const alice = await setupUserWithDevice(hub, 'alice');
   const secretText = 'The launch date is 14 March.';
-  const connectorKey = { gemini: 'AQ.Ab8RN6ConnectorGeminiKey1234567890abcdefghij', groq: TEST_GROQ_KEY };
+  const connectorKey = {
+    gemini: 'AQ.Ab8RN6ConnectorGeminiKey1234567890abcdefghij',
+    groq: TEST_GROQ_KEY,
+    openrouter: TEST_OPENROUTER_KEY,
+    anthropic: TEST_ANTHROPIC_KEY,
+    tavily: TEST_TAVILY_KEY
+  };
 
   // A browser-provided key goes to the AI for that one call and is never stored or echoed.
   const browserFlow = await beginFlow(app, alice.cookie, alice.device, 'When is the launch date?');
@@ -468,7 +483,7 @@ test('AI keys come from the device with the request, stay in memory only, and ne
 
   // Keys never appear in the audit log, any SQLite table, or pending memory after the answer.
   const audit = await app.inject({ method: 'GET', url: '/api/audit', headers: { cookie: alice.cookie } });
-  const allKeys = [TEST_GEMINI_KEY, TEST_GROQ_KEY, connectorKey.gemini, connectorKey.groq];
+  const allKeys = [TEST_GEMINI_KEY, TEST_GROQ_KEY, TEST_OPENROUTER_KEY, TEST_ANTHROPIC_KEY, TEST_TAVILY_KEY, connectorKey.gemini, connectorKey.groq];
   for (const key of allKeys) assert.equal(audit.body.includes(key), false, 'audit must not contain AI keys');
   for (const table of ['audit_events', 'devices', 'users', 'sessions', 'passkeys', 'recovery_codes', 'device_pairings', 'webauthn_challenges']) {
     const dump = JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all());

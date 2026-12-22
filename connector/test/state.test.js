@@ -6,12 +6,15 @@ import path from 'node:path';
 import { loadStateFile, saveStateFile } from '../src/state-file.js';
 import { SecureStore } from '../electron/secure-store.js';
 import { HubApi, HubApiError } from '../src/api.js';
-import { aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys, validateAiKey } from '../src/ai-keys.js';
+import { aiKeyStatusFor, aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys, validateAiKey } from '../src/ai-keys.js';
 import { generateDeviceKeys } from '../src/signer.js';
 
 const GEMINI_KEY = 'AIzaSySecureStoreGeminiKey1234567890abcd';
 const GEMINI_AUTH_KEY = 'AQ.Ab8RN6SecureStoreGeminiKey1234567890abcdefghij';
 const GROQ_KEY = 'gsk_securestoregroqkey1234567890abcdef';
+const OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
+const ANTHROPIC_KEY = 'sk-ant-api03-SecureStoreAnthropicKey1234567890abcdef';
+const TAVILY_KEY = 'tvly-securestoreTavilyKey1234567890abcdef';
 
 const makeTempDir = async (t, prefix = 'nerdvark-state-') => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -69,7 +72,7 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
     privateKeyPem: keys.privateKeyPem,
     deviceToken: 'secret-device-token-value',
     pendingPairing: { userCode: 'ABCD-EFGH', verificationUrl: 'https://hub.example.com/connect?code=ABCD-EFGH', expiresAt: 123 },
-    aiKeys: { gemini: GEMINI_KEY, groq: GROQ_KEY }
+    aiKeys: { gemini: GEMINI_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY }
   };
   await store.save(state);
   const configRaw = await fs.readFile(path.join(dir, 'config.json'), 'utf8');
@@ -82,13 +85,13 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
   assert.equal('pendingPairing' in config, false);
   assert.equal('aiKeys' in config, false);
   assert.equal(configRaw.includes(keys.privateKeyPem), false);
-  assert.equal(configRaw.includes(GEMINI_KEY), false);
-  assert.equal(configRaw.includes(GROQ_KEY), false);
+  for (const key of [GEMINI_KEY, GROQ_KEY, OPENROUTER_KEY, ANTHROPIC_KEY, TAVILY_KEY]) {
+    assert.equal(configRaw.includes(key), false);
+    assert.equal(secretsRaw.includes(key), false);
+  }
   assert.equal(secretsRaw.includes(keys.privateKeyPem), false);
   assert.equal(secretsRaw.includes('secret-device-token-value'), false);
   assert.equal(secretsRaw.includes('ABCD-EFGH'), false);
-  assert.equal(secretsRaw.includes(GEMINI_KEY), false);
-  assert.equal(secretsRaw.includes(GROQ_KEY), false);
   assert.equal((await fs.readFile(path.join(dir, 'secrets.json'))).length > 0, true);
   if (process.platform !== 'win32') {
     assert.equal((await fs.stat(path.join(dir, 'secrets.json'))).mode & 0o777, 0o600);
@@ -151,23 +154,44 @@ test('CLI state file never writes AI keys in plain text and strips any found on 
   assert.equal(cleaned.aiKeys, undefined);
 });
 
-test('AI key validation accepts Gemini and Groq formats and rejects junk', () => {
+test('AI key validation accepts Gemini, Groq, OpenRouter, Anthropic and Tavily formats and rejects junk', () => {
   assert.equal(validateAiKey('gemini', GEMINI_KEY), true);
   assert.equal(validateAiKey('gemini', GEMINI_AUTH_KEY), true);
   assert.equal(validateAiKey('gemini', 'AQ.short'), false);
   assert.equal(validateAiKey('gemini', GROQ_KEY), false);
   assert.equal(validateAiKey('groq', GROQ_KEY), true);
   assert.equal(validateAiKey('groq', 'gsk_short'), false);
+  assert.equal(validateAiKey('openrouter', OPENROUTER_KEY), true);
+  assert.equal(validateAiKey('openrouter', 'sk-or-v1-short'), false);
+  assert.equal(validateAiKey('openrouter', `sk-or-v1-${'A'.repeat(64)}`), false);
+  assert.equal(validateAiKey('openrouter', GROQ_KEY), false);
+  assert.equal(validateAiKey('anthropic', ANTHROPIC_KEY), true);
+  assert.equal(validateAiKey('anthropic', 'sk-ant-admin01-AdminKey1234567890abcdefghij'), false);
+  assert.equal(validateAiKey('anthropic', 'sk-ant-api03-short'), false);
+  assert.equal(validateAiKey('tavily', TAVILY_KEY), true);
+  assert.equal(validateAiKey('tavily', 'tvly-short'), false);
+  assert.equal(validateAiKey('tavily', OPENROUTER_KEY), false);
   assert.equal(validateAiKey('unknown', GEMINI_KEY), false);
   assert.deepEqual(mergeAiKeyInput({ gemini: GEMINI_KEY }, {}).keys, { gemini: GEMINI_KEY });
   assert.deepEqual(mergeAiKeyInput({ gemini: GEMINI_AUTH_KEY }, {}).keys, { gemini: GEMINI_AUTH_KEY });
   assert.deepEqual(mergeAiKeyInput({ gemini: '', groq: GROQ_KEY }, { gemini: GEMINI_KEY }).keys, { gemini: GEMINI_KEY, groq: GROQ_KEY });
   assert.deepEqual(mergeAiKeyInput({}, { gemini: GEMINI_KEY }).keys, { gemini: GEMINI_KEY });
+  assert.deepEqual(mergeAiKeyInput({ openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY }, {}).keys, { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+  assert.deepEqual(mergeAiKeyInput({ openrouter: '', tavily: TAVILY_KEY }, { anthropic: ANTHROPIC_KEY }).keys, { anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
   assert.match(mergeAiKeyInput({ gemini: 'bad' }, {}).error, /Gemini key does not look valid/);
+  assert.match(mergeAiKeyInput({ openrouter: 'bad' }, {}).error, /OpenRouter key does not look valid.*sk-or-v1-/);
+  assert.match(mergeAiKeyInput({ anthropic: 'sk-ant-admin01-AdminKey1234567890abcdefghij' }, {}).error, /Anthropic key does not look valid.*sk-ant-api/);
+  assert.match(mergeAiKeyInput({ tavily: 'bad' }, {}).error, /Tavily key does not look valid.*tvly-/);
   assert.match(mergeAiKeyInput({}, {}).error, /at least one key/);
+  assert.match(mergeAiKeyInput({ tavily: TAVILY_KEY }, {}).error, /at least one key/);
   assert.deepEqual(normalizeStoredAiKeys({ gemini: GEMINI_KEY, groq: 'bad', extra: 'x' }), { gemini: GEMINI_KEY });
+  assert.deepEqual(normalizeStoredAiKeys({ gemini: GEMINI_KEY, openrouter: 'bad', anthropic: ANTHROPIC_KEY, extra: 'x' }), { gemini: GEMINI_KEY, anthropic: ANTHROPIC_KEY });
   assert.equal(aiKeysForRequest(null), null);
+  assert.equal(aiKeysForRequest({ tavily: TAVILY_KEY }), null);
   assert.deepEqual(aiKeysForRequest({ groq: GROQ_KEY }), { groq: GROQ_KEY });
+  assert.deepEqual(aiKeysForRequest({ anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY }), { anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+  assert.deepEqual(aiKeyStatusFor({ gemini: GEMINI_KEY, tavily: TAVILY_KEY, openrouter: '' }), { gemini: true, groq: false, openrouter: false, anthropic: false, tavily: true });
+  assert.deepEqual(aiKeyStatusFor(null), { gemini: false, groq: false, openrouter: false, anthropic: false, tavily: false });
 });
 
 test('Hub API validates the Hub address and reports friendly network errors', async () => {

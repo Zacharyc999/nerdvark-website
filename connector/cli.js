@@ -12,7 +12,7 @@ const USAGE = `Nerdvark Connector (headless CLI)
 
 Usage:
   node cli.js pair   --hub URL --name "My PC" --folder PATH [--state FILE]
-  node cli.js run    --folder PATH [--state FILE] [--hub URL] [--gemini-key KEY] [--groq-key KEY]
+  node cli.js run    --folder PATH [--state FILE] [--hub URL] [--gemini-key KEY] [--groq-key KEY] [--openrouter-key KEY] [--anthropic-key KEY] [--tavily-key KEY]
   node cli.js status [--state FILE]
 
 This CLI is a test harness for the same core the Windows app uses.
@@ -104,7 +104,7 @@ async function commandStatus(flags) {
   console.log(`Paired: ${state.deviceId && state.deviceToken ? 'yes' : 'no'}`);
   console.log(`Device ID: ${state.deviceId || 'none'}`);
   console.log(`Device key fingerprint: ${fingerprint}`);
-  console.log('AI key: not stored in this state file (the desktop app stores keys encrypted; pass --gemini-key or --groq-key to run).');
+  console.log('AI key: not stored in this state file (the desktop app stores keys encrypted; pass --gemini-key, --groq-key, --openrouter-key, --anthropic-key or --tavily-key to run).');
   return 0;
 }
 
@@ -129,8 +129,14 @@ async function commandRun(flags) {
   state.folder = resolvedFolder;
   state.hubUrl = hub;
 
-  const keyFlags = { gemini: flags['gemini-key'] || '', groq: flags['groq-key'] || '' };
-  const suppliedKeys = keyFlags.gemini || keyFlags.groq ? mergeAiKeyInput(keyFlags, {}) : { keys: {}, error: '' };
+  const keyFlags = {
+    gemini: flags['gemini-key'] || '',
+    groq: flags['groq-key'] || '',
+    openrouter: flags['openrouter-key'] || '',
+    anthropic: flags['anthropic-key'] || '',
+    tavily: flags['tavily-key'] || ''
+  };
+  const suppliedKeys = Object.values(keyFlags).some(Boolean) ? mergeAiKeyInput(keyFlags, {}) : { keys: {}, error: '' };
   if (suppliedKeys.error) {
     console.error(suppliedKeys.error);
     return 1;
@@ -206,7 +212,7 @@ async function commandRun(flags) {
   console.log(`Hub: ${connector.api.baseUrl}`);
   console.log(`Allowed folder: ${resolvedFolder} (read-only, never uploaded)`);
   console.log(`Folder label shared with the Hub: ${connector.folderLabel() || '(none)'}`);
-  console.log(`AI key for answers: ${runAiKeys ? 'supplied for this run (in memory only, never saved to the state file)' : 'none supplied. Pass --gemini-key KEY or --groq-key KEY so the Hub can answer.'}`);
+  console.log(`AI key for answers: ${runAiKeys ? 'supplied for this run (in memory only, never saved to the state file)' : 'none supplied. Pass --gemini-key, --groq-key, --openrouter-key or --anthropic-key KEY (and optional --tavily-key KEY) so the Hub can answer.'}`);
   console.log('Keep this window open. Press Ctrl+C to stop. Every request will ask here first.');
   console.log('');
 

@@ -126,7 +126,7 @@
           <h3 id="chat-keys-title">Settings / Keys</h3>
           <button class="chat-keys-done" id="chat-keys-done" type="button">Done</button>
         </div>
-        <p class="chat-keys-intro">Use your own AI keys. They stay in this browser only and go with each question to make that one answer. The server does not save or log them.</p>
+        <p class="chat-keys-intro">Use your own AI keys. Add Gemini, Groq, OpenRouter or Anthropic to chat, and Exa or Tavily for web search. They stay in this browser only and go with each question to make that one answer. The server does not save or log them.</p>
         <form id="chat-keys-form" novalidate>
           <div class="chat-key-field">
             <label for="key-gemini">Gemini key</label>
@@ -143,10 +143,31 @@
             </div>
           </div>
           <div class="chat-key-field">
+            <label for="key-openrouter">OpenRouter key</label>
+            <div class="chat-key-row">
+              <input id="key-openrouter" data-key-input="openrouter" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your OpenRouter key (starts with sk-or-v1-)">
+              <button class="chat-key-remove" type="button" data-remove-key="openrouter">Remove key</button>
+            </div>
+          </div>
+          <div class="chat-key-field">
+            <label for="key-anthropic">Anthropic key</label>
+            <div class="chat-key-row">
+              <input id="key-anthropic" data-key-input="anthropic" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Anthropic key (starts with sk-ant-api)">
+              <button class="chat-key-remove" type="button" data-remove-key="anthropic">Remove key</button>
+            </div>
+          </div>
+          <div class="chat-key-field">
             <label for="key-exa">Exa key (optional)</label>
             <div class="chat-key-row">
               <input id="key-exa" data-key-input="exa" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Exa key (optional)">
               <button class="chat-key-remove" type="button" data-remove-key="exa">Remove key</button>
+            </div>
+          </div>
+          <div class="chat-key-field">
+            <label for="key-tavily">Tavily key (web search)</label>
+            <div class="chat-key-row">
+              <input id="key-tavily" data-key-input="tavily" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Tavily key (starts with tvly-)">
+              <button class="chat-key-remove" type="button" data-remove-key="tavily">Remove key</button>
             </div>
           </div>
           <p class="chat-key-message" id="chat-key-message" role="status" hidden></p>
@@ -154,6 +175,9 @@
             <button class="btn btn-primary chat-keys-save" type="submit">Save keys</button>
             <a class="chat-key-get" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
             <a class="chat-key-get" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a Groq key</a>
+            <a class="chat-key-get" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key</a>
+            <a class="chat-key-get" href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener noreferrer">Get an Anthropic key</a>
+            <a class="chat-key-get" href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Get a Tavily key</a>
           </div>
           <p class="chat-keys-note" id="chat-keys-note">Saved on this device only. Keys are never stored on the server.</p>
         </form>
@@ -169,7 +193,7 @@
             <button class="chat-chip" type="button" data-prompt="How do you research an answer and check your sources?">How do you research?</button>
           </div>
           <div class="chat-setup" id="chat-setup" hidden>
-            <p><strong>Add your own AI key to chat.</strong> Paste a Gemini and/or Groq key under Keys. It stays in this browser only, and there is no shared site key.</p>
+            <p><strong>Add your own AI key to chat.</strong> Paste a Gemini, Groq, OpenRouter or Anthropic key under Keys. Add Exa or Tavily if you want web search. Keys stay in this browser only, and there is no shared site key.</p>
             <div class="chat-setup-actions">
               <button class="chat-setup-btn" id="chat-setup-keys" type="button">Open Keys</button>
               <a class="chat-key-get" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
@@ -232,9 +256,13 @@
   const KEY_RULES = {
     gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/, hint: 'It should start with AIza or AQ.', empty: 'Paste your Gemini key (starts with AIza or AQ.)', saved: SAVED_PLACEHOLDER },
     groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER },
-    exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/, hint: 'Check the key and try again.', empty: 'Paste your Exa key (optional)', saved: SAVED_PLACEHOLDER }
+    openrouter: { label: 'OpenRouter', pattern: /^sk-or-v1-[0-9a-f]{64}$/, hint: 'It should start with sk-or-v1- and have 64 lowercase letters or numbers after it.', empty: 'Paste your OpenRouter key (starts with sk-or-v1-)', saved: SAVED_PLACEHOLDER },
+    anthropic: { label: 'Anthropic', pattern: /^sk-ant-api[0-9]{2}-[0-9A-Za-z_-]{20,200}$/, hint: 'It should start with sk-ant-api (not an admin key).', empty: 'Paste your Anthropic key (starts with sk-ant-api)', saved: SAVED_PLACEHOLDER },
+    exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/, hint: 'Check the key and try again.', empty: 'Paste your Exa key (optional)', saved: SAVED_PLACEHOLDER },
+    tavily: { label: 'Tavily', pattern: /^tvly-[0-9A-Za-z_-]{16,200}$/, hint: 'It should start with tvly-.', empty: 'Paste your Tavily key (starts with tvly-)', saved: SAVED_PLACEHOLDER }
   };
   const KEY_NAMES = Object.keys(KEY_RULES);
+  const LLM_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic'];
   const MAX_HISTORY = 10;
   const MAX_HISTORY_CHARS = 15000;
   const MAX_INPUT_HEIGHT = 120;
@@ -276,7 +304,7 @@
   };
 
   let storedKeys = loadStoredKeys();
-  const hasAnyKey = () => Boolean(storedKeys.gemini || storedKeys.groq);
+  const hasAnyKey = () => LLM_KEY_NAMES.some((name) => Boolean(storedKeys[name]));
 
   const inlineFormat = (value) => value
     .replace(/`([^`]+)`/g, '<code>$1</code>')

@@ -4,6 +4,15 @@
   const bridge = window.connectorBridge;
   const $ = (id) => document.getElementById(id);
 
+  const KEY_FIELDS = [
+    { name: 'gemini', label: 'Gemini', empty: 'Paste your Gemini key (starts with AIza or AQ.)' },
+    { name: 'groq', label: 'Groq', empty: 'Paste your Groq key (starts with gsk_)' },
+    { name: 'openrouter', label: 'OpenRouter', empty: 'Paste your OpenRouter key (starts with sk-or-v1-)' },
+    { name: 'anthropic', label: 'Anthropic', empty: 'Paste your Anthropic key (starts with sk-ant-api)' },
+    { name: 'tavily', label: 'Tavily', empty: 'Paste your Tavily key (starts with tvly-)' }
+  ];
+  const SAVED_PLACEHOLDER = 'Saved on this device only \u2014 paste a new key to replace';
+
   let snapshot = null;
   let formDirty = false;
   let lastPairingCode = '';
@@ -64,19 +73,13 @@
     $('open-hub').disabled = !snapshot.pairing;
 
     const keyStatus = snapshot.aiKeyStatus || {};
-    const geminiSaved = Boolean(keyStatus.gemini);
-    const groqSaved = Boolean(keyStatus.groq);
-    $('key-gemini').disabled = Boolean(snapshot.busy);
-    $('key-groq').disabled = Boolean(snapshot.busy);
+    for (const field of KEY_FIELDS) {
+      const saved = Boolean(keyStatus[field.name]);
+      $('key-' + field.name).disabled = Boolean(snapshot.busy);
+      $('key-' + field.name).placeholder = saved ? SAVED_PLACEHOLDER : field.empty;
+      $('remove-' + field.name).disabled = !saved || Boolean(snapshot.busy);
+    }
     $('save-keys').disabled = Boolean(snapshot.busy);
-    $('key-gemini').placeholder = geminiSaved
-      ? 'Saved on this device only \u2014 paste a new key to replace'
-      : 'Paste your Gemini key (starts with AIza or AQ.)';
-    $('key-groq').placeholder = groqSaved
-      ? 'Saved on this device only \u2014 paste a new key to replace'
-      : 'Paste your Groq key (starts with gsk_)';
-    $('remove-gemini').disabled = !geminiSaved || Boolean(snapshot.busy);
-    $('remove-groq').disabled = !groqSaved || Boolean(snapshot.busy);
 
     const runningStatus = $('running-status');
     if (snapshot.running) {
@@ -138,10 +141,11 @@
   }
 
   $('save-keys').addEventListener('click', async () => {
-    const gemini = $('key-gemini').value.trim();
-    const groq = $('key-groq').value.trim();
-    const hasSaved = Boolean(snapshot && (snapshot.aiKeyStatus?.gemini || snapshot.aiKeyStatus?.groq));
-    if (!gemini && !groq && !hasSaved) {
+    const input = {};
+    for (const field of KEY_FIELDS) input[field.name] = $('key-' + field.name).value.trim();
+    const hasInput = KEY_FIELDS.some((field) => input[field.name]);
+    const hasSaved = Boolean(snapshot && KEY_FIELDS.some((field) => snapshot.aiKeyStatus?.[field.name]));
+    if (!hasInput && !hasSaved) {
       showKeyMessage('Paste at least one key first.', true);
       $('key-gemini').focus();
       return;
@@ -149,13 +153,12 @@
     const button = $('save-keys');
     button.disabled = true;
     try {
-      const result = await bridge.saveAiKeys({ gemini, groq });
+      const result = await bridge.saveAiKeys(input);
       if (!result || !result.ok) {
         showKeyMessage((result && result.error) || 'Could not save the keys.', true);
         return;
       }
-      $('key-gemini').value = '';
-      $('key-groq').value = '';
+      for (const field of KEY_FIELDS) $('key-' + field.name).value = '';
       if (snapshot) snapshot.aiKeyStatus = result.aiKeyStatus;
       render();
       showKeyMessage('Saved on this device only. Keys are sent only when you press Allow once.', false);
@@ -164,17 +167,17 @@
     }
   });
 
-  ['gemini', 'groq'].forEach((provider) => {
-    $(`remove-${provider}`).addEventListener('click', async () => {
-      const result = await bridge.removeAiKey(provider);
+  KEY_FIELDS.forEach((field) => {
+    $(`remove-${field.name}`).addEventListener('click', async () => {
+      const result = await bridge.removeAiKey(field.name);
       if (!result || !result.ok) {
         showKeyMessage((result && result.error) || 'Could not remove the key.', true);
         return;
       }
-      $(`key-${provider}`).value = '';
+      $(`key-${field.name}`).value = '';
       if (snapshot) snapshot.aiKeyStatus = result.aiKeyStatus;
       render();
-      showKeyMessage(`${provider === 'gemini' ? 'Gemini' : 'Groq'} key removed from this computer.`, false);
+      showKeyMessage(`${field.label} key removed from this computer.`, false);
     });
   });
 

@@ -51,7 +51,7 @@
 
       <section class="card spaced" aria-labelledby="keys-title">
         <h2 id="keys-title">Settings / Keys</h2>
-        <p class="hint">Answers use your own Gemini or Groq API key. Keys stay in this browser only and go with each question. The Hub keeps a key in memory only while it writes that one answer, and never writes it to the database or logs.</p>
+        <p class="hint">Answers use your own Gemini, Groq, OpenRouter or Anthropic API key. Add a Tavily key for optional web search. Keys stay in this browser only and go with each question. The Hub keeps a key in memory only while it writes that one answer, and never writes it to the database or logs.</p>
         <div class="device-row key-row">
           <div class="field">
             <label for="key-gemini">Gemini key</label>
@@ -66,11 +66,35 @@
           </div>
           <button type="button" class="secondary" data-remove-key="groq">Remove key</button>
         </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-openrouter">OpenRouter key</label>
+            <input id="key-openrouter" data-key-input="openrouter" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your OpenRouter key (starts with sk-or-v1-)">
+          </div>
+          <button type="button" class="secondary" data-remove-key="openrouter">Remove key</button>
+        </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-anthropic">Anthropic key</label>
+            <input id="key-anthropic" data-key-input="anthropic" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Anthropic key (starts with sk-ant-api)">
+          </div>
+          <button type="button" class="secondary" data-remove-key="anthropic">Remove key</button>
+        </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-tavily">Tavily key (web search)</label>
+            <input id="key-tavily" data-key-input="tavily" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Tavily key (starts with tvly-)">
+          </div>
+          <button type="button" class="secondary" data-remove-key="tavily">Remove key</button>
+        </div>
         <p id="key-message" class="message" role="status" hidden></p>
         <div class="row key-actions">
           <button type="button" class="secondary" id="save-keys">Save keys</button>
           <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
           <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a Groq key</a>
+          <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key</a>
+          <a href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener noreferrer">Get an Anthropic key</a>
+          <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Get a Tavily key</a>
         </div>
         <p class="hint" id="key-note">Saved on this device only. Keys are never stored on the Hub.</p>
       </section>

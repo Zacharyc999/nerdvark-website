@@ -31,16 +31,16 @@ own trigger buttons in the header, main area, and footer. Both pages load the sa
   intro. The chips are “What is Nerdvark?”, “What can you do?”, “What’s new in AI this week?” (asks
   for three updates with sources), and “How do you research?”. If the health check fails, the panel
   shows “Unavailable”, disables the input, send button, and starter buttons, and shows a short note.
-- **Bring your own key (December 22, 2026):** the chat uses the visitor’s own Gemini and/or Groq key
-  (Exa optional). A key icon button in the chat header opens **Settings / Keys**. Keys are checked for
-  basic format (Gemini starts with `AIza` or `AQ.` for new auth keys, Groq starts with `gsk_`, Exa
-  is 16–200 URL-safe characters),
-  saved only in the browser’s `localStorage` under `nerdvark.chat.keys`, and shown with a “Saved on
-  this device only” note and a Remove key button for each provider. Without a Gemini or Groq key the
-  panel shows “Add a key”, opens Keys when the chat opens, disables the input, send button, and
-  starter buttons, and shows a plain prompt with a link to get a free Gemini key
-  (`https://aistudio.google.com/app/apikey`). Keys go in the POST body (`keys: {gemini, groq, exa}`)
-  with each question and are never sent anywhere else.
+- **Bring your own key (December 22, 2026; expanded with OpenRouter, Anthropic and Tavily later the
+  same day):** the chat uses the visitor’s own keys. A key icon button in the chat header opens
+  **Settings / Keys**. Answer keys: Gemini (`AIza` or `AQ.`), Groq (`gsk_`), OpenRouter
+  (`sk-or-v1-` + 64 lowercase hex), Anthropic (`sk-ant-api...`). Optional search keys: Exa and
+  Tavily (`tvly-`). At least one answer key is required. Keys are saved only in the browser’s
+  `localStorage` under `nerdvark.chat.keys`, with a “Saved on this device only” note and a Remove
+  key button for each provider. Without an answer key the panel shows “Add a key”, opens Keys when
+  the chat opens, disables the input, send button, and starter buttons, and shows a plain prompt
+  with a link to get a free Gemini key (`https://aistudio.google.com/app/apikey`). Keys go in the
+  POST body (`keys`) with each question and are never sent anywhere else.
 - Browser calls `POST /api/chat` on the same origin with `{ messages, keys }` and gets `{ reply,
   sources, researched, researchUnavailable, searchSuggestions }`. Each source is `{ title, url }`
   with an http/https URL only, max 10. `searchSuggestions` holds Google’s rendered Search Suggestions
@@ -1085,3 +1085,106 @@ Notes:
   (https://docs.perplexity.ai/), Tavily (https://docs.tavily.com/), Brave
   (https://api-dashboard.search.brave.com/documentation/pricing), Serper (https://serper.dev/),
   Jina (https://docs.jina.ai/).
+
+## OpenRouter, Anthropic and Tavily keys, and Windows desktop install (December 22, 2026)
+
+### What changed
+
+- **Key formats (same checks on the site, Worker, Hub page, Hub server, connector and CLI):**
+  - OpenRouter: `sk-or-v1-` plus exactly 64 lowercase hex characters (73 characters total).
+  - Anthropic: starts with `sk-ant-api` plus two digits and the key body (`sk-ant-api03-...`);
+    admin keys (`sk-ant-admin01-...`) are rejected.
+  - Tavily: `tvly-` plus 16–200 URL-safe characters.
+  - At least one answer key (Gemini, Groq, OpenRouter or Anthropic) is required in every UI and
+    server. Exa and Tavily are optional search keys: a browser with only Exa/Tavily stays in the
+    “Add a key” state, and servers reject search-only key sets.
+- **Site chat (`app.js`, `worker.js`):** Settings / Keys now has six fields (Gemini, Groq,
+  OpenRouter, Anthropic, Exa, Tavily) with the same placeholders, Save keys, Remove key and
+  “Saved on this device only” note, plus get-key links for OpenRouter, Anthropic and Tavily. The
+  panel keeps its own scroll area. The Worker accepts `{gemini, groq, openrouter, anthropic, exa,
+  tavily}` only in the request body and still never reads `env.*_API_KEY`.
+- **Worker provider order:** Exa (if set) → Tavily search then an answer from the first available
+  LLM (if set) → Gemini search → Groq browser search → OpenRouter search → Anthropic web search →
+  plain Gemini → plain Groq → plain OpenRouter → plain Anthropic. Small talk and Nerdvark questions
+  skip Exa and Tavily.
+  - OpenRouter calls `https://openrouter.ai/api/v1/chat/completions` with `Authorization: Bearer`,
+    default model `openrouter/auto` (override with `OPENROUTER_MODEL`), and the current
+    `openrouter:web_search` server tool (max 5 results) for search; URLs come from
+    `message.annotations[].url_citation`. Plain fallback sends no tools.
+  - Anthropic calls `https://api.anthropic.com/v1/messages` with `x-api-key` and
+    `anthropic-version: 2026-10-21`, default model `claude-sonnet-5-5` (override with
+    `ANTHROPIC_MODEL`), `max_tokens: 4096`, and the `web_search_20250305` server tool (max 4 uses)
+    for search. Text comes from `text` blocks only (thinking blocks are ignored); sources come from
+    `web_search_tool_result` blocks and `citations`. Consecutive same-role messages are merged.
+  - Tavily calls `https://api.tavily.com/search` with `Authorization: Bearer`, `max_results: 5`,
+    `search_depth: "basic"`, no raw content or answer. Results are added to a grounded system prompt
+    as untrusted web text and passed to the first working LLM without provider search tools. A
+    Tavily error or empty result list falls through to the normal chain.
+- **Hub (`hub/src/app.js`, `hub/src/ai.js`, `hub/public/computer.html`, `computer.js`,
+  `config.js`):** `/computer` Settings / Keys now has Gemini, Groq, OpenRouter, Anthropic and
+  optional Tavily fields with the same checks, storage (`nerdvark.hub.keys`) and Remove key buttons;
+  the server accepts the same key set in `/api/computer/ask` and `/api/connector/results`, requires
+  at least one answer key, and keeps the connector-wins merge rule. The answerer tries plain
+  Gemini → Groq → OpenRouter → Anthropic, with **no provider web tools**, and (when a Tavily key
+  is present) runs one Tavily search first and adds up to 4 results to the local prompt as
+  untrusted web text; Tavily failures are ignored. New optional env vars: `OPENROUTER_MODEL`
+  (`openrouter/auto`) and `ANTHROPIC_MODEL` (`claude-sonnet-5-5`).
+- **Connector (`connector/src/ai-keys.js`, `electron/status.html`, `status.js`, `main.js`,
+  `smoke.js`, `cli.js`):** Settings / Keys has five password fields (Gemini, Groq, OpenRouter,
+  Anthropic, Tavily) with validation, Remove key buttons, per-provider placeholders and the “Saved
+  on this device only” note. Keys are encrypted by `SecureStore` (`safeStorage`/DPAPI on Windows);
+  `config.json` and the CLI state file never hold them. Snapshot/IPC only return booleans; keys are
+  sent only with `allow_once`. CLI adds `--openrouter-key`, `--anthropic-key` and `--tavily-key`.
+- **Windows desktop install:** `connector/electron-builder.yml` now explicitly enables Desktop and
+  Start Menu shortcuts in the per-user NSIS installer (no admin rights needed, install folder can
+  be changed). The built installer is unsigned, so SmartScreen can warn.
+- Site build synced (`dist/app.js`, `dist/index.html` match root) and `nerdvark-website.zip`
+  rebuilt with updated `README.txt`: 659,833 bytes, SHA-256
+  `fdeac815200f6589502699678230a20e60bec3dfeca30cbf403a3571e4419168`. Sizes: `worker.js` 38,540
+  bytes; `app.js` 32,048; `index.html` 25,733; `styles.css` 60,115 (unchanged); `404.html` 5,856;
+  `package.json` 334.
+- Docs updated: `DEPLOYMENT.md`, `hub/README.md`, `connector/README.md`, `hub/.env.example`, zip
+  `README.txt`.
+
+### Checks run (December 22, 2026)
+
+- Hub `npm test`: **33 passed, 0 failed** (added `hub/test/ai.test.js`: prompt content, provider
+  order/fallback, OpenRouter/Anthropic request shapes, thinking block handling, Tavily-first web
+  results, Tavily failure fallback, missing-key rejection and no key in errors; request tests now
+  cover invalid OpenRouter/Anthropic/Tavily keys and accepted connector keys, privacy checks for
+  all keys).
+- Connector `npm test`: **23 passed, 0 failed** (key validation/merge/status rules for all five
+  providers; SecureStore encryption/restore and plaintext absence for all keys; only `allow_once`
+  sends all five keys; state file, status events and audit contain no keys).
+- Worker BYOK mock check (inline Node script with mocked fetch and decoy env keys): **102 checks
+  passed** — health, missing/invalid/search-only key rejection, OpenRouter search + citations +
+  plain fallback + model override, Anthropic search + citations + plain fallback + thinking ignored
+  + message merge + model override, Tavily-first grounded answers + empty/failed Tavily fallback,
+  Exa priority, small-talk skip, provider order, 502 path, and no keys in responses or failure logs.
+- Browser check (`npm run test:ui`, Playwright Chromium headless): **passed** for both pages. Site:
+  six fields, get-key links, placeholders, disabled Remove buttons, invalid new-provider errors,
+  saving all six keys, request body carries all six, persistence after reload, removing keys down
+  to Tavily-only (chat returns to “Add a key” and disabled input/send) and to empty. Hub: five
+  fields, links, placeholders, invalid new-provider errors, saving five keys, Ask request carries
+  them, persistence, removing down to Tavily-only disables Ask, and removing all clears storage.
+- `node --check` on changed site, Worker, Hub, connector, Electron, CLI and test JS files:
+  passed. `git diff --check`: passed.
+- Root/`dist` sync: `app.js`, `index.html`, `404.html`, `styles.css`, `favicon.svg`, `robots.txt`
+  match. Zip rebuilt and checked.
+- Windows workflow run: to be recorded after this push.
+- Not verified: real live provider calls with real OpenRouter, Anthropic or Tavily keys (the
+  OpenRouter `openrouter:web_search` tool with `openrouter/auto` on Chat Completions, Anthropic
+  model/thinking defaults and Tavily responses were tested only with mocks); deployed site/Hub;
+  a manual install on a real Windows desktop.
+
+### What Zach must do next
+
+1. Deploy the new site build (`dist/` + `worker.js`) and redeploy the Hub.
+2. Install the Windows connector on your desktop from the installer artifact of the latest passing
+   Windows run (double-click `Nerdvark-Connector-Setup-0.1.0.exe`; if SmartScreen warns, choose
+   More info → Run anyway; the installer is per-user and adds Desktop and Start Menu shortcuts).
+3. Open Settings / Keys on the site, Hub `/computer` and the connector. Paste real keys and check:
+   OpenRouter (answer with sources, then plain fallback), Anthropic (web search answer, then plain
+   answer), and Tavily with another AI key (web results used in the answer). Then use Remove key on
+   each provider and confirm keys never appear in the UI, logs or local state files.
+4. Confirm the longer keys panel fits and scrolls well on the deployed site and Hub layouts.

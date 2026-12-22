@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../../hub/src/app.js';
 import { loadConfig } from '../../hub/src/config.js';
-import { HIGH_LIMITS, TEST_GEMINI_KEY, TEST_GROQ_KEY, createDirectSession, makeFakeAi, sleep } from '../../hub/test/helpers.js';
+import { HIGH_LIMITS, TEST_ANTHROPIC_KEY, TEST_GEMINI_KEY, TEST_GROQ_KEY, TEST_OPENROUTER_KEY, TEST_TAVILY_KEY, createDirectSession, makeFakeAi, sleep } from '../../hub/test/helpers.js';
 import { Connector, ConnectorError } from '../src/connector.js';
 import { HubApi, HubApiError } from '../src/api.js';
 import { loadStateFile, saveStateFile } from '../src/state-file.js';
@@ -290,7 +290,13 @@ test('connector sends AI keys only with an allow_once result, drops unknown fiel
       deviceToken: 'token_key_test',
       publicKey: keys.publicKey,
       privateKeyPem: keys.privateKeyPem,
-      aiKeys: { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY }
+      aiKeys: {
+        gemini: TEST_GEMINI_KEY,
+        groq: TEST_GROQ_KEY,
+        openrouter: TEST_OPENROUTER_KEY,
+        anthropic: TEST_ANTHROPIC_KEY,
+        tavily: TEST_TAVILY_KEY
+      }
     },
     api,
     persist: async (nextState) => saveStateFile(stateFile, nextState),
@@ -300,7 +306,8 @@ test('connector sends AI keys only with an allow_once result, drops unknown fiel
 
   const allowed = await connector.handleRequest({ requestId: 'req-allow-1', question: 'When is the launch date?', expiresAt: Date.now() + 60_000 });
   assert.equal(allowed.decision, 'allow_once');
-  assert.deepEqual(sent[0].aiKeys, { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY });
+  const allKeys = { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY, openrouter: TEST_OPENROUTER_KEY, anthropic: TEST_ANTHROPIC_KEY, tavily: TEST_TAVILY_KEY };
+  assert.deepEqual(sent[0].aiKeys, allKeys);
 
   const denied = await connector.handleRequest({ requestId: 'req-deny-1', question: 'DENY the launch date?', expiresAt: Date.now() + 60_000 });
   assert.equal(denied.decision, 'deny');
@@ -316,10 +323,11 @@ test('connector sends AI keys only with an allow_once result, drops unknown fiel
 
   await connector.persistState();
   const rawState = await fs.readFile(stateFile, 'utf8');
-  assert.equal(rawState.includes(TEST_GEMINI_KEY), false);
-  assert.equal(rawState.includes(TEST_GROQ_KEY), false);
+  for (const key of Object.values(allKeys)) {
+    assert.equal(rawState.includes(key), false, 'the state file must never contain AI keys');
+    assert.equal(JSON.stringify(statuses).includes(key), false, 'status events must never contain AI keys');
+  }
   assert.equal(rawState.includes('aiKeys'), false);
-  assert.equal(JSON.stringify(statuses).includes(TEST_GEMINI_KEY), false);
 });
 
 test('signed decisions are verified over real HTTP: tampering is rejected and a valid result still answers', async (t) => {

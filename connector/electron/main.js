@@ -14,7 +14,7 @@ import {
   shell
 } from 'electron';
 import { Connector } from '../src/connector.js';
-import { aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys } from '../src/ai-keys.js';
+import { AI_KEY_PROVIDERS, aiKeyLabel, aiKeyStatusFor, aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys } from '../src/ai-keys.js';
 import { resolveAllowedFolder } from '../src/search.js';
 import { SecureStore } from './secure-store.js';
 import { runElectronSmokeTest } from './smoke.js';
@@ -75,7 +75,7 @@ const snapshot = () => ({
   folder: state.folder || '',
   folderLabel: folderLabelFor(state.folder),
   paired: Boolean(state.deviceId && state.deviceToken && state.privateKeyPem),
-  aiKeyStatus: { gemini: Boolean(state.aiKeys && state.aiKeys.gemini), groq: Boolean(state.aiKeys && state.aiKeys.groq) },
+  aiKeyStatus: aiKeyStatusFor(state.aiKeys),
   pairing: uiState.pairing,
   running: uiState.running,
   busy: uiState.busy,
@@ -454,20 +454,19 @@ ipcMain.handle('connector:save-ai-keys', async (_event, input) => {
   if (connector) connector.setAiKeys(nextKeys);
   uiState.lastEvent = 'AI keys saved encrypted on this computer only. They are sent only when you press Allow once.';
   broadcast();
-  return { ok: true, aiKeyStatus: { gemini: Boolean(nextKeys.gemini), groq: Boolean(nextKeys.groq) } };
+  return { ok: true, aiKeyStatus: aiKeyStatusFor(nextKeys) };
 });
 
 ipcMain.handle('connector:remove-ai-key', async (_event, provider) => {
-  if (!['gemini', 'groq', 'all'].includes(provider)) return { ok: false, error: 'Unknown key.' };
+  if (![...AI_KEY_PROVIDERS, 'all'].includes(provider)) return { ok: false, error: 'Unknown key.' };
   const nextKeys = normalizeStoredAiKeys(state.aiKeys || {});
   if (provider === 'all') {
-    delete nextKeys.gemini;
-    delete nextKeys.groq;
+    for (const name of AI_KEY_PROVIDERS) delete nextKeys[name];
   } else {
     delete nextKeys[provider];
   }
   const nextState = { ...state };
-  if (nextKeys.gemini || nextKeys.groq) nextState.aiKeys = nextKeys;
+  if (AI_KEY_PROVIDERS.some((name) => nextKeys[name])) nextState.aiKeys = nextKeys;
   else delete nextState.aiKeys;
   try {
     await store.save(nextState);
@@ -476,12 +475,11 @@ ipcMain.handle('connector:remove-ai-key', async (_event, provider) => {
   }
   state = nextState;
   if (connector) connector.setAiKeys(nextKeys);
-  const label = provider === 'gemini' ? 'Gemini' : (provider === 'groq' ? 'Groq' : 'AI');
   uiState.lastEvent = provider === 'all'
     ? 'AI keys removed from this computer.'
-    : `${label} key removed from this computer.`;
+    : `${aiKeyLabel(provider)} key removed from this computer.`;
   broadcast();
-  return { ok: true, aiKeyStatus: { gemini: Boolean(nextKeys.gemini), groq: Boolean(nextKeys.groq) } };
+  return { ok: true, aiKeyStatus: aiKeyStatusFor(nextKeys) };
 });
 
 ipcMain.handle('connector:open-external', (_event, rawUrl) => {

@@ -36,8 +36,13 @@ const MAX_PASSKEYS = 10;
 const MAX_QUESTION_CHARS = 1000;
 const AI_KEY_RULES = {
   gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/ },
-  groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ }
+  groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ },
+  openrouter: { label: 'OpenRouter', pattern: /^sk-or-v1-[0-9a-f]{64}$/ },
+  anthropic: { label: 'Anthropic', pattern: /^sk-ant-api[0-9]{2}-[0-9A-Za-z_-]{20,200}$/ },
+  tavily: { label: 'Tavily', pattern: /^tvly-[0-9A-Za-z_-]{16,200}$/ }
 };
+const LLM_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic'];
+const hasLlmKey = (keys) => Boolean(keys && LLM_KEY_NAMES.some((name) => keys[name]));
 
 const CSP = [
   "default-src 'self'",
@@ -129,7 +134,7 @@ const parseAiKeys = (raw) => {
     if (!rule.pattern.test(trimmed)) fail(400, 'invalid_ai_key', `That ${rule.label} key does not look valid.`);
     keys[name] = trimmed;
   }
-  return keys.gemini || keys.groq ? keys : null;
+  return hasLlmKey(keys) ? keys : null;
 };
 
 const isValidFileLabel = (file) => {
@@ -1071,7 +1076,7 @@ export function buildApp(options = {}) {
     if (!device) fail(404, 'device_not_found', 'That computer is not connected to your account. Pair it again or pick another computer.');
     const askerKeys = parseAiKeys(body.aiKeys);
     if (body.aiKeys !== undefined && body.aiKeys !== null && !askerKeys) {
-      fail(400, 'missing_ai_key', 'Add your own Gemini or Groq API key first. It stays in your browser only.');
+      fail(400, 'missing_ai_key', 'Add your own AI key first (Gemini, Groq, OpenRouter or Anthropic). It stays in your browser only.');
     }
 
     const requestId = randomId();
@@ -1104,11 +1109,11 @@ export function buildApp(options = {}) {
       let snippets = outcome.snippets;
       let aiKeys = outcome.aiKeys;
       try {
-        if (!aiKeys || (!aiKeys.gemini && !aiKeys.groq)) {
+        if (!hasLlmKey(aiKeys)) {
           audit(user.id, device.id, 'question.ai_failed');
           if (!reply.raw.writableEnded) {
             reply.code(400).send({
-              error: 'No AI key was available for this answer. Add your Gemini or Groq key on this device and try again. The approved snippets were cleared.',
+              error: 'No AI key was available for this answer. Add your Gemini, Groq, OpenRouter or Anthropic key on this device and try again. The approved snippets were cleared.',
               code: 'missing_ai_key'
             });
           }

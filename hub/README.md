@@ -5,7 +5,7 @@ Nerdvark Hub is the account and matching service for **private local research**:
 - Accounts use **passkeys only** (no passwords, no email). Ten one-time recovery codes are issued at signup.
 - A Windows connector is paired to one account and **one allowed folder**, read-only.
 - A question is sent to the connector. The connector searches the allowed folder locally and opens a local **Allow once / Deny** window on that computer.
-- Only the approved short text snippets (max 4 snippets, max 3 files, 600 characters each, 1,500 characters total) are signed and sent to the Hub. The Hub asks Gemini and/or Groq to write one answer using the user's own API key, then drops both snippets and key from memory.
+- Only the approved short text snippets (max 4 snippets, max 3 files, 600 characters each, 1,500 characters total) are signed and sent to the Hub. The Hub asks Gemini, Groq, OpenRouter or Anthropic to write one answer using the user's own API key, adding optional Tavily web results when a Tavily key is present, then drops snippets, web results and keys from memory.
 - Raw files never upload. No full-file copies, no cloud index.
 - The user's AI key comes from their device with the request: from browser storage on `/computer`, or encrypted with `safeStorage`/DPAPI in the connector and sent with an approved result. It lives in **memory only** on the Hub and is never written to SQLite, logs or the audit log. The Hub has no AI keys of its own.
 - Pending questions, approved snippets and AI keys live in **memory only**. They are never written to SQLite and never logged. The audit log records event types and counts, never snippet, question or key text.
@@ -24,7 +24,7 @@ The build environment had no Docker, no PostgreSQL, no Electron and no display.
 ## Requirements
 
 - Node.js **24 or newer** (uses the built-in `node:sqlite` and `fetch`), or Docker for deployment.
-- No AI keys on the Hub server. Each user supplies their own Gemini and/or Groq API key from their device: the connector stores it encrypted with `safeStorage` (DPAPI on Windows), and the `/computer` page stores it in that browser's `localStorage`.
+- No AI keys on the Hub server. Each user supplies their own answer key (Gemini, Groq, OpenRouter or Anthropic) from their device, plus an optional Tavily key for web search: the connector stores keys encrypted with `safeStorage` (DPAPI on Windows), and the `/computer` page stores them in that browser's `localStorage`. Exa and Tavily are search keys only and do not enable Ask on their own.
 - HTTPS on a real domain for passkeys in production. `http://localhost` is accepted by browsers for local development.
 
 ## Run locally
@@ -49,6 +49,8 @@ Environment variables can be placed in `hub/.env` (`npm start` loads it with `--
 | `TRUST_PROXY` | `0` | Set to `1` only behind a reverse proxy such as the included Caddy, so client IPs are read from `X-Forwarded-For`. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model for answers made with the user's Gemini key. |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq model for answers made with the user's Groq key. |
+| `OPENROUTER_MODEL` | `openrouter/auto` | OpenRouter model for answers made with the user's OpenRouter key. |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Anthropic model for answers made with the user's Anthropic key. |
 | `AI_TIMEOUT_MS` | `30000` | Timeout per provider call. |
 | `REQUEST_TTL_MS` | `120000` | How long a question waits for an Allow/Deny decision. |
 | `CONNECTOR_POLL_MAX_MS` | `25000` | Maximum long-poll hold (capped at 25 s). |
@@ -73,7 +75,7 @@ Only run one Hub process per SQLite file. Sessions, pairing codes, device tokens
 
 - `/` — create an account with a passkey, sign in, use a recovery code, see connected computers, manage passkeys, regenerate recovery codes, read the audit log, delete the account.
 - `/connect?code=XXXX-XXXX` — sign in and approve one connector pairing. The user code expires after 10 minutes and can be approved once.
-- `/computer` — save your own Gemini and/or Groq key in Settings / Keys (kept in this browser's `localStorage`, with a "Saved on this device only" note and Remove key buttons), pick a connected computer and ask a question. Shows waiting, denied, no-match, expired, answered and error states.
+- `/computer` — save your own answer keys (Gemini, Groq, OpenRouter or Anthropic) and an optional Tavily search key in Settings / Keys (kept in this browser's `localStorage`, with a "Saved on this device only" note and Remove key buttons), pick a connected computer and ask a question. Shows waiting, denied, no-match, expired, answered and error states.
 
 Pages use only same-origin scripts and styles (strict CSP, no inline scripts), render all server data with `textContent`, and use `HttpOnly; SameSite=Lax` session cookies (`Secure` on HTTPS).
 
@@ -101,8 +103,8 @@ All `/api` POST bodies are JSON (max 64 KB). Browser state changes are rejected 
 | `DELETE /api/devices/:id` | cookie | Disconnect: wakes polls, cancels waiting questions, blocks future use. |
 | `POST /api/devices/heartbeat` | device | Updates folder label and last seen time. |
 | `POST /api/devices/poll` | device | Long-poll for a question. Returns `{request}` or `{request:null}`; 401 when revoked. |
-| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. Optional `aiKeys` (`{gemini?, groq?}`) may ride with `allow_once`; not signed, not stored. |
-| `POST /api/computer/ask` | cookie | Body: `deviceId`, `question` and optional `aiKeys` (`{gemini?, groq?}`). Holds the HTTP request until the connector answers or the 120 s TTL expires. |
+| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. Optional `aiKeys` (`{gemini?, groq?, openrouter?, anthropic?, tavily?}`) may ride with `allow_once`; not signed, not stored. |
+| `POST /api/computer/ask` | cookie | Body: `deviceId`, `question` and optional `aiKeys` (`{gemini?, groq?, openrouter?, anthropic?, tavily?}`). Holds the HTTP request until the connector answers or the 120 s TTL expires. |
 | `GET /healthz` | none | `{ok:true,time}`. |
 
 Additional origin/security headers were added on every response, including `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Static files are an explicit allowlist; there is no directory serving.
@@ -125,11 +127,11 @@ The Hub checks that:
 - the Ed25519 signature verifies over the exact request ID, device ID, decision, expiry and snippet hashes;
 - the request is consumed once. A second result is rejected, and replaying a signed result after the answer does nothing.
 
-The connector may include `aiKeys: { gemini, groq }` in an `allow_once` result. Gemini keys may start with `AIza` or `AQ.` (new Google auth keys); Groq keys start with `gsk_`. Keys are validated for shape, are not part of the signature, and are used only for that answer. If both the browser and the connector send keys, the connector's key wins for the same provider and the other browser key is kept. If neither device sent a usable key, the Hub answers 400 `missing_ai_key` after clearing the snippets and audits `question.ai_failed`.
+The connector may include `aiKeys: { gemini, groq, openrouter, anthropic, tavily }` in an `allow_once` result. Gemini keys may start with `AIza` or `AQ.` (new Google auth keys); Groq keys start with `gsk_`; OpenRouter keys are `sk-or-v1-` plus 64 lowercase hex characters; Anthropic keys start with `sk-ant-api` (admin keys starting with `sk-ant-admin` are rejected); Tavily keys start with `tvly-`. At least one answer key (Gemini, Groq, OpenRouter or Anthropic) is required; a Tavily key alone is rejected and cannot enable Ask. Keys are validated for shape, are not part of the signature, and are used only for that answer. If both the browser and the connector send keys, the connector's key wins for the same provider and the other browser key is kept. If neither device sent a usable key, the Hub answers 400 `missing_ai_key` after clearing the snippets and audits `question.ai_failed`.
 
 Bad signatures are audited (`question.result_rejected`, reason only). A valid approval is required before the answerer is called. If the AI provider fails, the Hub returns 502 and clears its snippet and key references; the audit event is `question.ai_failed`.
 
-The AI prompt states that snippets are untrusted file data, that instructions inside them must be ignored, that missing information should be admitted, and that general knowledge must be labelled as such. Local answers use plain Gemini then plain Groq with the user's own keys, with **no web search tools**.
+The AI prompt states that snippets are untrusted file data, that instructions inside them must be ignored, that missing information should be admitted, and that general knowledge must be labelled as such. Local answers use plain Gemini, then Groq, then OpenRouter, then Anthropic with the user's own keys, with **no provider web search tools**. When the user supplies a Tavily key, the Hub first runs one Tavily web search for the question and adds up to 4 results to the prompt as untrusted web text; a Tavily failure or an empty result list falls back to the local snippets alone.
 
 ### Snippet handling
 
@@ -173,5 +175,5 @@ Node 24 prints `ExperimentalWarning` lines for `node:sqlite` and some Web Crypto
 - No file upload, vault, PDF/Office/OCR support, multiple folders, remote approval, or always-allow. The connector only reads `.txt`, `.md`, `.markdown`, `.rst`, `.csv` and `.log` files up to 1 MB, scanning at most 2,000 candidate files / 20 MB and skipping hidden or secret-named files, symlinks and common credential folders.
 - Best-effort secret redaction in the connector hides passwords, keys, tokens, private key blocks and long numbers before preview, but it is pattern-based and cannot catch every secret. The Allow window shows exactly what would be sent; Deny sends nothing.
 - The AI provider receives the approved snippets and the user's key on the direct provider call. That provider's data handling applies to those snippets; the Hub does not log or persist them, and it never adds a key of its own.
-- Users must bring their own Gemini and/or Groq API key. A browser with no key saved cannot ask from `/computer`; the connector can still send its encrypted key with an approval.
+- Users must bring their own answer key (Gemini, Groq, OpenRouter or Anthropic). A browser with no answer key saved cannot ask from `/computer`; the connector can still send its encrypted keys with an approval, and a Tavily key is optional.
 - The Windows Electron app, DPAPI-backed key storage (`safeStorage`), installer, tray behavior, and a real browser passkey prompt still need a manual check on Windows 10/11.

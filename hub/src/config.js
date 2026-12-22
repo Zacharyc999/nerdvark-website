@@ -28,6 +28,8 @@ export function loadConfig(env = process.env) {
     publicDir: env.PUBLIC_DIR || new URL('../public/', import.meta.url).pathname,
     geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     groqModel: env.GROQ_MODEL || 'openai/gpt-oss-20b',
+    openrouterModel: env.OPENROUTER_MODEL || 'openrouter/auto',
+    anthropicModel: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
     aiTimeoutMs: toPositiveInt(env.AI_TIMEOUT_MS, 30000),
     requestTtlMs: toPositiveInt(env.REQUEST_TTL_MS, 120000),
     connectorPollMaxMs: toPositiveInt(env.CONNECTOR_POLL_MAX_MS, 25000),

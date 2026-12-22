@@ -13,11 +13,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GEMINI_KEY = 'AIzaSyTestGeminiKey1234567890abcdefgh';
 const GEMINI_AUTH_KEY = 'AQ.Ab8RN6TestGeminiAuthKey1234567890abcdefghij';
 const GROQ_KEY = 'gsk_testgroqkey1234567890abcdefghijkl';
+// Built at runtime so secret scanning does not treat this fake test value as a real provider key.
+const OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
+const ANTHROPIC_KEY = 'sk-ant-api03-TestAnthropicKey1234567890abcdefghij';
 const EXA_KEY = 'exa_test_key_1234567890';
+const TAVILY_KEY = 'tvly-testtavilykey1234567890abcdef';
 const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
 const SITE_REPLY = 'Mocked site reply for the browser check.';
 const HUB_REPLY = 'Mocked Hub reply for the browser check.';
 const KEY_URL = 'https://aistudio.google.com/app/apikey';
+const OPENROUTER_URL = 'https://openrouter.ai/keys';
+const ANTHROPIC_URL = 'https://platform.claude.com/keys/api-keys';
+const TAVILY_URL = 'https://app.tavily.com';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -210,7 +217,12 @@ async function runSiteCheck(browser, baseUrl) {
   const { page, requests } = mock;
   const gemini = page.locator('#key-gemini');
   const groq = page.locator('#key-groq');
+  const openrouter = page.locator('#key-openrouter');
+  const anthropic = page.locator('#key-anthropic');
   const exa = page.locator('#key-exa');
+  const tavily = page.locator('#key-tavily');
+  const siteInputs = [gemini, groq, openrouter, anthropic, exa, tavily];
+  const siteNames = ['gemini', 'groq', 'openrouter', 'anthropic', 'exa', 'tavily'];
   const remove = (name) => page.locator(`#chat-keys [data-remove-key="${name}"]`);
   const saveButton = page.locator('#chat-keys-form button[type="submit"]');
 
@@ -227,18 +239,41 @@ async function runSiteCheck(browser, baseUrl) {
     await expectText(page.locator('#chat-setup'), 'Add your own AI key to chat', 'site setup copy');
     assert.equal(await page.locator(`#chat-setup a[href="${KEY_URL}"]`).count(), 1, 'setup must link to the free Gemini key page');
     assert.equal(await page.locator(`#chat-keys a[href="${KEY_URL}"]`).count(), 1, 'keys panel must link to the free Gemini key page');
+    assert.equal(await page.locator(`#chat-keys a[href="${OPENROUTER_URL}"]`).count(), 1, 'keys panel must link to OpenRouter keys');
+    assert.equal(await page.locator(`#chat-keys a[href="${ANTHROPIC_URL}"]`).count(), 1, 'keys panel must link to Anthropic keys');
+    assert.equal(await page.locator(`#chat-keys a[href="${TAVILY_URL}"]`).count(), 1, 'keys panel must link to Tavily keys');
     await expectText(page.locator('#chat-keys-note'), 'Saved on this device only', 'site device-only note');
     await expectText(page.locator('.chat-keys-intro'), 'in this browser only', 'site keys intro');
+    await expectText(page.locator('.chat-keys-intro'), 'Tavily', 'site keys intro lists Tavily');
     assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input is disabled without a key');
     assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send button is disabled without a key');
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
+    assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
+    assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
     assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key (optional)');
-    for (const name of ['gemini', 'groq', 'exa']) {
+    assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+    for (const name of siteNames) {
       assert.equal(await remove(name).isDisabled(), true, `site ${name} Remove key starts disabled`);
     }
     assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
+
+    // New provider keys: each invalid format shows a provider-specific error and saves nothing.
+    const invalidSiteKeys = [
+      [openrouter, 'sk-or-v1-short', /OpenRouter.*sk-or-v1-/],
+      [anthropic, 'sk-ant-admin01-AdminKey1234567890abcdefghij', /Anthropic.*sk-ant-api/],
+      [tavily, 'tvly-short', /Tavily.*tvly-/]
+    ];
+    for (const [input, badValue, pattern] of invalidSiteKeys) {
+      await input.fill(badValue);
+      await saveButton.click();
+      await expectText(page.locator('#chat-key-message'), 'does not look valid', 'site invalid new key message');
+      assert.match(await page.locator('#chat-key-message').textContent(), pattern);
+      assert.equal(await page.locator('#chat-key-message').evaluate((node) => node.classList.contains('is-error')), true);
+      assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
+      await input.fill('');
+    }
 
     // Invalid key: error message, nothing saved.
     await gemini.fill('bad-key');
@@ -249,19 +284,22 @@ async function runSiteCheck(browser, baseUrl) {
     assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
     assert.equal(await page.locator('#chat-state-text').textContent(), 'Add a key');
 
-    // Save valid keys.
+    // Save valid keys, including OpenRouter, Anthropic and Tavily.
     await gemini.fill(GEMINI_KEY);
     await groq.fill(GROQ_KEY);
+    await openrouter.fill(OPENROUTER_KEY);
+    await anthropic.fill(ANTHROPIC_KEY);
     await exa.fill(EXA_KEY);
+    await tavily.fill(TAVILY_KEY);
     await saveButton.click();
     await expectText(page.locator('#chat-key-message'), 'Saved on this device only.', 'site saved key message');
-    const siteKeys = { gemini: GEMINI_KEY, groq: GROQ_KEY, exa: EXA_KEY };
+    const siteKeys = { gemini: GEMINI_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, exa: EXA_KEY, tavily: TAVILY_KEY };
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), siteKeys);
-    for (const input of [gemini, groq, exa]) {
+    for (const input of siteInputs) {
       assert.equal(await input.inputValue(), '', 'site key input clears after save');
       assert.equal(await input.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     }
-    for (const name of ['gemini', 'groq', 'exa']) {
+    for (const name of siteNames) {
       assert.equal(await remove(name).isEnabled(), true, `site ${name} Remove key is enabled after save`);
     }
     await expectText(page.locator('#chat-state-text'), 'Live now', 'site state after save');
@@ -303,15 +341,15 @@ async function runSiteCheck(browser, baseUrl) {
     await gemini.fill(GEMINI_AUTH_KEY);
     await saveButton.click();
     await expectText(page.locator('#chat-key-message'), 'Saved on this device only.', 'site AQ key saved');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, exa: EXA_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { ...siteKeys, gemini: GEMINI_AUTH_KEY });
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     assertNoKeyInText(await page.locator('body').innerText(), [GEMINI_AUTH_KEY], 'site page after AQ save');
 
-    // Remove keys one by one.
+    // Remove Exa, then the remaining keys one by one.
     await remove('exa').click();
     await expectText(page.locator('#chat-key-message'), 'Exa key removed from this browser.', 'site Exa removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
     assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key (optional)');
     assert.equal(await remove('exa').isDisabled(), true);
     assert.equal(await page.locator('#chat-state-text').textContent(), 'Live now');
@@ -325,17 +363,44 @@ async function runSiteCheck(browser, baseUrl) {
 
     await remove('gemini').click();
     await expectText(page.locator('#chat-key-message'), 'Gemini key removed from this browser.', 'site Gemini removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { groq: GROQ_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await remove('gemini').isDisabled(), true);
     assert.equal(await remove('groq').isEnabled(), true);
-    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Groq only');
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Groq, OpenRouter and Anthropic');
 
     await remove('groq').click();
     await expectText(page.locator('#chat-key-message'), 'Groq key removed from this browser.', 'site Groq removed');
-    assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
-    for (const name of ['gemini', 'groq', 'exa']) {
+    assert.equal(await remove('groq').isDisabled(), true);
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with OpenRouter and Anthropic');
+
+    await remove('openrouter').click();
+    await expectText(page.locator('#chat-key-message'), 'OpenRouter key removed from this browser.', 'site OpenRouter removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
+    assert.equal(await remove('openrouter').isDisabled(), true);
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Anthropic only');
+
+    await remove('anthropic').click();
+    await expectText(page.locator('#chat-key-message'), 'Anthropic key removed from this browser.', 'site Anthropic removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { tavily: TAVILY_KEY });
+    assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
+    assert.equal(await remove('anthropic').isDisabled(), true);
+    assert.equal(await remove('tavily').isEnabled(), true);
+    await expectText(page.locator('#chat-state-text'), 'Add a key', 'site Tavily alone does not enable chat');
+    await expectVisible(page.locator('#chat-setup'), 'site setup prompt with only Tavily');
+    await eventually(async () => {
+      assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input disabled with only Tavily');
+      assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send disabled with only Tavily');
+    }, 'site input disabled with only Tavily');
+
+    await remove('tavily').click();
+    await expectText(page.locator('#chat-key-message'), 'Tavily key removed from this browser.', 'site Tavily removed');
+    assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
+    assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+    for (const name of siteNames) {
       assert.equal(await remove(name).isDisabled(), true, `site ${name} Remove key disabled after removing all keys`);
     }
     await expectText(page.locator('#chat-state-text'), 'Add a key', 'site state after removing all keys');
@@ -375,6 +440,11 @@ async function runHubCheck(browser, baseUrl) {
   const { page, requests } = mock;
   const gemini = page.locator('#key-gemini');
   const groq = page.locator('#key-groq');
+  const openrouter = page.locator('#key-openrouter');
+  const anthropic = page.locator('#key-anthropic');
+  const tavily = page.locator('#key-tavily');
+  const hubInputs = [gemini, groq, openrouter, anthropic, tavily];
+  const hubNames = ['gemini', 'groq', 'openrouter', 'anthropic', 'tavily'];
   const remove = (name) => page.locator(`[data-remove-key="${name}"]`);
   const message = page.locator('#key-message');
   const askButton = page.locator('#ask-button');
@@ -391,14 +461,37 @@ async function runHubCheck(browser, baseUrl) {
     await expectText(page.locator('#key-note'), 'Saved on this device only. Keys are never stored on the Hub.', 'Hub device-only note');
     await expectText(page.locator('#key-note').locator('xpath=..'), 'Keys stay in this browser only', 'Hub keys intro');
     assert.equal(await page.locator(`a[href="${KEY_URL}"]`).count(), 1, 'Hub must link to the free Gemini key page');
+    assert.equal(await page.locator(`a[href="${OPENROUTER_URL}"]`).count(), 1, 'Hub must link to OpenRouter keys');
+    assert.equal(await page.locator(`a[href="${ANTHROPIC_URL}"]`).count(), 1, 'Hub must link to Anthropic keys');
+    assert.equal(await page.locator(`a[href="${TAVILY_URL}"]`).count(), 1, 'Hub must link to Tavily keys');
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
-    for (const name of ['gemini', 'groq']) {
+    assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
+    assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
+    assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+    for (const name of hubNames) {
       assert.equal(await remove(name).isDisabled(), true, `Hub ${name} Remove key starts disabled`);
     }
     assert.equal(await askButton.isDisabled(), true, 'Hub Ask is disabled without a key');
     assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
+
+    // New provider keys: each invalid format shows an error and saves nothing.
+    const invalidHubKeys = [
+      [openrouter, 'sk-or-v1-short', /OpenRouter.*sk-or-v1-/],
+      [anthropic, 'sk-ant-admin01-AdminKey1234567890abcdefghij', /Anthropic.*sk-ant-api/],
+      [tavily, 'tvly-short', /Tavily.*tvly-/]
+    ];
+    for (const [input, badValue, pattern] of invalidHubKeys) {
+      await input.fill(badValue);
+      await page.locator('#save-keys').click();
+      await expectText(message, 'does not look valid', 'Hub invalid new key message');
+      assert.match(await message.textContent(), pattern);
+      assert.equal(await message.evaluate((node) => node.classList.contains('error')), true);
+      assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
+      assert.equal(await askButton.isDisabled(), true);
+      await input.fill('');
+    }
 
     // Invalid key: error message, nothing saved, Ask stays disabled.
     await gemini.fill('bad-key');
@@ -409,19 +502,22 @@ async function runHubCheck(browser, baseUrl) {
     assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
     assert.equal(await askButton.isDisabled(), true);
 
-    // Save valid keys, including a new-format Gemini AQ. auth key.
+    // Save valid keys, including a new-format Gemini AQ. auth key plus OpenRouter, Anthropic and Tavily.
     await gemini.fill(GEMINI_AUTH_KEY);
     await groq.fill(GROQ_KEY);
+    await openrouter.fill(OPENROUTER_KEY);
+    await anthropic.fill(ANTHROPIC_KEY);
+    await tavily.fill(TAVILY_KEY);
     await page.locator('#save-keys').click();
     await expectText(message, 'Saved on this device only.', 'Hub saved key message');
     assert.equal(await message.evaluate((node) => node.classList.contains('ok')), true);
-    const hubKeys = { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY };
+    const hubKeys = { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY };
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), hubKeys);
-    for (const input of [gemini, groq]) {
+    for (const input of hubInputs) {
       assert.equal(await input.inputValue(), '', 'Hub key input clears after save');
       assert.equal(await input.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     }
-    for (const name of ['gemini', 'groq']) {
+    for (const name of hubNames) {
       assert.equal(await remove(name).isEnabled(), true, `Hub ${name} Remove key is enabled after save`);
     }
     await eventually(async () => {
@@ -461,21 +557,47 @@ async function runHubCheck(browser, baseUrl) {
     assert.equal(await remove('gemini').isEnabled(), true);
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(hubKeys), 'Hub page after reload');
 
-    // Remove Gemini: Groq keeps Ask enabled.
+    // Remove Gemini: the other AI keys keep Ask enabled.
     await remove('gemini').click();
     await expectText(message, 'Gemini key removed from this browser.', 'Hub Gemini removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { groq: GROQ_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await remove('gemini').isDisabled(), true);
     assert.equal(await remove('groq').isEnabled(), true);
-    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Groq only');
+    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Groq, OpenRouter and Anthropic');
 
-    // Remove Groq: Ask is disabled and storage is cleared.
+    // Remove Groq, then OpenRouter: Anthropic keeps Ask enabled.
     await remove('groq').click();
     await expectText(message, 'Groq key removed from this browser.', 'Hub Groq removed');
-    assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
-    for (const name of ['gemini', 'groq']) {
+    assert.equal(await remove('groq').isDisabled(), true);
+    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with OpenRouter and Anthropic');
+
+    await remove('openrouter').click();
+    await expectText(message, 'OpenRouter key removed from this browser.', 'Hub OpenRouter removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
+    assert.equal(await remove('openrouter').isDisabled(), true);
+    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Anthropic only');
+
+    // Remove Anthropic: Tavily alone is not an answer key, so Ask is disabled.
+    await remove('anthropic').click();
+    await expectText(message, 'Anthropic key removed from this browser.', 'Hub Anthropic removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { tavily: TAVILY_KEY });
+    assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
+    assert.equal(await remove('anthropic').isDisabled(), true);
+    assert.equal(await remove('tavily').isEnabled(), true);
+    await eventually(async () => {
+      assert.equal(await askButton.isDisabled(), true, 'Hub Ask disabled with only a Tavily key');
+    }, 'Hub Ask disabled with only a Tavily key');
+
+    // Remove Tavily: storage is cleared and Ask stays disabled.
+    await remove('tavily').click();
+    await expectText(message, 'Tavily key removed from this browser.', 'Hub Tavily removed');
+    assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
+    assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+    for (const name of hubNames) {
       assert.equal(await remove(name).isDisabled(), true, `Hub ${name} Remove key disabled after removing all keys`);
     }
     await eventually(async () => {

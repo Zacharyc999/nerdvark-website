@@ -9,9 +9,13 @@
   const SAVED_PLACEHOLDER = 'Saved on this device only \u2014 paste a new key to replace';
   const KEY_RULES = {
     gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/, hint: 'It should start with AIza or AQ.', empty: 'Paste your Gemini key (starts with AIza or AQ.)', saved: SAVED_PLACEHOLDER },
-    groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER }
+    groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER },
+    openrouter: { label: 'OpenRouter', pattern: /^sk-or-v1-[0-9a-f]{64}$/, hint: 'It should start with sk-or-v1- and have 64 lowercase letters or numbers after it.', empty: 'Paste your OpenRouter key (starts with sk-or-v1-)', saved: SAVED_PLACEHOLDER },
+    anthropic: { label: 'Anthropic', pattern: /^sk-ant-api[0-9]{2}-[0-9A-Za-z_-]{20,200}$/, hint: 'It should start with sk-ant-api (not an admin key).', empty: 'Paste your Anthropic key (starts with sk-ant-api)', saved: SAVED_PLACEHOLDER },
+    tavily: { label: 'Tavily', pattern: /^tvly-[0-9A-Za-z_-]{16,200}$/, hint: 'It should start with tvly-.', empty: 'Paste your Tavily key (starts with tvly-)', saved: SAVED_PLACEHOLDER }
   };
   const KEY_NAMES = Object.keys(KEY_RULES);
+  const LLM_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic'];
   const keyInputs = Array.from(document.querySelectorAll('[data-key-input]'));
   const keyRemoves = Array.from(document.querySelectorAll('[data-remove-key]'));
 
@@ -37,7 +41,7 @@
   let storedKeys = loadStoredKeys();
 
   function hasAnyKey() {
-    return Boolean(storedKeys.gemini || storedKeys.groq);
+    return LLM_KEY_NAMES.some((name) => Boolean(storedKeys[name]));
   }
 
   function storeKeys(keys) {
