@@ -11,6 +11,8 @@ files:
 extraResources:
   - from: runtime/hub
     to: hub
+  - from: runtime/hub/node_modules
+    to: hub/node_modules
   - from: runtime/bin/node.exe
     to: bin/node.exe
   - from: runtime/bin/cloudflared.exe
