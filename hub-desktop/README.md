@@ -358,8 +358,8 @@ that touch `hub-desktop/**`, `hub/**`, or the workflow file, and on manual **Run
 
 On `windows-latest` it:
 
-1. Installs Hub and desktop dependencies and runs the existing Hub tests and the desktop tests plus
-   `node --check` syntax checks.
+1. Installs Hub and desktop dependencies, then runs the desktop tests plus `node --check` syntax
+   checks. (The existing Hub tests (53) run separately in the Linux VM; see below.)
 2. Copies `hub/src`, `hub/public`, `hub/package.json`, and `hub/node_modules` into
    `hub-desktop/runtime/hub`.
 3. Downloads the pinned Node 24.24.0 win-x64 zip and cloudflared 2026.12.2 Windows amd64 exe, checks
@@ -407,20 +407,34 @@ for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$f
 
 Run in this Linux VM on December 22, 2026:
 
-- Desktop Node tests pass, including the real Hub child on loopback, live LAN-address rejection,
+- Desktop Node tests pass (31), including the real Hub child on loopback, live LAN-address rejection,
   backup CLI keeping 7 copies, owner detection on a real SQLite database, and environment checks.
 - Existing Hub tests pass (53). Syntax checks pass for all desktop JS/CJS files.
 - The pinned Node and cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and the
   GitHub API asset digest for the 2026.12.2 release.
 
-Not testable in this VM (no Windows, no browser, no real Cloudflare tunnel), so the Windows
-workflow and Zach's PC must verify them:
+Windows GitHub Actions run `51137145063` on commit `3a5ce35` (December 22, 2026) passed every check
+step: desktop Node tests and syntax checks; bundled Node and cloudflared download, SHA-256 and
+version checks; loopback `/healthz` on `127.0.0.1:8787` and LAN-unreachable on both non-loopback
+IPv4 addresses; unpackaged Electron smoke (status window, tray, DPAPI secrets, owner setup code,
+Backup now, owner detection and restart, LAN refusal); NSIS installer build (156.1 MB); silent
+install with resource and shortcut checks; installed-app `--smoke-test` (all Electron smoke checks);
+upgrade over the installed app; and silent uninstall (app files and shortcuts removed,
+`%APPDATA%\Nerdvark Hub` kept). The publish step then failed as designed because
+`HUB_DESKTOP_RELEASE_TOKEN` is not set yet, with an error naming the secret; no installer artifact
+was uploaded to the public repository. The existing Hub tests (53) are not run on Windows because
+two pre-existing `admin.test.js` checks fail there; they pass in this Linux VM and Hub code was not
+changed.
 
-- Windows NSIS installer build, silent install, installed-app Electron smoke, upgrade, and uninstall.
-- Windows DPAPI encryption through Electron `safeStorage` and registry login-item behavior.
+Still not verified (needs Zach's PC, a real Cloudflare tunnel, and the private release):
+
 - Real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS/Public Hostname, public
   HTTPS `/healthz`, and a real browser passkey signup.
 - Real `/admin` owner view and normal-account 403 in a browser after the desktop owner signup.
+- Registry login-item behavior when **Start with Windows** is enabled (the smoke profile keeps it
+  off).
+- The live private-release publish after `HUB_DESKTOP_RELEASE_TOKEN` and the private repository
+  exist.
 - Cloudflare dashboard labels can change slightly; use the fields named above even if the menu
   wording differs.
 

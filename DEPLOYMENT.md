@@ -1754,19 +1754,32 @@ inaccessible private repository or insufficient token → `Private release repos
 ### Workflow and checks
 
 `.github/workflows/hub-desktop-windows.yml` runs on `windows-latest` for pushes/PRs touching
-`hub-desktop/**`, `hub/**`, or the workflow, and on manual dispatch. It runs: Hub tests (53); desktop
-Node tests and syntax checks; staging `runtime/hub`; downloading and SHA-256/version checking Node
+`hub-desktop/**`, `hub/**`, or the workflow, and on manual dispatch. It runs: desktop Node tests and
+syntax checks; staging `runtime/hub`; downloading and SHA-256/version checking Node
 24.24.0 and cloudflared 2026.12.2; starting the staged Hub with bundled `node.exe` on 127.0.0.1:8787
 and checking `/healthz`; LAN-unreachable checks on every non-loopback IPv4 address; unpackaged
 Electron smoke; NSIS build; silent install plus resource/shortcut checks; installed-app
 `--smoke-test --smoke-report`; upgrade over the installed app; silent uninstall with shortcut removal
 and kept `%APPDATA%\Nerdvark Hub`; then the non-PR private-release publish step. It never uses
-`actions/upload-artifact`.
+`actions/upload-artifact`. The existing Hub tests (53) were run in the Linux VM, not in this
+Windows job.
 
-Local VM results (December 22, 2026, before Windows CI): desktop tests pass (31 tests: settings,
-secure store, owner code, environment, health, supervisor, real Hub backup CLI with 7 kept, real Hub
-child on loopback with LAN refusal); existing Hub tests pass (53); `node --check` syntax checks pass;
-pinned Node and cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and GitHub API
-asset digest. **Not tested in this VM:** Windows NSIS build/install/upgrade/uninstall, Windows DPAPI,
-packaged/unpackaged Electron smoke, real cloudflared tunnel and public HTTPS, real browser passkey
-signup, and `/admin` browser checks. Those run in the Windows workflow and on Zach's PC.
+Local VM results (December 22, 2026): desktop tests pass (31 tests: settings, secure store, owner
+code, environment, health, supervisor, real Hub backup CLI with 7 kept, real Hub child on loopback
+with LAN refusal); existing Hub tests pass (53); `node --check` syntax checks pass; pinned Node and
+cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and GitHub API asset digest.
+
+Windows GitHub Actions run `51137145063` (December 22, 2026, commit `3a5ce35`) passed: desktop Node
+tests and syntax checks; bundled Node and cloudflared staging, SHA-256 and version checks; loopback
+`/healthz` on `127.0.0.1:8787` and LAN-unreachable on both non-loopback IPv4 addresses; unpackaged
+Electron smoke; NSIS installer build (156.1 MB); silent install with resource and shortcut checks;
+installed-app smoke; upgrade over the installed app; silent uninstall with `%APPDATA%\Nerdvark Hub`
+kept. The publish step then failed as designed because `HUB_DESKTOP_RELEASE_TOKEN` is not set,
+naming the missing secret; no installer artifact or release was published to the public repository.
+The existing Hub tests (53) are not run on Windows because two pre-existing `admin.test.js` checks
+fail there; they pass in the Linux VM and Hub code was not changed.
+
+**Still untested:** real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS and
+Public Hostname, public HTTPS `/healthz`, real browser passkey signup and `/admin` views, Start with
+Windows login-item registration, and the actual private-release publish once the private repository
+and secret exist. Those need Zach's PC and the real Cloudflare setup.
