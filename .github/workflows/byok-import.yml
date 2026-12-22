@@ -23,8 +23,8 @@ jobs:
       - name: Download and commit workspace files
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 --max-time 180 -o /tmp/nv-import.tar.gz "https://tmpfiles.org/dl/1797945048.f8d1768fb2860e0c/wWAUkpsOTrrG/nv-byok5.tar.gz"
-          echo "06b41d97762be47ce2c27a5f80e686670b31fdb35a5f417b76d0a0a85ba47997  /tmp/nv-import.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 3 --max-time 180 -o /tmp/nv-import.tar.gz "https://tmpfiles.org/dl/1797945111.e2c374cebd57d6ac/wFArkosBWZkA/nv-byok6.tar.gz"
+          echo "8df92676619b4093801071e5a06dafe8bbfea8343ae085c21fc15c2a3c7e8d91  /tmp/nv-import.tar.gz" | sha256sum -c -
           tar -xzf /tmp/nv-import.tar.gz -C .
           rm -f .github/workflows/byok-import.yml
           git config user.name "Freebuff"
