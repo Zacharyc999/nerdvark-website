@@ -1,0 +1,40 @@
+name: workspace-import
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Archive URL
+        required: true
+      sha256:
+        description: Archive SHA-256
+        required: true
+      message:
+        description: Commit message
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/c6ab9b0f6114514ccfe149e6
+      - name: Import archive
+        env:
+          URL: ${{ inputs.url }}
+          SHA256: ${{ inputs.sha256 }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "$URL" -o "$RUNNER_TEMP/import.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/import.tar.gz" | sha256sum -c -
+          git ls-files -z | grep -zv '^\.github/workflows/' | xargs -0 -r git rm -q --
+          tar -xzf "$RUNNER_TEMP/import.tar.gz" -C .
+          git add -A -- . ':!.github/workflows'
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "$MESSAGE"
+          git push origin HEAD:freebuff/c6ab9b0f6114514ccfe149e6
