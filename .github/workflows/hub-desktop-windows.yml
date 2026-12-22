@@ -1,0 +1,308 @@
+name: Hub Desktop (Windows)
+
+on:
+  push:
+    paths:
+      - 'hub-desktop/**'
+      - 'hub/**'
+      - '.github/workflows/hub-desktop-windows.yml'
+  pull_request:
+    paths:
+      - 'hub-desktop/**'
+      - 'hub/**'
+      - '.github/workflows/hub-desktop-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-tests-smoke-installer:
+    name: Desktop tests, loopback and LAN checks, Electron smoke, installer, install, upgrade and uninstall
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_RUNTIME_VERSION: '24.24.0'
+      NODE_RUNTIME_SHA256: '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
+      CLOUDFLARED_VERSION: '2026.12.2'
+      CLOUDFLARED_SHA256: '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264'
+      RELEASE_REPO: 'Zacharyc999/nerdvark-hub-desktop-releases'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            hub/package-lock.json
+            hub-desktop/package-lock.json
+
+      - name: Install Hub dependencies
+        working-directory: hub
+        run: npm ci
+
+      - name: Run existing Hub tests
+        working-directory: hub
+        run: npm test
+
+      - name: Install desktop dependencies
+        working-directory: hub-desktop
+        run: npm ci
+
+      - name: Run desktop tests and syntax checks
+        working-directory: hub-desktop
+        run: |
+          npm test
+          for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$file"; done
+
+      - name: Stage Hub, download and verify bundled Node and cloudflared
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path 'hub-desktop/runtime/bin', 'hub-desktop/runtime/hub' | Out-Null
+
+          Copy-Item -Recurse -Force 'hub/src' 'hub-desktop/runtime/hub/src'
+          Copy-Item -Recurse -Force 'hub/public' 'hub-desktop/runtime/hub/public'
+          Copy-Item -Force 'hub/package.json' 'hub-desktop/runtime/hub/package.json'
+          Copy-Item -Recurse -Force 'hub/node_modules' 'hub-desktop/runtime/hub/node_modules'
+
+          $nodeZip = Join-Path $env:RUNNER_TEMP "node-v$env:NODE_RUNTIME_VERSION-win-x64.zip"
+          Invoke-WebRequest -Uri "https://nodejs.org/dist/v$env:NODE_RUNTIME_VERSION/node-v$env:NODE_RUNTIME_VERSION-win-x64.zip" -OutFile $nodeZip
+          $nodeHash = (Get-FileHash $nodeZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nodeHash -ne $env:NODE_RUNTIME_SHA256) {
+            throw "Node runtime SHA-256 mismatch: expected $env:NODE_RUNTIME_SHA256, got $nodeHash"
+          }
+          $nodeDir = Join-Path $env:RUNNER_TEMP 'node-runtime'
+          if (Test-Path $nodeDir) { Remove-Item -Recurse -Force $nodeDir }
+          Expand-Archive -Path $nodeZip -DestinationPath $nodeDir
+          $nodeExe = Join-Path $nodeDir "node-v$env:NODE_RUNTIME_VERSION-win-x64\node.exe"
+          if (-not (Test-Path $nodeExe)) { throw 'node.exe was not found in the Node runtime zip.' }
+          Copy-Item -Force $nodeExe 'hub-desktop/runtime/bin/node.exe'
+
+          $cloudflaredFile = Join-Path $env:RUNNER_TEMP 'cloudflared-windows-amd64.exe'
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$env:CLOUDFLARED_VERSION/cloudflared-windows-amd64.exe" -OutFile $cloudflaredFile
+          $cloudflaredHash = (Get-FileHash $cloudflaredFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($cloudflaredHash -ne $env:CLOUDFLARED_SHA256) {
+            throw "cloudflared SHA-256 mismatch: expected $env:CLOUDFLARED_SHA256, got $cloudflaredHash"
+          }
+          Copy-Item -Force $cloudflaredFile 'hub-desktop/runtime/bin/cloudflared.exe'
+
+          $nodeVersion = (& 'hub-desktop/runtime/bin/node.exe' --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne "v$env:NODE_RUNTIME_VERSION") {
+            throw "Bundled node.exe version mismatch: $nodeVersion"
+          }
+          $cloudflaredVersion = (& 'hub-desktop/runtime/bin/cloudflared.exe' --version 2>&1 | Out-String)
+          if ($cloudflaredVersion -notmatch [regex]::Escape($env:CLOUDFLARED_VERSION)) {
+            throw "Bundled cloudflared.exe version mismatch: $cloudflaredVersion"
+          }
+          if (-not (Test-Path 'hub-desktop/runtime/hub/src/server.js')) { throw 'Staged Hub server.js is missing.' }
+          if (-not (Test-Path 'hub-desktop/runtime/hub/public/index.html')) { throw 'Staged Hub public/index.html is missing.' }
+          if (-not (Test-Path 'hub-desktop/runtime/hub/node_modules/fastify/package.json')) { throw 'Staged Hub node_modules are missing.' }
+          Write-Host "Bundled Node: $nodeVersion"
+          Write-Host ($cloudflaredVersion.Trim())
+          Write-Host 'Pinned runtime SHA-256 checks passed.'
+
+      - name: Check loopback health and LAN unreachable with bundled Node
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'hub-desktop-loopback'
+          if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+          New-Item -ItemType Directory -Force -Path (Join-Path $work 'data'), (Join-Path $work 'backups') | Out-Null
+
+          $env:NODE_ENV = 'production'
+          $env:HUB_ORIGIN = 'https://hub.nerdvark.com'
+          $env:RP_ID = 'hub.nerdvark.com'
+          $env:RP_NAME = 'Nerdvark Hub'
+          $env:HOST = '127.0.0.1'
+          $env:PORT = '8787'
+          $env:DB_PATH = Join-Path $work 'data\hub.sqlite'
+          $env:PUBLIC_DIR = (Resolve-Path 'hub-desktop/runtime/hub/public').Path
+          $env:BACKUP_DIR = Join-Path $work 'backups'
+          $env:BACKUP_KEEP = '7'
+          $env:TRUST_PROXY = '1'
+          Remove-Item Env:NERDVARK_OWNER_SETUP_CODE -ErrorAction SilentlyContinue
+          Remove-Item Env:TUNNEL_TOKEN -ErrorAction SilentlyContinue
+
+          $stdout = Join-Path $work 'hub.out.log'
+          $stderr = Join-Path $work 'hub.err.log'
+          $nodeExe = (Resolve-Path 'hub-desktop/runtime/bin/node.exe').Path
+          $server = (Resolve-Path 'hub-desktop/runtime/hub/src/server.js').Path
+          $proc = Start-Process -FilePath $nodeExe -ArgumentList @($server) -WorkingDirectory (Resolve-Path 'hub-desktop/runtime/hub').Path -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            $healthy = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) { break }
+              try {
+                $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8787/healthz' -Method Get -TimeoutSec 2
+                if ($health.ok -eq $true) { $healthy = $true; break }
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $healthy) {
+              $out = if (Test-Path $stdout) { Get-Content $stdout -Raw } else { '' }
+              $err = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { '' }
+              throw "Loopback health check failed. stdout: $out stderr: $err"
+            }
+            Write-Host 'Loopback health check passed: http://127.0.0.1:8787/healthz returned ok true.'
+
+            $lanIps = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+              Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
+              Select-Object -ExpandProperty IPAddress -Unique)
+            if ($lanIps.Count -eq 0) { throw 'No LAN IPv4 address was found, so the LAN-unreachable check could not run.' }
+            foreach ($ip in $lanIps) {
+              $client = [System.Net.Sockets.TcpClient]::new()
+              $reachable = $false
+              try {
+                $task = $client.ConnectAsync($ip, 8787)
+                if ($task.Wait(1500) -and $client.Connected) { $reachable = $true }
+              } catch {
+                $reachable = $false
+              } finally {
+                $client.Dispose()
+              }
+              if ($reachable) { throw "Hub is reachable on LAN address ${ip}:8787, but it must bind only to 127.0.0.1." }
+              Write-Host "LAN unreachable OK: ${ip}:8787 refused the connection."
+            }
+            Write-Host "LAN-unreachable check passed on $($lanIps.Count) address(es)."
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              $proc.WaitForExit(10000) | Out-Null
+            }
+          }
+
+      - name: Launch Electron smoke test (unpackaged)
+        working-directory: hub-desktop
+        timeout-minutes: 5
+        env:
+          NERDVARK_NODE_EXE: ${{ github.workspace }}\hub-desktop\runtime\bin\node.exe
+        run: npm run test:electron
+
+      - name: Build NSIS installer
+        working-directory: hub-desktop
+        timeout-minutes: 20
+        run: npm run dist:win
+
+      - name: Silent install, installed-app smoke, upgrade and uninstall
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem -Path 'hub-desktop/dist' -Filter 'Nerdvark-Hub-Setup-*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer was not created.' }
+          if ($installer.Length -lt 10MB) { throw "Installer is unexpectedly small: $($installer.Length) bytes" }
+          Write-Host "Installer: $($installer.FullName) ($([math]::Round($installer.Length / 1MB, 1)) MB)"
+
+          function Find-InstalledExe {
+            $programs = Join-Path $env:LOCALAPPDATA 'Programs'
+            if (-not (Test-Path $programs)) { return $null }
+            return Get-ChildItem -Path $programs -Recurse -Filter 'Nerdvark Hub.exe' -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -eq 'Nerdvark Hub.exe' -and $_.FullName -notmatch '\\Uninstall' } |
+              Sort-Object Length -Descending |
+              Select-Object -First 1
+          }
+
+          function Assert-InstalledFiles($exe) {
+            $installDir = Split-Path -Parent $exe.FullName
+            $resources = Join-Path $installDir 'resources'
+            foreach ($relative in @('hub\src\server.js', 'hub\public\index.html', 'hub\node_modules\fastify\package.json', 'hub\package.json', 'bin\node.exe', 'bin\cloudflared.exe')) {
+              $full = Join-Path $resources $relative
+              if (-not (Test-Path $full)) { throw "Installed app is missing resources\$relative" }
+            }
+            if (-not (Test-Path (Join-Path $resources 'app.asar'))) { throw 'Installed app is missing resources\app.asar' }
+            $desktop = [Environment]::GetFolderPath('Desktop')
+            $startMenu = [Environment]::GetFolderPath('Programs')
+            $desktopLnk = Get-ChildItem -Path $desktop -Filter 'Nerdvark Hub*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $desktopLnk) { throw 'Desktop shortcut was not created.' }
+            $startLnk = Get-ChildItem -Path $startMenu -Recurse -Filter 'Nerdvark Hub*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $startLnk) { throw 'Start menu shortcut was not created.' }
+            return $installDir
+          }
+
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with code $($install.ExitCode)" }
+
+          $exe = Find-InstalledExe
+          if (-not $exe) { throw 'Installed Nerdvark Hub executable was not found.' }
+          Write-Host "Installed executable: $($exe.FullName)"
+          $installDir = Assert-InstalledFiles $exe
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          $startMenu = [Environment]::GetFolderPath('Programs')
+          Write-Host 'Silent install check passed: executable, bundled runtime, resources and shortcuts are present.'
+
+          $smokeDir = Join-Path $env:RUNNER_TEMP 'hub-desktop-smoke'
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
+          $report = Join-Path $smokeDir 'report.txt'
+          $smoke = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test', "--smoke-report=$report" -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report | ForEach-Object { Write-Host $_ } }
+          if ($smoke.ExitCode -ne 0) { throw "Installed-app Electron smoke test failed with exit code $($smoke.ExitCode)" }
+          Write-Host 'Installed-app smoke test passed.'
+
+          Write-Host 'Running upgrade check: installing the current installer over the existing installation...'
+          $upgrade = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "Upgrade install exited with code $($upgrade.ExitCode)" }
+          Start-Sleep -Seconds 2
+          $exeAfterUpgrade = Find-InstalledExe
+          if (-not $exeAfterUpgrade) { throw 'Upgrade removed the installed Nerdvark Hub executable.' }
+          Assert-InstalledFiles $exeAfterUpgrade | Out-Null
+          Write-Host "Upgrade check passed: $($exeAfterUpgrade.FullName)"
+
+          $uninstaller = Get-ChildItem -Path $installDir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $uninstaller) { throw 'Uninstaller was not found.' }
+          $dataMarkerDir = Join-Path $env:APPDATA 'Nerdvark Hub'
+          New-Item -ItemType Directory -Force -Path $dataMarkerDir | Out-Null
+          $dataMarker = Join-Path $dataMarkerDir 'uninstall-keep-check.txt'
+          Set-Content -Path $dataMarker -Value 'keep user data'
+
+          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait | Out-Null
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $exeAfterUpgrade.FullName) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $exeAfterUpgrade.FullName) { throw 'Uninstaller did not remove the app executable.' }
+          Start-Sleep -Seconds 2
+          if (Get-ChildItem -Path $desktop -Filter 'Nerdvark Hub*.lnk' -ErrorAction SilentlyContinue) { throw 'Desktop shortcut remained after uninstall.' }
+          if (Get-ChildItem -Path $startMenu -Recurse -Filter 'Nerdvark Hub*.lnk' -ErrorAction SilentlyContinue) { throw 'Start menu shortcut remained after uninstall.' }
+          if (-not (Test-Path $dataMarker)) { throw 'Uninstall removed the Hub data folder. User data must be kept.' }
+          Remove-Item -Recurse -Force $dataMarkerDir
+          Write-Host 'Uninstall check passed: app files and shortcuts are gone, and the data folder is kept.'
+
+      - name: Publish installer to the private release repository
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          HUB_DESKTOP_RELEASE_TOKEN: ${{ secrets.HUB_DESKTOP_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HUB_DESKTOP_RELEASE_TOKEN:-}" ]; then
+            echo "::error title=Missing HUB_DESKTOP_RELEASE_TOKEN secret::HUB_DESKTOP_RELEASE_TOKEN is not set. The installer was built and all checks passed, but it was not published. Create the private repository ${RELEASE_REPO} and add a fine-grained token with Contents: Read and write access for that repository as the HUB_DESKTOP_RELEASE_TOKEN Actions secret in this public repository, then rerun this workflow."
+            exit 1
+          fi
+          export GH_TOKEN="$HUB_DESKTOP_RELEASE_TOKEN"
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('hub-desktop/package.json', 'utf8')).version")
+          INSTALLER=$(ls hub-desktop/dist/Nerdvark-Hub-Setup-*.exe | head -n 1)
+          if [ -z "$INSTALLER" ] || [ ! -f "$INSTALLER" ]; then
+            echo "::error title=Installer missing::The NSIS installer was not found in hub-desktop/dist."
+            exit 1
+          fi
+          TAG="hub-desktop-v${VERSION}"
+          if ! gh repo view "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "::error title=Private release repository not reachable::Could not access ${RELEASE_REPO}. Create it as a private repository and make sure HUB_DESKTOP_RELEASE_TOKEN is a fine-grained token with Contents: Read and write access to ${RELEASE_REPO}."
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$INSTALLER" --repo "$RELEASE_REPO" --clobber
+            echo "Uploaded $(basename "$INSTALLER") to existing release ${TAG} in ${RELEASE_REPO}."
+          else
+            gh release create "$TAG" "$INSTALLER" --repo "$RELEASE_REPO" --title "Nerdvark Hub Desktop v${VERSION}" --notes "Windows installer for Nerdvark Hub ${VERSION}. Owner-only download. This build is unsigned; confirm the source and checksum before running it." --latest
+            echo "Published $(basename "$INSTALLER") as release ${TAG} in ${RELEASE_REPO}."
+          fi
+          echo "::notice title=Release published::${TAG} in ${RELEASE_REPO}"
