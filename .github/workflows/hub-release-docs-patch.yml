@@ -1,0 +1,78 @@
+name: Hub release docs patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: freebuff/c6ab9b0f6114514ccfe149e6
+          persist-credentials: true
+      - name: Apply release docs update
+        run: |
+          set -euo pipefail
+          git apply --whitespace=nowarn <<'PATCH'
+          diff --git a/DEPLOYMENT.md b/DEPLOYMENT.md
+          index db18c37..27e76aa 100644
+          --- a/DEPLOYMENT.md
+          +++ b/DEPLOYMENT.md
+          @@ -1665,3 +1665,5 @@ installer and then fails with a clear message naming the missing secret.
+          -1. Create a **private** GitHub repository `Zacharyc999/nerdvark-hub-desktop-releases` (empty is fine).
+          +1. Create a **private** GitHub repository `Zacharyc999/nerdvark-hub-desktop-releases`. Empty is fine:
+          +   the publish step adds an initial `README.md` commit automatically when the repository is empty,
+          +   because GitHub cannot create a release in an empty repository.
+           2. Create a GitHub **fine-grained personal access token** for `Zacharyc999` with repository access
+          @@ -1682,3 +1684,6 @@ Workflow failure messages: missing secret → `Missing HUB_DESKTOP_RELEASE_TOKEN
+           inaccessible private repository or insufficient token → `Private release repository not reachable`
+          -(naming the repository). The publish step does not run on pull requests.
+          +(naming the repository); empty repository whose README commit cannot be created → `Could not
+          +initialize empty release repository`; release creation or upload error → `Could not publish release`
+          +or `Could not upload installer`. If the repository is empty, the publish step first adds an initial
+          +`README.md` commit through the GitHub Contents API. The publish step does not run on pull requests.
+          diff --git a/hub/desktop/README.md b/hub/desktop/README.md
+          index ab5e96e..862aa38 100644
+          --- a/hub/desktop/README.md
+          +++ b/hub/desktop/README.md
+          @@ -50,3 +50,4 @@ that names the missing secret. Nothing is uploaded to the public repository.
+           1. On GitHub, create a **private** repository named `nerdvark-hub-desktop-releases` under
+          -   `Zacharyc999`. An empty repository is fine.
+          +   `Zacharyc999`. An empty repository is fine: the workflow adds an initial `README.md` commit
+          +   automatically before it creates the release.
+           2. Create a **fine-grained personal access token**:
+          @@ -65,3 +66,4 @@ that names the missing secret. Nothing is uploaded to the public repository.
+              publishes `Nerdvark-Hub-Setup-0.1.0.exe` to a release tagged `hub-desktop-v0.1.0` in
+          -   `Zacharyc999/nerdvark-hub-desktop-releases`.
+          +   `Zacharyc999/nerdvark-hub-desktop-releases`. If the private repository is empty, this step first
+          +   adds an initial `README.md` commit so GitHub can create the release.
+           5. Download the installer from that private repository's **Releases** page while signed in as Zach.
+          @@ -74,3 +76,7 @@ If the secret is missing, the publish step fails with
+           private repository is missing or the token lacks access, it fails with
+          -`Private release repository not reachable` naming the repository.
+          +`Private release repository not reachable` naming the repository. If the repository is empty, the
+          +step adds an initial `README.md` commit automatically; if that commit fails, it fails with
+          +`Could not initialize empty release repository` (add a README commit in GitHub and rerun). If
+          +GitHub still cannot create the release or upload the installer, the step fails with
+          +`Could not publish release` or `Could not upload installer`.
+          @@ -498,5 +504,7 @@ On `windows-latest` it:
+               private `Zacharyc999/nerdvark-hub-desktop-releases` repository under tag
+          -    `hub-desktop-v<version>`. If `HUB_DESKTOP_RELEASE_TOKEN` is missing, this step fails with a
+          -    clear `::error` naming the secret. The workflow never uses `actions/upload-artifact`, so the
+          -    public repository has no installer artifact.
+          +    `hub-desktop-v<version>`. If the private repository is empty, the step first adds an initial
+          +    `README.md` commit through the GitHub Contents API so GitHub can create the release. If
+          +    `HUB_DESKTOP_RELEASE_TOKEN` is missing, this step fails with a clear `::error` naming the secret.
+          +    The workflow never uses `actions/upload-artifact`, so the public repository has no installer
+          +    artifact.
+          PATCH
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add DEPLOYMENT.md hub/desktop/README.md
+          git commit -m "Document empty-repo handling for Hub desktop releases"
+          git push origin HEAD:freebuff/c6ab9b0f6114514ccfe149e6
