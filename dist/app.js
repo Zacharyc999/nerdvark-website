@@ -276,6 +276,10 @@
             <button class="chat-chip" type="button" data-prompt="What’s new in AI this week? Give me three updates with sources.">What’s new in AI this week?</button>
             <button class="chat-chip" type="button" data-prompt="How do you research an answer and check your sources?">How do you research?</button>
           </div>
+          <div class="chat-free-bar" id="chat-free-bar">
+            <button class="chat-meaning-toggle" id="chat-meaning-toggle" type="button" aria-pressed="false" aria-describedby="chat-meaning-status">Search by meaning</button>
+            <span class="chat-meaning-status" id="chat-meaning-status" role="status"></span>
+          </div>
           <div class="chat-setup" id="chat-setup" hidden>
             <p><strong>Add your own AI key to chat.</strong> Paste a Gemini, Groq, OpenRouter, Anthropic or OpenAI key under Keys. Add Exa, Tavily or Serper if you want web search. Keys stay in this browser only.</p>
             <div class="chat-setup-actions">
@@ -311,6 +315,8 @@
     newChat: $('#new-chat'),
     close: $('#chat-close'),
     starters: $('#chat-starters'),
+    meaningToggle: $('#chat-meaning-toggle'),
+    meaningStatus: $('#chat-meaning-status'),
     state: $('#chat-state'),
     stateText: $('#chat-state-text'),
     launcher: $('.chat-launcher'),
@@ -340,7 +346,7 @@
 
   const GREETING = 'Hi, I’m Nerdvark. Ask me anything — a quick fact, a stubborn bug, a messy plan. I’ll search the web when it helps, show my sources and tell you what I can’t check.';
   const ERROR_MESSAGE = 'Nerdvark could not answer just now. Please try again in a moment.';
-  const HEALTH_NOTE = 'Chat is not available right now. Please try again soon.';
+  const HEALTH_NOTE = 'Live AI is not available right now. Free answers still work.';
   const KEY_STORE = 'nerdvark.chat.keys';
   const MODEL_STORE = 'nerdvark.chat.models';
   const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
@@ -367,18 +373,26 @@
     anthropic: { url: 'https://platform.claude.com/keys/api-keys', link: 'Get an Anthropic key', tip: 'Anthropic is pay as you go. Create an API key, not an admin key.' },
     openai: { url: 'https://platform.openai.com/api-keys', link: 'Get an OpenAI key', tip: 'OpenAI is pay as you go. Create a project key that can use the Responses API.' }
   };
-  const MAX_HISTORY = 10;
-  const MAX_HISTORY_CHARS = 15000;
+  const MAX_HISTORY = 8;
+  const COMPACT_CHUNK = 4;
+  const MAX_STORED_USER_CHARS = 1200;
+  const MAX_STORED_ASSISTANT_CHARS = 600;
+  const MAX_SUMMARY_CHUNK_CHARS = 110;
+  const MAX_SUMMARY_CHUNKS = 4;
+  const MAX_SUMMARY_CHARS = 450;
   const MAX_INPUT_HEIGHT = 120;
   const MAX_SOURCES = 10;
   const MAX_SUGGESTION_CHARS = 50000;
 
   const chat = {
     messages: [],
+    summaryChunks: [],
     busy: false,
-    ready: false,
+    ready: true,
+    aiReady: false,
     serviceOk: false,
-    serverKeys: []
+    serverKeys: [],
+    turns: 0
   };
   let lastTrigger = null;
 
@@ -491,6 +505,340 @@
     return blocks.join('');
   };
 
+  /* ---------- Free answers: editable data, local matcher and optional meaning search ---------- */
+  const QUICK_DATA = window.NERDVARK_QUICK_ANSWERS && typeof window.NERDVARK_QUICK_ANSWERS === 'object'
+    ? window.NERDVARK_QUICK_ANSWERS
+    : null;
+  const FLOW_DATA = window.NERDVARK_GUIDED_FLOWS && typeof window.NERDVARK_GUIDED_FLOWS === 'object'
+    ? window.NERDVARK_GUIDED_FLOWS
+    : null;
+  const FREE_UI = {
+    freeTag: 'Free answer',
+    sourceNote: 'Built into this page',
+    askAi: 'Ask AI instead',
+    askAiNeedsKey: 'Add a key to ask AI',
+    openFlow: 'Show me the steps',
+    flowTag: 'Guided steps',
+    closeFlow: 'Close steps',
+    restartFlow: 'Start over',
+    backFlow: 'Back',
+    nextFlow: 'Next step',
+    liveSkipped: 'That question needs live or current facts.',
+    noMatch: 'I do not have a free answer for that yet.',
+    noMatchNoAi: 'Add your own AI key to ask the live AI. Free answers still work without a key.',
+    closeMatches: 'Do you mean one of these?',
+    relatedTitle: 'Related free answers',
+    meaningToggleOff: 'Search by meaning',
+    meaningToggleOn: 'Meaning search on',
+    meaningLoading: 'Loading meaning search…',
+    meaningReady: 'Meaning search is on: close matches can use related wording.',
+    meaningFailed: 'Meaning search is not available right now. Free answers still use keywords.',
+    meaningHint: 'Optional. Loads a small model in this browser when you turn it on.',
+    freeChatState: 'Free answers',
+    liveChatState: 'Live now',
+    openSettings: 'Open Settings / Keys',
+    emptyInput: 'Type a question first.',
+    ...(QUICK_DATA && QUICK_DATA.ui && typeof QUICK_DATA.ui === 'object' ? QUICK_DATA.ui : {})
+  };
+  const MATCHER = {
+    confident: 0.82,
+    margin: 0.15,
+    close: 0.45,
+    closeRatio: 0.72,
+    maxClose: 3,
+    minFuzzyLength: 4,
+    maxFuzzyDistance: 2,
+    ...(QUICK_DATA && QUICK_DATA.matcher && typeof QUICK_DATA.matcher === 'object' ? QUICK_DATA.matcher : {})
+  };
+  const SEMANTIC = {
+    enabled: true,
+    cdnUrl: '',
+    model: '',
+    dtype: 'q8',
+    threshold: 0.32,
+    topK: 3,
+    cacheKey: 'nerdvark.meaning-cache.v1',
+    ...(QUICK_DATA && QUICK_DATA.semantic && typeof QUICK_DATA.semantic === 'object' ? QUICK_DATA.semantic : {})
+  };
+  const FREE_ENTRIES = QUICK_DATA && Array.isArray(QUICK_DATA.entries) ? QUICK_DATA.entries : [];
+  const FREE_ENTRY_MAP = new Map(FREE_ENTRIES.map((entry) => [entry.id, entry]));
+  const FREE_STOPWORDS = new Set((QUICK_DATA && Array.isArray(QUICK_DATA.stopwords) ? QUICK_DATA.stopwords : [])
+    .map((word) => String(word).toLowerCase()));
+  const FREE_LIVE_PATTERNS = (QUICK_DATA && Array.isArray(QUICK_DATA.liveQuestionPatterns) ? QUICK_DATA.liveQuestionPatterns : [])
+    .map((pattern) => {
+      try {
+        return new RegExp(pattern, 'i');
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+
+  const normalizeFreeText = (value) => String(value || '')
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const freeTokens = (value) => normalizeFreeText(value).split(/\s+/).filter(Boolean);
+  const freeBase = (token) => {
+    if (!token) return '';
+    if (token.length > 4 && token.endsWith('ies')) return `${token.slice(0, -3)}y`;
+    if (token.length > 4 && token.endsWith('ing')) return token.slice(0, -3);
+    if (token.length > 3 && token.endsWith('s') && !token.endsWith('ss')) return token.slice(0, -1);
+    return token;
+  };
+  const freeEditDistance = (a, b, maxDistance = 2) => {
+    if (a === b) return 0;
+    if (Math.abs(a.length - b.length) > maxDistance) return maxDistance + 1;
+    const cols = b.length + 1;
+    let prevPrev = null;
+    let prev = Array.from({ length: cols }, (_, index) => index);
+    for (let i = 1; i <= a.length; i += 1) {
+      const row = [i];
+      let rowMin = i;
+      for (let j = 1; j <= b.length; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        let value = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+          value = Math.min(value, prevPrev[j - 2] + 1);
+        }
+        row.push(value);
+        if (value < rowMin) rowMin = value;
+      }
+      if (rowMin > maxDistance) return maxDistance + 1;
+      prevPrev = prev;
+      prev = row;
+    }
+    return prev[cols - 1];
+  };
+  const freeSynonyms = new Map();
+  const addFreeSynonym = (from, to) => {
+    if (!freeSynonyms.has(from)) freeSynonyms.set(from, new Set());
+    freeSynonyms.get(from).add(to);
+  };
+  {
+    const raw = QUICK_DATA && QUICK_DATA.synonyms && typeof QUICK_DATA.synonyms === 'object' ? QUICK_DATA.synonyms : {};
+    for (const list of Object.values(raw)) {
+      const variants = [...new Set((Array.isArray(list) ? list : [])
+        .flatMap((item) => freeTokens(item).map(freeBase))
+        .filter(Boolean))];
+      if (!variants.length) continue;
+      for (const from of variants) {
+        for (const to of variants) {
+          if (from !== to) addFreeSynonym(from, to);
+        }
+      }
+    }
+    for (const [canonical, list] of Object.entries(raw)) {
+      const canon = freeTokens(canonical).map(freeBase).filter(Boolean);
+      const variants = [...canon, ...(Array.isArray(list) ? list : []).flatMap((item) => freeTokens(item).map(freeBase))].filter(Boolean);
+      for (const from of variants) {
+        for (const to of variants) {
+          if (from !== to) addFreeSynonym(from, to);
+        }
+      }
+    }
+  }
+  const FREE_INDEX = FREE_ENTRIES.map((entry) => {
+    const tokenSet = new Set([
+      entry.question,
+      entry.shortLabel,
+      ...(Array.isArray(entry.keywords) ? entry.keywords : [])
+    ].flatMap((value) => freeTokens(value).map(freeBase)).filter(Boolean));
+    return {
+      entry,
+      tokens: tokenSet,
+      normalizedQuestion: normalizeFreeText(entry.question),
+      normalizedLabel: normalizeFreeText(entry.shortLabel)
+    };
+  });
+  const freeTokenMatches = (queryToken, entryToken) => {
+    if (queryToken === entryToken) return true;
+    if (queryToken.length < MATCHER.minFuzzyLength || entryToken.length < MATCHER.minFuzzyLength) return false;
+    const maxDistance = queryToken.length >= 7 ? MATCHER.maxFuzzyDistance : 1;
+    if (Math.abs(queryToken.length - entryToken.length) > maxDistance) return false;
+    return freeEditDistance(queryToken, entryToken, maxDistance) <= maxDistance;
+  };
+  const isLiveQuestion = (query) => FREE_LIVE_PATTERNS.some((pattern) => pattern.test(String(query || '')));
+  const lexicalFreeMatches = (query) => {
+    const rawTokens = freeTokens(query);
+    const meaningful = rawTokens.filter((token) => !FREE_STOPWORDS.has(token));
+    const unique = [...new Set((meaningful.length ? meaningful : rawTokens).map(freeBase).filter(Boolean))];
+    if (!unique.length) return { confident: null, close: [] };
+    const normalized = normalizeFreeText(query);
+    const scored = FREE_INDEX.map((index) => {
+      let matched = 0;
+      for (const token of unique) {
+        const variants = [token, ...(freeSynonyms.get(token) || [])];
+        const hit = variants.some((variant) => {
+          if (index.tokens.has(variant)) return true;
+          for (const entryToken of index.tokens) {
+            if (freeTokenMatches(variant, entryToken)) return true;
+          }
+          return false;
+        });
+        if (hit) matched += 1;
+      }
+      const exact = normalized.length > 0 && (normalized === index.normalizedQuestion || normalized === index.normalizedLabel);
+      const score = exact ? 1 : (matched / unique.length);
+      return { entry: index.entry, score, exact };
+    }).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || Number(b.exact) - Number(a.exact));
+    const top = scored[0];
+    const second = scored[1];
+    if (top && top.score >= MATCHER.confident) {
+      if (top.exact || !second || top.score - second.score >= MATCHER.margin) {
+        return { confident: top.entry, close: [] };
+      }
+    }
+    const cutoff = top ? Math.max(MATCHER.close, top.score * MATCHER.closeRatio) : 0;
+    const close = scored.filter((item) => item.score >= cutoff).slice(0, MATCHER.maxClose);
+    return { confident: null, close };
+  };
+
+  const meaning = {
+    enabled: false,
+    loading: false,
+    ready: false,
+    extractor: null,
+    vectors: new Map(),
+    status: 'off'
+  };
+  const updateMeaningUi = () => {
+    if (!chatEls.meaningToggle) return;
+    chatEls.meaningToggle.textContent = meaning.loading
+      ? FREE_UI.meaningLoading
+      : (meaning.enabled ? FREE_UI.meaningToggleOn : FREE_UI.meaningToggleOff);
+    chatEls.meaningToggle.setAttribute('aria-pressed', String(meaning.enabled));
+    chatEls.meaningToggle.disabled = meaning.loading || !SEMANTIC.enabled;
+    if (chatEls.meaningStatus) {
+      chatEls.meaningStatus.textContent = meaning.status === 'ready'
+        ? FREE_UI.meaningReady
+        : (meaning.status === 'failed' ? FREE_UI.meaningFailed : (meaning.loading ? FREE_UI.meaningLoading : FREE_UI.meaningHint));
+    }
+  };
+  const readMeaningCache = () => {
+    try {
+      const raw = window.localStorage.getItem(`${SEMANTIC.cacheKey}:${SEMANTIC.model}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.vectors && typeof parsed.vectors === 'object' ? parsed.vectors : null;
+    } catch {
+      return null;
+    }
+  };
+  const writeMeaningCache = (vectors) => {
+    try {
+      window.localStorage.setItem(`${SEMANTIC.cacheKey}:${SEMANTIC.model}`, JSON.stringify({ model: SEMANTIC.model, vectors }));
+    } catch {
+      /* Storage can be full or blocked; in-memory vectors still work. */
+    }
+  };
+  const embedFreeTexts = async (texts) => {
+    const output = await meaning.extractor(texts, { pooling: 'mean', normalize: true });
+    const list = output && typeof output.tolist === 'function' ? output.tolist() : output;
+    if (!Array.isArray(list) || !list.length) return [];
+    if (typeof list[0] === 'number') return [list];
+    if (Array.isArray(list[0]) && typeof list[0][0] === 'number') return list;
+    return [];
+  };
+  const loadMeaningVectors = async () => {
+    if (!meaning.extractor) throw new Error('Meaning search model is not loaded.');
+    if (FREE_ENTRIES.every((entry) => meaning.vectors.has(entry.id))) return;
+    const cached = readMeaningCache();
+    if (cached && FREE_ENTRIES.every((entry) => Array.isArray(cached[entry.id]) && cached[entry.id].length)) {
+      meaning.vectors = new Map(FREE_ENTRIES.map((entry) => [entry.id, cached[entry.id]]));
+      return;
+    }
+    const texts = FREE_ENTRIES.map((entry) => `${entry.question} ${entry.shortLabel || ''} ${(Array.isArray(entry.keywords) ? entry.keywords : []).join(' ')}`.trim());
+    const vectors = await embedFreeTexts(texts);
+    if (vectors.length !== FREE_ENTRIES.length) throw new Error('Meaning search model returned incomplete vectors.');
+    meaning.vectors = new Map(FREE_ENTRIES.map((entry, index) => [entry.id, vectors[index]]));
+    writeMeaningCache(Object.fromEntries(meaning.vectors));
+  };
+  const cosineFree = (a, b) => {
+    if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length !== b.length) return 0;
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      const x = Number(a[i]) || 0;
+      const y = Number(b[i]) || 0;
+      dot += x * y;
+      normA += x * x;
+      normB += y * y;
+    }
+    if (!normA || !normB) return 0;
+    return dot / Math.sqrt(normA * normB);
+  };
+  const semanticFreeMatches = async (query) => {
+    const vectors = await embedFreeTexts([query]);
+    const queryVector = vectors[0];
+    if (!queryVector) return [];
+    await loadMeaningVectors();
+    return FREE_ENTRIES
+      .map((entry) => ({ entry, score: cosineFree(queryVector, meaning.vectors.get(entry.id)) }))
+      .filter((item) => item.score >= SEMANTIC.threshold)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, SEMANTIC.topK);
+  };
+  const toggleMeaning = async () => {
+    if (!SEMANTIC.enabled || !SEMANTIC.cdnUrl || meaning.loading) return;
+    if (meaning.ready) {
+      meaning.enabled = !meaning.enabled;
+      meaning.status = meaning.enabled ? 'ready' : 'off';
+      updateMeaningUi();
+      return;
+    }
+    meaning.enabled = true;
+    meaning.loading = true;
+    meaning.status = 'loading';
+    updateMeaningUi();
+    try {
+      if (!meaning.extractor) {
+        const mod = await import(/* webpackIgnore: true */ SEMANTIC.cdnUrl);
+        if (mod && mod.env) mod.env.allowLocalModels = false;
+        if (!mod || typeof mod.pipeline !== 'function') throw new Error('Meaning search module is missing pipeline.');
+        meaning.extractor = await mod.pipeline('feature-extraction', SEMANTIC.model, { dtype: SEMANTIC.dtype });
+        if (typeof meaning.extractor !== 'function') throw new Error('Meaning search model is unavailable.');
+      }
+      meaning.vectors = new Map();
+      await loadMeaningVectors();
+      meaning.ready = true;
+      meaning.loading = false;
+      meaning.status = 'ready';
+    } catch {
+      meaning.enabled = false;
+      meaning.loading = false;
+      meaning.ready = false;
+      meaning.extractor = null;
+      meaning.status = 'failed';
+    }
+    updateMeaningUi();
+  };
+  const findFreeMatch = async (query) => {
+    if (isLiveQuestion(query)) return { kind: 'live', matches: [] };
+    const lexical = lexicalFreeMatches(query);
+    if (lexical.confident) return { kind: 'confident', entry: lexical.confident, matches: [] };
+    let close = lexical.close;
+    if (meaning.enabled && meaning.ready && meaning.extractor) {
+      try {
+        const semantic = await semanticFreeMatches(query);
+        const merged = new Map(close.map((item) => [item.entry.id, item]));
+        for (const item of semantic) {
+          const existing = merged.get(item.entry.id);
+          if (!existing || existing.score < item.score) merged.set(item.entry.id, item);
+        }
+        close = [...merged.values()]
+          .sort((a, b) => b.score - a.score)
+          .slice(0, Math.max(MATCHER.maxClose, SEMANTIC.topK));
+      } catch {
+        /* Keep keyword matches if the optional model fails. */
+      }
+    }
+    if (close.length) return { kind: 'close', matches: close };
+    return { kind: 'none', matches: [] };
+  };
+
   const cleanSources = (value) => {
     if (!Array.isArray(value)) return [];
     const sources = [];
@@ -579,7 +927,7 @@
   const addMessage = (role, text, options = {}) => {
     const assistant = role === 'assistant';
     const article = document.createElement('article');
-    article.className = `chat-msg is-${role}${options.error ? ' is-error' : ''}`;
+    article.className = `chat-msg is-${role}${options.error ? ' is-error' : ''}${options.free ? ' is-free' : ''}`;
     const avatar = assistant
       ? '<svg class="face chat-avatar" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-face"></use></svg>'
       : '';
@@ -631,6 +979,308 @@
     chatEls.keyMessage.classList.toggle('is-error', Boolean(isError));
   };
 
+  /* ---------- Free answer cards, close matches and guided flows ---------- */
+  const renderFreeLinks = (host, links) => {
+    if (!host || !Array.isArray(links)) return;
+    for (const item of links) {
+      if (!item || typeof item.label !== 'string' || typeof item.url !== 'string' || !item.url.trim()) continue;
+      const rawUrl = item.url.trim();
+      const internal = rawUrl.startsWith('/') && !rawUrl.startsWith('//');
+      if (!internal && !/^https:\/\//.test(rawUrl)) continue;
+      const link = document.createElement('a');
+      link.className = 'chat-free-link';
+      link.href = rawUrl;
+      link.textContent = item.label;
+      if (!internal) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
+      host.appendChild(link);
+    }
+    host.hidden = host.childElementCount === 0;
+  };
+
+  const openSettingsForFlow = (provider = 'gemini') => {
+    setKeysOpen(true, { focus: false });
+    const field = provider || 'gemini';
+    const input = chatEls.keyInputs.find((item) => item.dataset.keyInput === field);
+    if (input) {
+      if (typeof input.scrollIntoView === 'function') input.scrollIntoView({ block: 'center' });
+      input.focus({ preventScroll: true });
+      const label = (KEY_RULES[field] && KEY_RULES[field].label) || field;
+      setKeyMessage(`Paste your ${label} key into the ${label} key field, then press Test and Save keys.`, false);
+      return;
+    }
+    const row = document.getElementById('chat-key-freebuff-row');
+    if (row) {
+      if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+      row.focus({ preventScroll: true });
+    } else if (chatEls.keysDone) {
+      chatEls.keysDone.focus({ preventScroll: true });
+    }
+  };
+
+  const addAskAiAction = (host, originalText) => {
+    if (!host) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-action-btn chat-action-ai';
+    button.dataset.askAi = 'true';
+    button.textContent = chat.aiReady ? FREE_UI.askAi : FREE_UI.askAiNeedsKey;
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      if (chat.aiReady) {
+        button.disabled = true;
+        sendMessage(originalText, { forceAi: true, userShown: true });
+      } else {
+        openSettingsForFlow('gemini');
+      }
+    });
+    host.appendChild(button);
+  };
+
+  const addFreeAnswer = (entry, { originalText = '' } = {}) => {
+    if (!entry) return;
+    const article = addMessage('assistant', entry.answer, {
+      tag: FREE_UI.freeTag,
+      answerMeta: `${FREE_UI.sourceNote}${entry.note ? ` · ${entry.note}` : ''}${entry.updated ? ` · Updated ${entry.updated}` : ''}`,
+      free: true
+    });
+    article.dataset.freeKind = 'answer';
+    article.dataset.freeId = entry.id;
+    const metaLine = article.querySelector('.chat-answer-meta');
+    if (metaLine) metaLine.dataset.freeAnswer = entry.id;
+    if (Array.isArray(entry.links) && entry.links.length) {
+      const links = document.createElement('div');
+      links.className = 'chat-free-links';
+      renderFreeLinks(links, entry.links);
+      if (!links.hidden) article.appendChild(links);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'chat-free-actions';
+    if (entry.flow && FLOW_DATA && FLOW_DATA.flows && FLOW_DATA.flows[entry.flow]) {
+      const flowButton = document.createElement('button');
+      flowButton.type = 'button';
+      flowButton.className = 'chat-action-btn chat-action-flow';
+      flowButton.dataset.flowOpen = entry.flow;
+      flowButton.textContent = FREE_UI.openFlow;
+      flowButton.addEventListener('click', () => startFlow(entry.flow));
+      actions.appendChild(flowButton);
+    }
+    const related = (Array.isArray(entry.related) ? entry.related : [])
+      .map((id) => FREE_ENTRY_MAP.get(id))
+      .filter(Boolean);
+    if (related.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-related';
+      const title = document.createElement('span');
+      title.className = 'chat-related-title';
+      title.textContent = FREE_UI.relatedTitle;
+      wrap.appendChild(title);
+      for (const item of related) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'chat-choice-btn chat-related-btn';
+        button.dataset.freeRelated = item.id;
+        button.textContent = item.shortLabel || item.question;
+        button.addEventListener('click', () => sendMessage(item.question));
+        wrap.appendChild(button);
+      }
+      actions.appendChild(wrap);
+    }
+    addAskAiAction(actions, originalText || entry.question);
+    article.appendChild(actions);
+    scrollMessageIntoView(article);
+  };
+
+  const startFlow = (flowId) => {
+    const flow = FLOW_DATA && FLOW_DATA.flows ? FLOW_DATA.flows[flowId] : null;
+    if (!flow || !flow.steps || !flow.steps[flow.start]) return;
+    const article = document.createElement('article');
+    article.className = 'chat-msg is-assistant is-flow';
+    article.dataset.flowId = flowId;
+    article.innerHTML = `<div class="chat-meta"><svg class="face chat-avatar" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-face"></use></svg><span>Nerdvark</span><span class="chat-tag">${escapeHtml(FREE_UI.flowTag)}</span></div>`;
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble chat-flow';
+    article.appendChild(bubble);
+    chatEls.log.appendChild(article);
+    const stack = [];
+    let current = flow.start;
+    const renderFlow = () => {
+      bubble.textContent = '';
+      const step = flow.steps[current] || {};
+      const title = document.createElement('p');
+      title.className = 'chat-flow-title';
+      title.textContent = flow.title || FREE_UI.flowTag;
+      bubble.appendChild(title);
+      if (step.text) {
+        const text = document.createElement('p');
+        text.className = 'chat-flow-text';
+        text.textContent = step.text;
+        bubble.appendChild(text);
+      }
+      if (step.note) {
+        const note = document.createElement('p');
+        note.className = 'chat-flow-note';
+        note.textContent = step.note;
+        bubble.appendChild(note);
+      }
+      if (Array.isArray(step.links) && step.links.length) {
+        const links = document.createElement('div');
+        links.className = 'chat-free-links chat-flow-links';
+        renderFreeLinks(links, step.links);
+        if (!links.hidden) bubble.appendChild(links);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'chat-flow-actions';
+      if (step.action && step.action.type === 'open-settings') {
+        const actionButton = document.createElement('button');
+        actionButton.type = 'button';
+        actionButton.className = 'btn btn-primary chat-flow-action';
+        actionButton.textContent = step.action.label || FREE_UI.openSettings;
+        actionButton.addEventListener('click', () => openSettingsForFlow(step.action.provider || 'gemini'));
+        actions.appendChild(actionButton);
+      }
+      if (Array.isArray(step.choices)) {
+        for (const choice of step.choices) {
+          if (!choice || typeof choice.label !== 'string' || !flow.steps[choice.next]) continue;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'chat-choice-btn chat-flow-choice';
+          button.textContent = choice.label;
+          button.addEventListener('click', () => {
+            stack.push(current);
+            current = choice.next;
+            renderFlow();
+          });
+          actions.appendChild(button);
+        }
+      }
+      if (step.next && flow.steps[step.next]) {
+        const nextButton = document.createElement('button');
+        nextButton.type = 'button';
+        nextButton.className = 'chat-action-btn chat-flow-next';
+        nextButton.textContent = step.nextLabel || FREE_UI.nextFlow;
+        nextButton.addEventListener('click', () => {
+          stack.push(current);
+          current = step.next;
+          renderFlow();
+        });
+        actions.appendChild(nextButton);
+      }
+      if (actions.childElementCount) bubble.appendChild(actions);
+      const nav = document.createElement('div');
+      nav.className = 'chat-flow-nav';
+      if (stack.length) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'chat-flow-nav-btn chat-flow-back';
+        back.textContent = FREE_UI.backFlow;
+        back.addEventListener('click', () => {
+          current = stack.pop();
+          renderFlow();
+        });
+        nav.appendChild(back);
+      }
+      const restart = document.createElement('button');
+      restart.type = 'button';
+      restart.className = 'chat-flow-nav-btn chat-flow-restart';
+      restart.textContent = FREE_UI.restartFlow;
+      restart.addEventListener('click', () => {
+        stack.length = 0;
+        current = flow.start;
+        renderFlow();
+      });
+      nav.appendChild(restart);
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'chat-flow-nav-btn chat-flow-close';
+      close.textContent = FREE_UI.closeFlow;
+      close.addEventListener('click', () => article.remove());
+      nav.appendChild(close);
+      bubble.appendChild(nav);
+    };
+    renderFlow();
+    scrollMessageIntoView(article);
+  };
+
+  const addNoMatchLocal = (reason = '', originalText = '') => {
+    const text = `${reason ? `${reason} ` : ''}${FREE_UI.noMatch} ${FREE_UI.noMatchNoAi}`;
+    const article = addMessage('assistant', text, {
+      tag: FREE_UI.freeTag,
+      answerMeta: FREE_UI.sourceNote,
+      free: true
+    });
+    article.dataset.freeKind = 'no-match';
+    const actions = document.createElement('div');
+    actions.className = 'chat-free-actions';
+    addAskAiAction(actions, originalText);
+    if (chat.serviceOk) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'chat-action-btn';
+      open.dataset.openSettings = 'true';
+      open.textContent = FREE_UI.openSettings;
+      open.addEventListener('click', () => openSettingsForFlow('gemini'));
+      actions.appendChild(open);
+    }
+    article.appendChild(actions);
+    const gemini = FREE_ENTRY_MAP.get('where-gemini-key');
+    if (gemini && Array.isArray(gemini.links) && gemini.links.length) {
+      const links = document.createElement('div');
+      links.className = 'chat-free-links';
+      renderFreeLinks(links, gemini.links);
+      if (!links.hidden) article.appendChild(links);
+    }
+    scrollMessageIntoView(article);
+  };
+
+  const addCloseMatches = (matches, originalText = '') => {
+    const usable = (Array.isArray(matches) ? matches : [])
+      .filter((item) => item && item.entry)
+      .slice(0, MATCHER.maxClose);
+    if (!usable.length) {
+      addNoMatchLocal('', originalText);
+      return;
+    }
+    const article = addMessage('assistant', FREE_UI.closeMatches, {
+      tag: FREE_UI.freeTag,
+      answerMeta: FREE_UI.sourceNote,
+      free: true
+    });
+    article.dataset.freeKind = 'close';
+    const actions = document.createElement('div');
+    actions.className = 'chat-free-actions';
+    for (const { entry } of usable) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chat-choice-btn chat-match-btn';
+      button.dataset.matchId = entry.id;
+      button.textContent = entry.shortLabel || entry.question;
+      button.addEventListener('click', () => sendMessage(entry.question));
+      actions.appendChild(button);
+    }
+    addAskAiAction(actions, originalText);
+    article.appendChild(actions);
+    scrollMessageIntoView(article);
+  };
+
+  const buildStarters = () => {
+    if (!chatEls.starters || !FREE_ENTRIES.length) return;
+    chatEls.starters.textContent = '';
+    for (const entry of FREE_ENTRIES) {
+      if (!entry || typeof entry.question !== 'string' || !entry.question.trim()) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chat-chip';
+      button.dataset.prompt = entry.question;
+      button.textContent = entry.shortLabel || entry.question;
+      button.addEventListener('click', () => sendMessage(entry.question));
+      chatEls.starters.appendChild(button);
+    }
+    chatEls.suggestions = $$('#chat-starters .chat-chip');
+  };
+
   const refreshKeyUi = () => {
     for (const name of KEY_NAMES) {
       const saved = Boolean(storedKeys[name]);
@@ -679,7 +1329,7 @@
   };
 
   const updateStarters = () => {
-    chatEls.starters.hidden = chat.messages.length > 0;
+    chatEls.starters.hidden = chat.turns > 0;
   };
 
   const autoGrow = () => {
@@ -689,7 +1339,7 @@
 
   const setBusy = (busy) => {
     chat.busy = busy;
-    const disabled = busy || !chat.ready;
+    const disabled = busy;
     chatEls.input.disabled = disabled;
     chatEls.send.disabled = disabled;
     chatEls.newChat.disabled = busy;
@@ -700,13 +1350,14 @@
 
   const applyReadiness = () => {
     const ready = chat.serviceOk && hasAnyKey();
-    chat.ready = ready;
+    chat.aiReady = ready;
+    chat.ready = true;
     chatEls.state.classList.toggle('is-live', ready);
-    chatEls.state.classList.toggle('is-off', !ready);
-    chatEls.stateText.textContent = ready ? 'Live now' : (chat.serviceOk ? 'Add a key' : 'Unavailable');
+    chatEls.state.classList.toggle('is-free', !ready);
+    chatEls.state.classList.toggle('is-off', false);
+    chatEls.stateText.textContent = ready ? FREE_UI.liveChatState : FREE_UI.freeChatState;
     chatEls.setup.hidden = ready || !chat.serviceOk;
-    if (!chat.serviceOk) showNote(HEALTH_NOTE);
-    else if (chatEls.note.textContent === HEALTH_NOTE) hideNote();
+    if (!chat.serviceOk && chatEls.note.textContent === HEALTH_NOTE) hideNote();
     setBusy(false);
   };
 
@@ -725,7 +1376,6 @@
     document.documentElement.classList.add('chat-open');
     chatEls.dialog.showModal();
     autoGrow();
-    if (chat.serviceOk && !hasAnyKey() && chatEls.keysPanel.hidden) setKeysOpen(true);
     focusInput();
   };
 
@@ -747,6 +1397,8 @@
 
   const resetChat = () => {
     chat.messages = [];
+    chat.summaryChunks = [];
+    chat.turns = 0;
     chatEls.log.innerHTML = '';
     addGreeting();
     hideNote();
@@ -756,34 +1408,65 @@
     focusInput();
   };
 
+  const clipText = (value, max) => {
+    const text = String(value || '').replace(/\s+/g, ' ').trim();
+    return text.length > max ? `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…` : text;
+  };
+
+  const summarizeHistoryChunk = (chunk) => {
+    const asked = chunk
+      .filter((message) => message.role === 'user')
+      .map((message) => clipText(message.content, MAX_SUMMARY_CHUNK_CHARS - 20))
+      .filter(Boolean);
+    const answered = chunk
+      .filter((message) => message.role === 'assistant')
+      .map((message) => clipText(message.content, MAX_SUMMARY_CHUNK_CHARS - 20))
+      .filter(Boolean);
+    const parts = [];
+    if (asked.length) parts.push(`Visitor asked: ${asked.join(' | ')}`);
+    if (answered.length) parts.push(`Nerdvark answered: ${answered.join(' | ')}`);
+    return clipText(parts.join('. '), 220);
+  };
+
+  const compactHistory = () => {
+    while (chat.messages.length > MAX_HISTORY) {
+      const chunk = chat.messages.splice(0, COMPACT_CHUNK);
+      const line = summarizeHistoryChunk(chunk);
+      if (line) chat.summaryChunks.push(line);
+    }
+    while (chat.summaryChunks.length > MAX_SUMMARY_CHUNKS) chat.summaryChunks.shift();
+    while (chat.summaryChunks.length > 1 && chat.summaryChunks.join(' ').length > MAX_SUMMARY_CHARS) chat.summaryChunks.shift();
+  };
+
+  const buildSummary = () => clipText(chat.summaryChunks.join(' '), MAX_SUMMARY_CHARS);
+
+  const recordHistory = (role, content) => {
+    const cap = role === 'assistant' ? MAX_STORED_ASSISTANT_CHARS : MAX_STORED_USER_CHARS;
+    chat.messages.push({ role, content: String(content || '').slice(0, cap) });
+    compactHistory();
+  };
+
   const buildHistory = () => {
     const history = chat.messages.slice(-MAX_HISTORY);
-    let totalChars = history.reduce((sum, message) => sum + message.content.length, 0);
-    while (history.length > 1 && totalChars > MAX_HISTORY_CHARS) {
-      totalChars -= history.shift().content.length;
-    }
     while (history.length && history[0].role !== 'user') history.shift();
     return history;
   };
 
-  const sendMessage = async (rawText) => {
-    const text = String(rawText).trim();
-    if (chat.busy || !chat.ready) return;
-
-    if (!text) {
-      showNote('Type a question first.');
-      chatEls.input.focus();
+  const sendToAi = async (text, options = {}) => {
+    if (!chat.aiReady) {
+      addNoMatchLocal(chat.serviceOk ? '' : HEALTH_NOTE, text);
       return;
     }
-
+    if (!options.userShown) {
+      addMessage('user', text);
+      chat.turns += 1;
+      updateStarters();
+    }
     hideNote();
-    chat.messages.push({ role: 'user', content: text });
-    addMessage('user', text);
-    chatEls.input.value = '';
-    autoGrow();
-    updateStarters();
+    recordHistory('user', text);
     setBusy(true);
     const pending = addPending();
+    const summary = buildSummary();
 
     try {
       const response = await fetch('/api/chat', {
@@ -795,7 +1478,8 @@
         body: JSON.stringify({
           messages: buildHistory(),
           keys: { ...storedKeys },
-          ...(Object.keys(storedModels).length ? { models: { ...storedModels } } : {})
+          ...(Object.keys(storedModels).length ? { models: { ...storedModels } } : {}),
+          ...(summary ? { summary } : {})
         })
       });
 
@@ -834,10 +1518,12 @@
         metaParts.push(`${Math.round(data.usage.inputTokens + data.usage.outputTokens)} tokens`);
       }
       const answerMeta = metaParts.join(' · ');
-      chat.messages.push({ role: 'assistant', content: reply });
+      recordHistory('assistant', reply);
       addMessage('assistant', reply, { researched, sources, suggestionsHtml, researchUnavailable, answerMeta });
     } catch (error) {
       pending.remove();
+      const last = chat.messages[chat.messages.length - 1];
+      if (last && last.role === 'user' && last.content === text.slice(0, MAX_STORED_USER_CHARS)) chat.messages.pop();
       const message = error instanceof TypeError ? ERROR_MESSAGE : (error.message || ERROR_MESSAGE);
       addMessage('assistant', message, { error: true });
       showNote(message);
@@ -846,6 +1532,60 @@
       setBusy(false);
       focusInput();
     }
+  };
+
+  const sendMessage = async (rawText, options = {}) => {
+    const text = String(rawText).trim();
+    if (chat.busy) return;
+    if (!text) {
+      showNote(FREE_UI.emptyInput);
+      chatEls.input.focus();
+      return;
+    }
+
+    hideNote();
+    if (options.forceAi) {
+      await sendToAi(text, { userShown: options.userShown === true });
+      return;
+    }
+
+    chatEls.input.value = '';
+    autoGrow();
+    addMessage('user', text);
+    chat.turns += 1;
+    updateStarters();
+
+    if (isLiveQuestion(text)) {
+      if (chat.aiReady) await sendToAi(text, { userShown: true });
+      else addNoMatchLocal(FREE_UI.liveSkipped, text);
+      return;
+    }
+
+    setBusy(true);
+    let match;
+    try {
+      match = await findFreeMatch(text);
+    } catch {
+      match = { kind: 'none', matches: [] };
+    }
+    setBusy(false);
+
+    if (match.kind === 'confident') {
+      focusInput();
+      addFreeAnswer(match.entry, { originalText: text });
+      return;
+    }
+    if (match.kind === 'close') {
+      focusInput();
+      addCloseMatches(match.matches, text);
+      return;
+    }
+    if (chat.aiReady) {
+      await sendToAi(text, { userShown: true });
+      return;
+    }
+    focusInput();
+    addNoMatchLocal(chat.serviceOk ? '' : HEALTH_NOTE, text);
   };
 
   chatEls.form.addEventListener('submit', (event) => {
@@ -866,6 +1606,7 @@
   });
 
   chatEls.newChat.addEventListener('click', resetChat);
+  if (chatEls.meaningToggle) chatEls.meaningToggle.addEventListener('click', toggleMeaning);
 
   chatEls.suggestions.forEach((button) => {
     button.addEventListener('click', () => {
@@ -1043,11 +1784,13 @@
     }
   };
 
+  buildStarters();
   addGreeting();
   autoGrow();
   updateStarters();
   if (chatEls.guideTip) chatEls.guideTip.textContent = GUIDE_PROVIDERS[guideProvider].tip;
   refreshKeyUi();
-  setBusy(false);
+  updateMeaningUi();
+  applyReadiness();
   checkHealth();
 })();

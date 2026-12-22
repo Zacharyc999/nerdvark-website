@@ -141,7 +141,7 @@ function jsonRoute(route, status, data) {
   });
 }
 
-async function newMockedPage(browser, baseUrl, handleApi) {
+async function newMockedPage(browser, baseUrl, handleApi, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = [];
@@ -158,6 +158,10 @@ async function newMockedPage(browser, baseUrl, handleApi) {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== baseOrigin) {
+      if (typeof options.handleExternal === 'function') {
+        const handled = await options.handleExternal(route, url);
+        if (handled) return;
+      }
       unexpected.push(`external request: ${url.href}`);
       await route.abort();
       return;
@@ -255,9 +259,15 @@ async function runSiteCheck(browser, baseUrl) {
     await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
     await page.locator('.chat-launcher').click();
     await expectVisible(page.locator('#chat-dialog'), 'site chat dialog');
-    await expectText(page.locator('#chat-state-text'), 'Add a key', 'site state without a key');
-
-    // No-key state: setup prompt, free key link, disabled input, open settings panel.
+    await expectText(page.locator('#chat-state-text'), 'Free answers', 'site state without a key');
+    await expectHidden(page.locator('#chat-keys'), 'site Settings / Keys starts closed');
+    await expectVisible(page.locator('#chat-setup'), 'site no-key setup prompt');
+    await eventually(async () => {
+      assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input works without a key');
+      assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send works without a key');
+    }, 'site free chat ready without a key');
+    // Settings / Keys no longer opens by itself; open it for the setup checks.
+    await page.locator('#chat-keys-toggle').click();
     await expectVisible(page.locator('#chat-keys'), 'site Settings / Keys panel');
     assert.equal(await page.locator('#chat-keys-toggle').getAttribute('aria-expanded'), 'true');
     await expectVisible(page.locator('#chat-setup'), 'site no-key setup prompt');
@@ -285,8 +295,8 @@ async function runSiteCheck(browser, baseUrl) {
     await page.locator('[data-guide-provider="gemini"]').click();
     await expectText(page.locator('#chat-guide-tip'), 'Gemini has a free tier', 'site Gemini guide tip');
 
-    assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input is disabled without a key');
-    assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send button is disabled without a key');
+    assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input stays enabled without a key');
+    assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send button stays enabled without a key');
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
@@ -326,7 +336,7 @@ async function runSiteCheck(browser, baseUrl) {
     assert.match(await keyMessage.textContent(), /Gemini.*AIza or AQ\./);
     assert.equal(await keyMessage.evaluate((node) => node.classList.contains('is-error')), true);
     assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
-    assert.equal(await page.locator('#chat-state-text').textContent(), 'Add a key');
+    assert.equal(await page.locator('#chat-state-text').textContent(), 'Free answers');
     await gemini.fill('');
 
     // Test button: no key, invalid key (no request), then a live check with a model override.
@@ -465,12 +475,12 @@ async function runSiteCheck(browser, baseUrl) {
     assert.equal(await remove('openai').isDisabled(), true);
     assert.equal(await remove('tavily').isEnabled(), true);
     assert.equal(await remove('serper').isEnabled(), true);
-    await expectText(page.locator('#chat-state-text'), 'Add a key', 'site search keys alone do not enable chat');
+    await expectText(page.locator('#chat-state-text'), 'Free answers', 'site search keys alone do not turn on live AI');
     await expectVisible(page.locator('#chat-setup'), 'site setup prompt with only search keys');
     await eventually(async () => {
-      assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input disabled with only search keys');
-      assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send disabled with only search keys');
-    }, 'site input disabled with only search keys');
+      assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input stays enabled with only search keys');
+      assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send stays enabled with only search keys');
+    }, 'site free chat stays ready with only search keys');
 
     await remove('tavily').click();
     await expectText(keyMessage, 'Tavily key removed from this browser.', 'site Tavily removed');
@@ -484,12 +494,12 @@ async function runSiteCheck(browser, baseUrl) {
     for (const name of siteNames) {
       assert.equal(await remove(name).isDisabled(), true, `site ${name} Remove key disabled after removing all keys`);
     }
-    await expectText(page.locator('#chat-state-text'), 'Add a key', 'site state after removing all keys');
+    await expectText(page.locator('#chat-state-text'), 'Free answers', 'site state after removing all keys');
     await expectVisible(page.locator('#chat-setup'), 'site setup prompt after removing all keys');
     await eventually(async () => {
-      assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input disabled after removing all keys');
-      assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send disabled after removing all keys');
-    }, 'site input disabled after removing all keys');
+      assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input stays enabled after removing all keys');
+      assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send stays enabled after removing all keys');
+    }, 'site free chat stays ready after removing all keys');
 
     assertNoBrowserErrors('Site chat', mock);
   } finally {
@@ -968,6 +978,330 @@ async function runHubServerKeyCheck(browser, baseUrl) {
   console.log('Hub /computer server keys: OK');
 }
 
+function semanticStubSource({ fail = false } = {}) {
+  if (fail) {
+    return `
+      export const env = {};
+      export const pipeline = async () => { throw new Error('Mock meaning failure'); };
+    `;
+  }
+  return `
+    export const env = {};
+    export const pipeline = async () => async (texts) => ({
+      tolist: () => (Array.isArray(texts) ? texts : [texts]).map((text) => {
+        const lower = String(text).toLowerCase();
+        if (lower.includes('zebra') || lower.includes('stays on my computer')) return [1, 0, 0, 0];
+        if (lower.includes('gemini')) return [0, 1, 0, 0];
+        if (lower.includes('connector')) return [0, 0, 1, 0];
+        return [0, 0, 0, 1];
+      })
+    });
+  `;
+}
+
+const MEANING_CDN_PREFIX = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
+
+async function runFreePathCheck(browser, baseUrl) {
+  const makeMock = async (cdnSource) => {
+    const external = [];
+    const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
+      if (entry.method === 'GET' && entry.path === '/api/health') {
+        await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: [] });
+        return true;
+      }
+      return false;
+    }, {
+      handleExternal: async (route, url) => {
+        if (!url.href.startsWith(MEANING_CDN_PREFIX)) return false;
+        external.push(url.href);
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/javascript; charset=utf-8',
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: cdnSource
+        });
+        return true;
+      }
+    });
+    return { mock, external };
+  };
+  const chatCalls = (mock) => mock.requests.filter((item) => item.method === 'POST' && item.path === '/api/chat');
+
+  const { mock, external } = await makeMock(semanticStubSource());
+  const { page, requests } = mock;
+  try {
+    await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+    await page.locator('.chat-launcher').click();
+    await expectVisible(page.locator('#chat-dialog'), 'free chat dialog');
+    await expectText(page.locator('#chat-state-text'), 'Free answers', 'free chat state');
+    await expectHidden(page.locator('#chat-keys'), 'free chat keys closed');
+    await expectVisible(page.locator('#chat-setup'), 'free chat setup prompt');
+    await eventually(async () => {
+      assert.equal(await page.locator('#chat-input').isEnabled(), true, 'free input enabled');
+      assert.equal(await page.locator('#chat-send').isEnabled(), true, 'free send enabled');
+    }, 'free chat composer ready');
+    assert.equal(await page.evaluate(() => window.NERDVARK_QUICK_ANSWERS?.entries?.length || 0), 10, 'quick-answers.js loads 10 starter entries');
+    const flowIds = await page.evaluate(() => Object.keys(window.NERDVARK_GUIDED_FLOWS?.flows || {}).sort());
+    assert.deepEqual(flowIds, ['browser-folder-mode', 'connector', 'gemini-key', 'paste-test-key'], 'guided-flows.js loads 4 flows');
+    const chipLabels = await page.locator('#chat-starters .chat-chip').evaluateAll((nodes) => nodes.map((node) => node.textContent));
+    assert.equal(chipLabels.length, 10, 'ten starter chips');
+    for (const label of ['What is Nerdvark?', 'Is the site free?', 'Does AI cost money?', 'Get a free Gemini key', 'Paste and test a key', 'Is my key safe?', 'What is browser folder mode?', 'What is the Connector?', 'What stays on my computer?', 'Windows and Mac?']) {
+      assert.ok(chipLabels.includes(label), `starter chip ${label}`);
+    }
+    assert.equal(requests.filter((item) => item.path === '/api/chat').length, 0, 'no chat requests at open');
+    await expectVisible(page.locator('#chat-meaning-toggle'), 'meaning toggle');
+    await expectText(page.locator('#chat-meaning-status'), 'Optional', 'meaning hint');
+    assert.equal(external.length, 0, 'meaning model not loaded before click');
+
+    // Starter chip answers in the browser with no key and no server call.
+    await page.locator('#chat-starters .chat-chip', { hasText: 'Is the site free?' }).click();
+    const freeArticle = page.locator('.chat-msg.is-free[data-free-kind="answer"]').last();
+    await expectVisible(freeArticle, 'starter free answer');
+    assert.equal(await freeArticle.getAttribute('data-free-id'), 'is-site-free');
+    await expectText(freeArticle, 'Yes. You can read the site, open the guides and use these free answers', 'site free answer text');
+    await expectText(freeArticle.locator('.chat-tag'), 'Free answer', 'free answer tag');
+    await expectText(freeArticle.locator('[data-ask-ai]'), 'Add a key to ask AI', 'no-key handoff label');
+    assert.equal(chatCalls(mock).length, 0, 'starter free answer makes no chat request');
+
+    // Exact question, typo tolerance, flow that opens Settings, and links.
+    await page.locator('#new-chat').click();
+    await expectVisible(page.locator('#chat-starters'), 'starters after reset');
+    await page.locator('#chat-input').fill('What is Nerdvark?');
+    await page.locator('#chat-send').click();
+    const nerdArticle = page.locator('.chat-msg.is-free[data-free-id="what-is-nerdvark"]').last();
+    await expectVisible(nerdArticle, 'Nerdvark free answer');
+    await expectText(nerdArticle, 'Nerdvark is an AI agent for research, code and messy work.', 'Nerdvark answer copy');
+    assert.equal(chatCalls(mock).length, 0, 'Nerdvark free answer makes no chat request');
+
+    await page.locator('#chat-input').fill('how do I paset and tset my key');
+    await page.locator('#chat-send').click();
+    const pasteArticle = page.locator('.chat-msg.is-free[data-free-id="paste-test-key"]').last();
+    await expectVisible(pasteArticle, 'typo-tolerant paste answer');
+    await pasteArticle.locator('[data-flow-open="paste-test-key"]').click();
+    const pasteFlow = page.locator('.chat-msg.is-flow[data-flow-id="paste-test-key"]');
+    await expectVisible(pasteFlow, 'paste/test flow card');
+    await expectText(pasteFlow, 'Paste and test a key in Settings', 'paste/test flow title');
+    await pasteFlow.locator('.chat-flow-choice', { hasText: 'I have my own key to paste' }).click();
+    await expectText(pasteFlow, 'Open Settings / Keys in this chat', 'paste/test flow step');
+    await pasteFlow.locator('.chat-flow-action').click();
+    await expectVisible(page.locator('#chat-keys'), 'flow opens Settings / Keys');
+    await eventually(async () => {
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset?.keyInput || ''), 'gemini', 'flow focuses Gemini field');
+    }, 'flow Settings focus');
+    await page.locator('#chat-keys-done').click();
+    await expectHidden(page.locator('#chat-keys'), 'flow Settings / Keys closed');
+    await pasteFlow.locator('.chat-flow-close').click();
+    await expectHidden(pasteFlow, 'paste/test flow closed');
+    assert.equal(chatCalls(mock).length, 0, 'flow makes no chat request');
+
+    await page.locator('#chat-input').fill('Where can I get a free Gemini key?');
+    await page.locator('#chat-send').click();
+    const gemArticle = page.locator('.chat-msg.is-free[data-free-id="where-gemini-key"]').last();
+    await expectVisible(gemArticle, 'Gemini key free answer');
+    await expectVisible(gemArticle.locator('.chat-free-link'), 'Gemini key link');
+    await gemArticle.locator('[data-flow-open="gemini-key"]').click();
+    const gemFlow = page.locator('.chat-msg.is-flow[data-flow-id="gemini-key"]');
+    await expectVisible(gemFlow, 'Gemini flow card');
+    await expectText(gemFlow, 'Get a free Gemini key', 'Gemini flow title');
+    await gemFlow.locator('.chat-flow-choice', { hasText: 'No — show me where to get one' }).click();
+    await expectText(gemFlow, 'Open Google AI Studio and sign in', 'Gemini flow signup step');
+    await gemFlow.locator('.chat-flow-next').click();
+    await expectText(gemFlow, 'Press Create API key', 'Gemini flow create step');
+    await gemFlow.locator('.chat-flow-close').click();
+
+    // Close matches show buttons and only answer locally. A miss with no key shows a local fallback.
+    await page.locator('#chat-input').fill('key');
+    await page.locator('#chat-send').click();
+    const closeCard = page.locator('.chat-msg.is-free[data-free-kind="close"]').last();
+    await expectVisible(closeCard, 'close match card');
+    const matchIds = await closeCard.locator('[data-match-id]').evaluateAll((nodes) => nodes.map((node) => node.dataset.matchId));
+    assert.ok(matchIds.includes('where-gemini-key') && matchIds.includes('paste-test-key') && matchIds.includes('key-safe'), 'close matches list key answers');
+    assert.equal(chatCalls(mock).length, 0, 'close matches make no chat request');
+    await closeCard.locator('[data-match-id="key-safe"]').click();
+    const safeArticle = page.locator('.chat-msg.is-free[data-free-id="key-safe"]').last();
+    await expectVisible(safeArticle, 'chosen close match answer');
+    await expectText(safeArticle, 'Your key is saved in this browser on this device only.', 'key safe answer');
+    assert.equal(chatCalls(mock).length, 0, 'close match click makes no chat request');
+
+    await page.locator('#chat-input').fill('How do I fix a squeaky door hinge?');
+    await page.locator('#chat-send').click();
+    const noMatch = page.locator('.chat-msg.is-free[data-free-kind="no-match"]').last();
+    await expectVisible(noMatch, 'no match local fallback');
+    await expectText(noMatch, 'I do not have a free answer for that yet.', 'no match copy');
+    await expectText(noMatch, 'Free answers still work without a key', 'no key fallback copy');
+    const askButton = noMatch.locator('[data-ask-ai]');
+    await expectText(askButton, 'Add a key to ask AI', 'no key fallback button');
+    assert.equal(chatCalls(mock).length, 0, 'no match without a key makes no chat request');
+    await askButton.click();
+    await expectVisible(page.locator('#chat-keys'), 'no-key fallback opens Settings');
+    await page.locator('#chat-keys-done').click();
+    await expectHidden(page.locator('#chat-keys'), 'no-key fallback Settings closed');
+
+    await page.locator('#chat-input').fill('What is the latest AI news today?');
+    await page.locator('#chat-send').click();
+    const liveFallback = page.locator('.chat-msg.is-free[data-free-kind="no-match"]').last();
+    await expectVisible(liveFallback, 'live question fallback without key');
+    await expectText(liveFallback, 'That question needs live or current facts.', 'live skipped copy');
+    assert.equal(chatCalls(mock).length, 0, 'live question without key makes no chat request');
+
+    // Optional meaning search loads only on click, caches vectors, and offers a close match.
+    await page.locator('#chat-meaning-toggle').click();
+    await eventually(async () => {
+      assert.equal(await page.locator('#chat-meaning-toggle').getAttribute('aria-pressed'), 'true');
+      assert.match((await page.locator('#chat-meaning-status').textContent()) || '', /Meaning search is on/);
+    }, 'meaning search ready');
+    assert.equal(external.length, 1, 'meaning search loaded once from the CDN on click');
+    const cache = await readStored(page, 'nerdvark.meaning-cache.v1:Xenova/all-MiniLM-L6-v2');
+    assert.ok(cache && cache.includes('stays-local'), 'meaning vectors cached in browser storage');
+    await page.locator('#new-chat').click();
+    await page.locator('#chat-input').fill('zebra');
+    await page.locator('#chat-send').click();
+    const semanticCard = page.locator('.chat-msg.is-free[data-free-kind="close"]').last();
+    await expectVisible(semanticCard, 'meaning close match card');
+    await expectVisible(semanticCard.locator('[data-match-id="stays-local"]'), 'semantic close match for stays-local');
+    assert.equal(chatCalls(mock).length, 0, 'meaning match makes no chat request');
+    await semanticCard.locator('[data-match-id="stays-local"]').click();
+    await expectVisible(page.locator('.chat-msg.is-free[data-free-id="stays-local"]').last(), 'semantic chosen free answer');
+    assert.equal(external.length, 1, 'meaning model reused from memory');
+    assertNoBrowserErrors('Site free path', mock);
+  } finally {
+    await mock.context.close();
+  }
+
+  // If the optional meaning model cannot load, keywords still answer with no key.
+  const failed = await makeMock(semanticStubSource({ fail: true }));
+  const failPage = failed.mock.page;
+  try {
+    await failPage.goto(`${baseUrl}/`, { waitUntil: 'load' });
+    await failPage.locator('.chat-launcher').click();
+    await expectText(failPage.locator('#chat-state-text'), 'Free answers', 'fallback chat state');
+    await failPage.locator('#chat-meaning-toggle').click();
+    await eventually(async () => {
+      assert.match((await failPage.locator('#chat-meaning-status').textContent()) || '', /not available right now/);
+    }, 'meaning failure message');
+    assert.equal(await failPage.locator('#chat-meaning-toggle').getAttribute('aria-pressed'), 'false');
+    await failPage.locator('#chat-input').fill('Is my key safe?');
+    await failPage.locator('#chat-send').click();
+    await expectVisible(failPage.locator('.chat-msg.is-free[data-free-id="key-safe"]').last(), 'keyword answer after meaning failure');
+    assert.equal(failed.mock.requests.filter((item) => item.path === '/api/chat').length, 0, 'keyword fallback makes no chat request');
+    assertNoBrowserErrors('Site free path keyword fallback', failed.mock);
+  } finally {
+    await failed.mock.context.close();
+  }
+  console.log('Site chat free path: OK');
+}
+
+async function runFreeHandoffCheck(browser, baseUrl) {
+  const longReply = `Mocked long reply. ${'detail '.repeat(200)}`;
+  const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
+    if (entry.method === 'GET' && entry.path === '/api/health') {
+      await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: [] });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/chat') {
+      const last = entry.body?.messages?.at(-1)?.content || '';
+      await jsonRoute(route, 200, {
+        reply: last.includes('LongTurn') ? longReply : SITE_REPLY,
+        sources: [],
+        researched: false,
+        researchUnavailable: false,
+        searchSuggestions: '',
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        usage: { inputTokens: 900, outputTokens: 120 },
+        costUsd: 0.0012
+      });
+      return true;
+    }
+    return false;
+  });
+  const { page, requests } = mock;
+  const chatCalls = () => requests.filter((item) => item.method === 'POST' && item.path === '/api/chat');
+  const waitSendReady = (label) => eventually(async () => {
+    assert.equal(await page.locator('#chat-send').isEnabled(), true, label);
+  }, label);
+  try {
+    await page.addInitScript((keys) => {
+      window.localStorage.setItem('nerdvark.chat.keys', JSON.stringify(keys));
+    }, { gemini: GEMINI_KEY });
+    await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+    await page.locator('.chat-launcher').click();
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'handoff state with key');
+    await expectHidden(page.locator('#chat-keys'), 'handoff keys panel closed');
+    await expectHidden(page.locator('#chat-setup'), 'handoff setup hidden with key');
+
+    // Free answer first, then Ask AI instead.
+    await page.locator('#chat-input').fill('Is the site free?');
+    await page.locator('#chat-send').click();
+    const freeArticle = page.locator('.chat-msg.is-free[data-free-id="is-site-free"]').last();
+    await expectVisible(freeArticle, 'free answer with AI ready');
+    assert.equal(chatCalls().length, 0, 'free answer with a key still makes no chat request');
+    const askAi = freeArticle.locator('[data-ask-ai]');
+    await expectText(askAi, 'Ask AI instead', 'ask AI button label with key');
+    await askAi.click();
+    await expectText(page.locator('.chat-answer-meta').last(), 'Answered by Gemini (gemini-3.5-flash-lite)', 'handoff answer meta');
+    assert.equal(chatCalls().length, 1, 'Ask AI instead makes one chat request');
+    assert.equal(chatCalls()[0].body.messages.at(-1).content, 'Is the site free?', 'handoff sends the free question');
+    assert.deepEqual(chatCalls()[0].body.keys, { gemini: GEMINI_KEY });
+    assert.equal(await page.locator('.chat-msg.is-user').count(), 1, 'Ask AI instead does not duplicate the user bubble');
+    assert.equal('summary' in chatCalls()[0].body, false, 'first handoff has no summary');
+
+    // Close matches stay local until Ask AI instead.
+    await waitSendReady('send ready after first handoff');
+    await page.locator('#chat-input').fill('key');
+    await page.locator('#chat-send').click();
+    const closeCard = page.locator('.chat-msg.is-free[data-free-kind="close"]').last();
+    await expectVisible(closeCard, 'handoff close matches');
+    assert.equal(chatCalls().length, 1, 'close matches do not call AI by themselves');
+    await closeCard.locator('[data-ask-ai]').click();
+    await eventually(async () => { assert.equal(chatCalls().length, 2); }, 'second handoff request');
+    await expectText(page.locator('.chat-answer-meta').last(), 'Answered by Gemini (gemini-3.5-flash-lite)', 'second handoff answer');
+    assert.equal(chatCalls()[1].body.messages.at(-1).content, 'key', 'close match handoff sends original question');
+
+    // No confident match with a key hands off automatically.
+    await waitSendReady('send ready after second handoff');
+    await page.locator('#chat-input').fill('How do I fix a squeaky door hinge?');
+    await page.locator('#chat-send').click();
+    await eventually(async () => { assert.equal(chatCalls().length, 3); }, 'auto handoff request');
+    await expectText(page.locator('.chat-answer-meta').last(), 'Answered by Gemini (gemini-3.5-flash-lite)', 'auto handoff answer');
+    assert.equal(chatCalls()[2].body.messages.at(-1).content, 'How do I fix a squeaky door hinge?');
+    assert.equal(await page.locator('.chat-msg.is-free[data-free-kind="no-match"]').count(), 0, 'no local fallback when auto-handoff runs');
+
+    // Live-fact questions skip free answers and hand off.
+    await waitSendReady('send ready after auto handoff');
+    await page.locator('#chat-input').fill('What is the latest AI news today?');
+    await page.locator('#chat-send').click();
+    await eventually(async () => { assert.equal(chatCalls().length, 4); }, 'live handoff request');
+    await expectText(page.locator('.chat-answer-meta').last(), 'Answered by Gemini (gemini-3.5-flash-lite)', 'live handoff answer');
+    assert.equal(chatCalls()[3].body.messages.at(-1).content, 'What is the latest AI news today?');
+
+    // Long chat: recent messages only, short older-chat summary, capped stored entries.
+    for (let i = 0; i < 10; i += 1) {
+      await waitSendReady(`send ready before long turn ${i}`);
+      const before = chatCalls().length;
+      await page.locator('#chat-input').fill(`LongTurn ${i} ${'x'.repeat(1100)}`);
+      await page.locator('#chat-send').click();
+      await eventually(async () => { assert.equal(chatCalls().length, before + 1); }, `long turn ${i} request`);
+    }
+    const lastBody = chatCalls().at(-1).body;
+    assert.ok(Array.isArray(lastBody.messages) && lastBody.messages.length <= 8, 'long chat sends at most 8 recent turns');
+    assert.ok(lastBody.messages.length >= 5, 'long chat keeps recent turns');
+    assert.equal(lastBody.messages.at(-1).role, 'user');
+    assert.ok(lastBody.messages.at(-1).content.length <= 1200, 'stored user turn is capped at 1200 chars');
+    for (const message of lastBody.messages) {
+      if (message.role === 'assistant') assert.ok(message.content.length <= 600, 'stored assistant turn is capped at 600 chars');
+    }
+    assert.equal(typeof lastBody.summary, 'string', 'long chat sends an older-chat summary');
+    assert.ok(lastBody.summary.length > 0 && lastBody.summary.length <= 450, 'summary is short');
+    assert.ok(lastBody.summary.includes('Visitor asked'), 'summary describes older turns');
+    assert.equal(lastBody.messages.some((message) => message.content.includes('LongTurn 0 ')), false, 'oldest long turn was compacted away');
+    assertNoBrowserErrors('Site free handoff', mock);
+  } finally {
+    await mock.context.close();
+  }
+  console.log('Site chat free handoff: OK');
+}
+
 async function main() {
   const siteServer = await startStaticServer(ROOT);
   const hubServer = await startStaticServer(path.join(ROOT, 'hub', 'public'), { '/computer': '/computer.html' });
@@ -982,6 +1316,8 @@ async function main() {
       return;
     }
     await runSiteCheck(browser, siteServer.url);
+    await runFreePathCheck(browser, siteServer.url);
+    await runFreeHandoffCheck(browser, siteServer.url);
     await runSiteServerKeyCheck(browser, siteServer.url);
     await runHubCheck(browser, hubServer.url);
     await runHubServerKeyCheck(browser, hubServer.url);
