@@ -1,0 +1,35 @@
+name: Workspace import
+
+on:
+  push:
+    branches:
+      - freebuff/c6ab9b0f6114514ccfe149e6
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    name: Import workspace files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v7
+        with:
+          ref: freebuff/c6ab9b0f6114514ccfe149e6
+
+      - name: Download and commit workspace files
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 180 -o /tmp/nv-site-updates-import.tar.gz "https://tmpfiles.org/dl/1797967527.e3e1f2f81f0e3925/w3Ak4OlBdUHZ/nv-site-updates-import.tar.gz"
+          echo "44c2af8ceab5f92732568f94a5e22bd0b831b504d864db4554455f20eadad2c1  /tmp/nv-site-updates-import.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/nv-site-updates-import.tar.gz -C .
+          rm -rf dist
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 0; fi
+          git commit -m "Add owner Site Updates and Cloudflare Pages deploy flow" -m "Add the site build, Direct Upload Pages workflow and owner-only Site Updates in the Hub and desktop app, including encrypted GitHub token storage, preview, commit, build status, rollback and one-time runbooks." -m "🤖 Generated with Freebuff
+          Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:freebuff/c6ab9b0f6114514ccfe149e6
