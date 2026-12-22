@@ -1795,9 +1795,16 @@ resource and shortcut checks; installed-app smoke; upgrade over the installed ap
 with `%APPDATA%\Nerdvark Hub` kept. The publish step then failed as designed because
 `HUB_DESKTOP_RELEASE_TOKEN` is not set, naming the missing secret; no installer artifact or release
 was published to the public repository. The existing full Hub suite is not run on Windows because
-two pre-existing `admin.test.js` checks fail there; they pass in the Linux VM. The updated Windows
-workflow (Site Updates Hub tests and the GitHub-token smoke save/clear steps) has not run on GitHub
-yet.
+two pre-existing `admin.test.js` checks fail there; they pass in the Linux VM.
+
+Windows GitHub Actions run `51149775753` (December 22, 2026, branch commit `369a40b`, manual
+dispatch) passed the new checks: desktop Node tests (33), syntax checks, Site Updates Hub tests and
+syntax checks (7/7), bundled Node and cloudflared checks, loopback and LAN checks, unpackaged
+Electron smoke (including GitHub token save/clear, snapshot and window isolation and Hub restart),
+NSIS installer build, silent install with resource and shortcut checks, installed-app smoke,
+upgrade, and silent uninstall. The publish step then failed as designed because
+`HUB_DESKTOP_RELEASE_TOKEN` is not set, naming the missing secret; no installer was published. No
+Cloudflare Pages deploy ran in this run.
 
 **Still untested:** real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS and
 Public Hostname, public HTTPS `/healthz`, real browser passkey signup and `/admin` views, Start with
@@ -1937,9 +1944,10 @@ These match `hub-desktop/README.md` Parts A–I:
   token permissions, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and live Pages project secrets.
 - Real GitHub fine-grained token, real commit/ref update, real Actions run status, branch-move race
   against live GitHub, and rollback against live GitHub.
-- Windows DPAPI smoke for the new GitHub token steps and the updated Windows workflow (the new Hub
-  tests and Electron smoke save/clear checks need a fresh Windows run). The previously verified
-  Windows run `51137145063` predates these changes.
+- Real GitHub fine-grained token save/DPAPI decryption on Windows and real commit/rollback in the
+  repository. Windows run `51149775753` used a fake GitHub token and mocked GitHub in the Electron
+  smoke; the existing full Hub suite is still not run on Windows because two pre-existing
+  `admin.test.js` checks fail there.
 - Real browser UI click-through of `/admin#site-updates`, the desktop Site Updates window, and real
   file-picker/zip upload in Windows. The Hub admin page markup and JS are covered by route/markup
   tests, but no real browser or Electron display was available in this VM.

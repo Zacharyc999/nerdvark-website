@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { gitBlobSha, parseSiteUpload, decodeUploadBase64, validateSitePath, SITE_LIMITS } from '../src/site-files.js';
 import {
@@ -12,6 +13,7 @@ import {
 
 const OWNER_CODE = 'OWNER-CODE-SITE-1234';
 const FAKE_GITHUB_TOKEN = `github_pat_${'S'.repeat(30)}`;
+const TEST_PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 
 const sha = (seed) => crypto.createHash('sha1').update(String(seed)).digest('hex');
 const response = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -214,7 +216,7 @@ class MockGitHub {
 
 async function makeOwnerHub({ mockFetch = null, env = {}, configOverrides = {} } = {}) {
   const hub = await createTestHub({
-    env: { NERDVARK_OWNER_SETUP_CODE: OWNER_CODE, ...env },
+    env: { PUBLIC_DIR: TEST_PUBLIC_DIR, NERDVARK_OWNER_SETUP_CODE: OWNER_CODE, ...env },
     siteFetchImpl: mockFetch || undefined,
     configOverrides
   });

@@ -544,8 +544,16 @@ upgrade over the installed app; and silent uninstall (app files and shortcuts re
 `%APPDATA%\Nerdvark Hub` kept). The publish step then failed as designed because
 `HUB_DESKTOP_RELEASE_TOKEN` is not set yet, with an error naming the secret; no installer artifact
 was uploaded to the public repository. The existing Hub tests (53) are not run on Windows because
-two pre-existing `admin.test.js` checks fail there; they pass in this Linux VM and Hub code was not
-changed.
+two pre-existing `admin.test.js` checks fail there; they pass in this Linux VM.
+
+Windows GitHub Actions run `51149775753` (December 22, 2026, branch commit `369a40b`, manual
+dispatch) passed the new Site Updates checks: desktop Node tests (33, including GitHub token
+validation, DPAPI save/clear and environment isolation), syntax checks, Site Updates Hub tests and
+syntax checks (7/7), bundled runtime checks, loopback and LAN checks, unpackaged Electron smoke
+(including GitHub token save/clear, snapshot and window isolation, and Hub restart), NSIS installer
+build, silent install with resource and shortcut checks, installed-app smoke, upgrade, and silent
+uninstall. The publish step then failed as designed because `HUB_DESKTOP_RELEASE_TOKEN` is not set,
+naming the missing secret; no installer was published. No Cloudflare Pages deploy ran in this run.
 
 Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the private release):
 
@@ -556,9 +564,8 @@ Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the pri
 - Real Cloudflare Pages project creation, API token permissions, GitHub Actions secrets
   (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`), first Direct Upload deploy, custom-domain DNS
   cutover, and live Pages project secrets.
-- Real GitHub fine-grained token save/DPAPI decryption on Windows, commit and rollback in the
-  repository, and the updated Windows job (which now includes Site Updates Hub tests and the
-  GitHub-token Electron smoke steps) has not run on GitHub yet; it needs a new Windows run.
+- Real GitHub fine-grained token save/DPAPI decryption on Windows and real commit/rollback in the
+  repository. The Windows Electron smoke used a fake GitHub token and mocked GitHub.
 - Registry login-item behavior when **Start with Windows** is enabled (the smoke profile keeps it
   off).
 - The live private-release publish after `HUB_DESKTOP_RELEASE_TOKEN` and the private repository
