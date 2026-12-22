@@ -48,7 +48,8 @@ they do, the Windows workflow still builds and tests the installer, then stops w
 that names the missing secret. Nothing is uploaded to the public repository.
 
 1. On GitHub, create a **private** repository named `nerdvark-hub-desktop-releases` under
-   `Zacharyc999`. An empty repository is fine.
+   `Zacharyc999`. An empty repository is fine: the workflow adds an initial `README.md` commit
+   automatically before it creates the release.
 2. Create a **fine-grained personal access token**:
    - GitHub → your avatar → **Settings** → **Developer settings** → **Personal access tokens** →
      **Fine-grained tokens** → **Generate new token**.
@@ -63,7 +64,8 @@ that names the missing secret. Nothing is uploaded to the public repository.
 4. Run the **Hub Desktop (Windows)** workflow (push a change under `hub/desktop/`, or use **Actions**
    → **Hub Desktop (Windows)** → **Run workflow**). After all Windows checks pass, the last step
    publishes `Nerdvark-Hub-Setup-0.1.0.exe` to a release tagged `hub-desktop-v0.1.0` in
-   `Zacharyc999/nerdvark-hub-desktop-releases`.
+   `Zacharyc999/nerdvark-hub-desktop-releases`. If the private repository is empty, this step first
+   adds an initial `README.md` commit so GitHub can create the release.
 5. Download the installer from that private repository's **Releases** page while signed in as Zach.
    To give someone else access, add them as a collaborator on the private release repository, or
    send the file directly. Never attach the installer to the public repository, a public issue, or a
@@ -72,7 +74,11 @@ that names the missing secret. Nothing is uploaded to the public repository.
 If the secret is missing, the publish step fails with
 `Missing HUB_DESKTOP_RELEASE_TOKEN secret` and leaves the tested installer unpublished. If the
 private repository is missing or the token lacks access, it fails with
-`Private release repository not reachable` naming the repository.
+`Private release repository not reachable` naming the repository. If the repository is empty, the
+step adds an initial `README.md` commit automatically; if that commit fails, it fails with
+`Could not initialize empty release repository` (add a README commit in GitHub and rerun). If
+GitHub still cannot create the release or upload the installer, the step fails with
+`Could not publish release` or `Could not upload installer`.
 
 ### Part B — Move `nerdvark.com` DNS to Cloudflare (Porkbun and Cloudflare)
 
@@ -496,9 +502,11 @@ On `windows-latest` it:
    and confirms the executable and shortcuts are gone while `%APPDATA%\Nerdvark Hub` data is kept.
 10. On non-pull-request runs only, publishes `Nerdvark-Hub-Setup-<version>.exe` with `gh` to the
     private `Zacharyc999/nerdvark-hub-desktop-releases` repository under tag
-    `hub-desktop-v<version>`. If `HUB_DESKTOP_RELEASE_TOKEN` is missing, this step fails with a
-    clear `::error` naming the secret. The workflow never uses `actions/upload-artifact`, so the
-    public repository has no installer artifact.
+    `hub-desktop-v<version>`. If the private repository is empty, the step first adds an initial
+    `README.md` commit through the GitHub Contents API so GitHub can create the release. If
+    `HUB_DESKTOP_RELEASE_TOKEN` is missing, this step fails with a clear `::error` naming the secret.
+    The workflow never uses `actions/upload-artifact`, so the public repository has no installer
+    artifact.
 
 ### Local development in this repository
 
