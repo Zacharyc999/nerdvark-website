@@ -1,0 +1,181 @@
+name: Connector (macOS and Linux)
+
+on:
+  push:
+    paths:
+      - 'connector/**'
+      - 'hub/**'
+      - '.github/workflows/connector-desktop.yml'
+  pull_request:
+    paths:
+      - 'connector/**'
+      - 'hub/**'
+      - '.github/workflows/connector-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS checks, smoke test and DMG/ZIP
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            hub/package-lock.json
+            connector/package-lock.json
+
+      - name: Install Hub dependencies
+        working-directory: hub
+        run: npm ci
+
+      - name: Install connector dependencies
+        working-directory: connector
+        run: npm ci
+
+      - name: Run connector checks
+        working-directory: connector
+        run: npm test
+
+      - name: Launch Electron smoke test (unpackaged)
+        working-directory: connector
+        timeout-minutes: 5
+        run: npm run test:electron
+
+      - name: Build DMG and ZIP for x64 and arm64
+        working-directory: connector
+        timeout-minutes: 20
+        run: npm run dist:mac
+
+      - name: Launch packaged app smoke test
+        working-directory: connector
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          if [ "$arch" = "arm64" ]; then
+            app="dist/mac-arm64/Nerdvark Connector.app"
+            [ -d "$app" ] || app="dist/mac/Nerdvark Connector.app"
+          else
+            app="dist/mac/Nerdvark Connector.app"
+            [ -d "$app" ] || app="dist/mac-x64/Nerdvark Connector.app"
+          fi
+          if [ ! -d "$app" ]; then
+            echo "Packaged app bundle was not found." >&2
+            find dist -maxdepth 2 -type d -name "*.app" >&2 || true
+            exit 1
+          fi
+          echo "Packaged app: $app"
+          "$app/Contents/MacOS/Nerdvark Connector" --smoke-test
+
+      - name: Verify release files
+        working-directory: connector
+        run: |
+          set -euo pipefail
+          ls -lh dist/*.dmg dist/*.zip
+          test "$(ls dist/*.dmg | wc -l)" -ge 2
+          test "$(ls dist/*.zip | wc -l)" -ge 2
+
+      - name: Upload macOS files
+        uses: actions/upload-artifact@v7
+        with:
+          name: nerdvark-connector-macos
+          path: |
+            connector/dist/*.dmg
+            connector/dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux checks, smoke test, AppImage and DEB
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            hub/package-lock.json
+            connector/package-lock.json
+
+      - name: Install Electron runtime libraries and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2t64 || \
+            sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2
+
+      - name: Install Hub dependencies
+        working-directory: hub
+        run: npm ci
+
+      - name: Install connector dependencies
+        working-directory: connector
+        run: npm ci
+
+      - name: Run connector checks
+        working-directory: connector
+        run: npm test
+
+      - name: Launch Electron smoke test (unpackaged)
+        working-directory: connector
+        timeout-minutes: 5
+        run: xvfb-run -a npx electron . --smoke-test --no-sandbox
+
+      - name: Build AppImage and DEB
+        working-directory: connector
+        timeout-minutes: 20
+        run: npm run dist:linux
+
+      - name: Launch packaged AppImage smoke test
+        working-directory: connector
+        run: |
+          set -euo pipefail
+          appimage=$(ls dist/*.AppImage | head -n 1)
+          chmod +x "$appimage"
+          rm -rf squashfs-root
+          "$appimage" --appimage-extract >/dev/null
+          binary=$(find squashfs-root -maxdepth 1 -type f -executable | head -n 1)
+          if [ -z "$binary" ]; then
+            echo "Extracted AppImage binary was not found." >&2
+            exit 1
+          fi
+          echo "Packaged binary: $binary"
+          xvfb-run -a "$binary" --smoke-test --no-sandbox
+
+      - name: Verify release files
+        working-directory: connector
+        run: |
+          set -euo pipefail
+          ls -lh dist/*.AppImage dist/*.deb
+          test "$(ls dist/*.AppImage | wc -l)" -ge 1
+          test "$(ls dist/*.deb | wc -l)" -ge 1
+          dpkg-deb --info dist/*.deb >/dev/null
+
+      - name: Upload Linux files
+        uses: actions/upload-artifact@v7
+        with:
+          name: nerdvark-connector-linux
+          path: |
+            connector/dist/*.AppImage
+            connector/dist/*.deb
+          if-no-files-found: error
