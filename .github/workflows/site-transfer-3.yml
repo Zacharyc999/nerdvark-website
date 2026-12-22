@@ -1,0 +1,33 @@
+name: Site transfer 3
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out target branch
+        uses: actions/checkout@v7
+        with:
+          ref: freebuff/c6ab9b0f6114514ccfe149e6
+          fetch-depth: 0
+      - name: Apply patch and push commit
+        run: |
+          set -euo pipefail
+          target=freebuff/c6ab9b0f6114514ccfe149e6
+          url="https://raw.githubusercontent.com/${{ github.repository }}/freebuff/site-transfer-3/.tmp-transfer-3/c00"
+          curl -fsSL "$url" -o /tmp/site-transfer-3.tar.xz
+          test "$(md5sum /tmp/site-transfer-3.tar.xz | awk '{print $1}')" = "9e319252b48bd73e64d80b4c6c55ecf5"
+          rm -rf /tmp/transfer && mkdir -p /tmp/transfer
+          tar -C /tmp/transfer -xJf /tmp/site-transfer-3.tar.xz
+          bash /tmp/transfer/apply.sh
+          test "$(git rev-parse HEAD)" = "fe2418d3d216127becbad11770e0c8b42b1913b3"
+          git push origin "HEAD:refs/heads/$target"
+          echo "Pushed $(git rev-parse HEAD)"
