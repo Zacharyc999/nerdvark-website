@@ -1,6 +1,9 @@
 name: Hub release docs patch
 
 on:
+  push:
+    paths:
+      - '.github/workflows/hub-release-docs-patch.yml'
   workflow_dispatch:
 
 permissions:
