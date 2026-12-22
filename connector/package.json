@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "private": true,
   "description": "Nerdvark Connector: read-only local folder search with a local Allow once / Deny window for Windows, macOS and Linux.",
+  "author": "Nerdvark",
+  "homepage": "https://github.com/Zacharyc999/nerdvark-website",
   "type": "module",
   "main": "electron/main.js",
   "engines": {
