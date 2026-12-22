@@ -1,0 +1,23 @@
+# Safety net: public assets must come from dist/ only.
+.git
+.gitignore
+.assetsignore
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+.wrangler
+node_modules
+/worker.js
+/server.js
+/package.json
+/package-lock.json
+/freebuff-site.json
+/DEPLOYMENT.md
+/wrangler.jsonc
+/hub
+/connector
+/test
+/.github
+/dist
+*.zip
