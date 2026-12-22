@@ -1,0 +1,101 @@
+name: Connector (Windows)
+
+on:
+  push:
+    paths:
+      - 'connector/**'
+      - 'hub/**'
+      - '.github/workflows/connector-windows.yml'
+  pull_request:
+    paths:
+      - 'connector/**'
+      - 'hub/**'
+      - '.github/workflows/connector-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-checks-smoke-package:
+    name: Checks, Electron smoke test and NSIS installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            hub/package-lock.json
+            connector/package-lock.json
+
+      - name: Install Hub dependencies
+        working-directory: hub
+        run: npm ci
+
+      - name: Install connector dependencies
+        working-directory: connector
+        run: npm ci
+
+      - name: Run connector checks
+        working-directory: connector
+        run: npm test
+
+      - name: Launch Electron smoke test (unpackaged)
+        working-directory: connector
+        timeout-minutes: 5
+        run: npm run test:electron
+
+      - name: Build NSIS installer
+        working-directory: connector
+        timeout-minutes: 15
+        run: npm run dist:win
+
+      - name: Install and launch packaged app smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem -Path 'connector/dist' -Filter 'Nerdvark-Connector-Setup-*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer was not created.' }
+          if ($installer.Length -lt 10MB) { throw "Installer is unexpectedly small: $($installer.Length) bytes" }
+          Write-Host "Installer: $($installer.FullName) ($([math]::Round($installer.Length / 1MB, 1)) MB)"
+
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with code $($install.ExitCode)" }
+
+          $searchRoots = @(
+            (Join-Path $env:LOCALAPPDATA 'Programs'),
+            (Join-Path $env:LOCALAPPDATA 'Nerdvark Connector'),
+            $env:ProgramFiles
+          )
+          $exe = $null
+          foreach ($root in $searchRoots) {
+            if (-not (Test-Path $root)) { continue }
+            $exe = Get-ChildItem -Path $root -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match '^Nerdvark.*\.exe$' -and $_.Name -notmatch '^Uninstall' } |
+              Sort-Object Length -Descending |
+              Select-Object -First 1
+            if ($exe) { break }
+          }
+          if (-not $exe) { throw 'Installed Nerdvark Connector executable was not found.' }
+          Write-Host "Installed executable: $($exe.FullName)"
+
+          $smoke = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test' -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "Packaged Electron smoke test failed with exit code $($smoke.ExitCode)" }
+          Write-Host 'Packaged Electron smoke test passed.'
+
+      - name: Upload NSIS installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: nerdvark-connector-windows-setup
+          path: connector/dist/Nerdvark-Connector-Setup-*.exe
+          if-no-files-found: error
