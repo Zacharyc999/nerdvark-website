@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { api, passkeyErrorMessage, formatDateTime, safeNextPath, setBusy, setMessage, el } = window.NVHub;
+  const { api, deviceInfo, passkeyErrorMessage, formatDateTime, safeNextPath, setBusy, setMessage, el } = window.NVHub;
   const $ = (id) => document.getElementById(id);
   const swa = window.SimpleWebAuthnBrowser;
 
@@ -56,6 +56,7 @@
     $('audit-list').replaceChildren();
     $('delete-confirm').value = '';
     $('signin-username').value = '';
+    $('signup-owner-code').value = '';
     setMessage(dashMessage, '');
     showAuthTab('signin');
     enterAuth(message || '', kind || 'info');
@@ -110,7 +111,7 @@
         setMessage(authMessage, passkeyErrorMessage(error, 'The passkey sign-in did not finish. Try again.'), 'error');
         return;
       }
-      await api('/api/auth/login/verify', { method: 'POST', body: { flowId: start.flowId, response: assertion } });
+      await api('/api/auth/login/verify', { method: 'POST', body: Object.assign(deviceInfo(), { flowId: start.flowId, response: assertion }) });
       if (!redirectAfterAuth()) await loadDashboard();
     } catch (error) {
       setMessage(authMessage, error.message || 'Sign in failed. Try again.', 'error');
@@ -133,10 +134,11 @@
       setMessage(authMessage, 'The passkey helper did not load. Reload the page and try again.', 'error');
       return;
     }
+    const ownerCode = $('signup-owner-code').value.trim();
     const button = $('signup-button');
     setBusy(button, true, 'Creating your passkey\u2026');
     try {
-      const start = await api('/api/auth/register/options', { method: 'POST', body: { username: username } });
+      const start = await api('/api/auth/register/options', { method: 'POST', body: Object.assign(deviceInfo(), { username: username, ownerSetupCode: ownerCode || undefined }) });
       let attestation;
       try {
         attestation = await swa.startRegistration({ optionsJSON: start.options });
@@ -144,7 +146,7 @@
         setMessage(authMessage, passkeyErrorMessage(error, 'Passkey setup did not finish. Try again.'), 'error');
         return;
       }
-      const result = await api('/api/auth/register/verify', { method: 'POST', body: { flowId: start.flowId, response: attestation } });
+      const result = await api('/api/auth/register/verify', { method: 'POST', body: Object.assign(deviceInfo(), { flowId: start.flowId, response: attestation }) });
       setMessage(authMessage, '');
       const loaded = await loadDashboard();
       if (loaded) {
@@ -171,7 +173,7 @@
     const button = $('recovery-button');
     setBusy(button, true, 'Checking code\u2026');
     try {
-      await api('/api/auth/recovery', { method: 'POST', body: { username: username, code: code } });
+      await api('/api/auth/recovery', { method: 'POST', body: Object.assign(deviceInfo(), { username: username, code: code }) });
       $('recovery-code').value = '';
       if (!redirectAfterAuth()) {
         await loadDashboard();
@@ -211,6 +213,10 @@
     switch (event.type) {
       case 'account.created':
         return 'Account created';
+      case 'account.owner_granted':
+        return 'Owner role granted';
+      case 'admin.recheck':
+        return 'Owner passkey check passed';
       case 'session.login':
         return 'Signed in with a passkey';
       case 'session.recovery_used':
@@ -295,6 +301,18 @@
     $('hello').textContent = `Hello, ${me.user.username}`;
     const passkeyCount = me.passkeys.length;
     $('account-meta').textContent = `Member since ${formatDateTime(me.user.createdAt)} \u00b7 ${passkeyCount} ${passkeyCount === 1 ? 'passkey' : 'passkeys'} \u00b7 ${me.recoveryCodesRemaining} recovery ${me.recoveryCodesRemaining === 1 ? 'code' : 'codes'} left`;
+    const existingAdminLink = $('admin-link');
+    if (me.user.role === 'owner') {
+      if (!existingAdminLink) {
+        const adminLink = el('a', 'button secondary', 'Owner admin');
+        adminLink.id = 'admin-link';
+        adminLink.href = '/admin';
+        const logoutButton = $('logout-button');
+        logoutButton.parentNode.insertBefore(adminLink, logoutButton);
+      }
+    } else if (existingAdminLink) {
+      existingAdminLink.remove();
+    }
     const list = $('passkey-list');
     list.replaceChildren();
     for (const passkey of me.passkeys) {

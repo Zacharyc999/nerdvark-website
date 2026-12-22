@@ -61,8 +61,31 @@ Environment variables can be placed in `hub/.env` (`npm start` loads it with `--
 | `CONNECTOR_POLL_MAX_MS` | `25000` | Maximum long-poll hold (capped at 25 s). |
 | `PAIRING_TTL_MS` | `600000` | Pairing code lifetime (10 minutes). |
 | `SESSION_TTL_MS` | `2592000000` | Session cookie lifetime (30 days). |
+| `PASSKEY_CHALLENGE_TTL_MS` | `300000` | Lifetime of one passkey prompt or signup flow (5 minutes). |
+| `NERDVARK_OWNER_SETUP_CODE` (alias `NERDVARK_OWNER_SETUP_CODES`) | unset | Optional comma-separated one-time owner setup codes. Each code must be at least 8 characters and works once. No real code belongs in `.env.example` or docs. |
+| `NERDVARK_OWNER_IDS` (alias `NERDVARK_OWNER_ACCOUNT_IDS`) | unset | Optional comma-separated account IDs that get the owner role when they sign in. |
+| `NERDVARK_OWNER_PASSKEYS` (alias `NERDVARK_OWNER_CREDENTIALS`) | unset | Optional comma-separated WebAuthn credential IDs that get the owner role. |
+| `ADMIN_RECHECK_TTL_MS` | `300000` | How long an owner passkey re-check lasts before owner actions ask again (5 minutes). |
 
 Passkeys are tied to the origin and RP ID. If you change `HUB_ORIGIN` (for example when testing through a preview URL), use the exact URL shown in the browser and set `RP_ID` to that hostname. Existing passkeys for another origin will not work there.
+
+## Owner account and `/admin`
+
+Every new account is a normal `user` account. The first signup does **not** become the owner. Set one or more of the private Hub env values above to grant the `owner` role:
+
+- **One-time setup code:** the signup form has an optional **Owner setup code** field. If the trimmed code matches a hashed code in `NERDVARK_OWNER_SETUP_CODE`, the new account becomes `owner` and that code is marked used in `owner_setup_consumed` (stored as `sha256("nv-owner-setup-v1:" + code)`, never plain text). A wrong or already used code silently creates a normal account. A code is used inside the signup transaction, so two signups cannot both claim it.
+- **Account ID:** list the account ID in `NERDVARK_OWNER_IDS`. Existing accounts get the role when they next use a signed-in route; the role is saved in `users.role`.
+- **Passkey credential ID:** list the WebAuthn credential ID in `NERDVARK_OWNER_PASSKEYS`. A matching new signup gets the role, and an existing matching passkey gets it when that account signs in.
+
+Passkey-only sign-in stays the same for owners (no password, no email). A recovery code still works as the account recovery path.
+
+- **Admin page:** `GET /admin` serves `admin.html` only to an owner session. Logged-out visitors are sent to `/?next=%2Fadmin`; normal accounts get `403` with no admin data. The response sends `X-Robots-Tag: noindex, nofollow, noarchive` and `Cache-Control: no-store`, and the page has a `robots` noindex meta tag. No public page links to `/admin`; the **Owner admin** button is added on the account page by JavaScript only when `/api/me` returns `role: "owner"`.
+- **Admin API (owner only):** `GET /api/admin/overview`; `POST /api/admin/recheck/options` and `/api/admin/recheck/verify`; `PATCH /api/admin/settings`; `DELETE /api/admin/users/:id`; `DELETE /api/admin/devices/:id`; `POST /api/admin/data/delete` with `scope` `login_events` or `revoked_devices`.
+- **Passkey re-check:** changing settings, removing a user or device, and deleting data need a recent passkey check. Confirm with a passkey on the admin page; the check is tied to the current session and expires after `ADMIN_RECHECK_TTL_MS` (default 5 minutes). Without a fresh check these routes return `403 recheck_required`. Signing out or ending the session clears it.
+- **Settings:** the owner can close new signups (`registrationOpen`), close new computer connections (`pairingOpen`), and set `maxDevicesPerUser` (1–20, default 10). These limits are enforced on signup options/verify and on pairing start/approve/token.
+- **Logs:** every admin action is stored in `admin_actions` with time, admin username, action, target, device label and IP. Each sign-in is stored in `login_events`; the first sign-in for an account on a browser/device key is marked `newDevice` in the admin page. The browser keeps a random device key in `localStorage` and sends a readable device label; API clients without these fall back to the User-Agent. The admin page shows the user list, device list, settings, recent sign-ins (new devices flagged) and the admin action log.
+- **Rate limits:** login keeps its IP and per-username limits; admin requests are limited per IP and per owner, passkey re-check prompts are limited per owner, and mutating admin actions have their own per-owner limit.
+- **Owner limits:** owners cannot remove their own account or another owner account. Account self-deletion also removes that account's `login_events`. Used setup code hashes and the admin action log stay.
 
 ## Deploy on your own server (Docker Compose + Caddy)
 
@@ -81,6 +104,7 @@ Only run one Hub process per SQLite file. Sessions, pairing codes, device tokens
 - `/` — create an account with a passkey, sign in, use a recovery code, see connected computers, manage passkeys, regenerate recovery codes, read the audit log, delete the account.
 - `/connect?code=XXXX-XXXX` — sign in and approve one connector pairing. The user code expires after 10 minutes and can be approved once.
 - `/computer` — save up to 8 keys (Gemini, Groq, OpenRouter, Anthropic, OpenAI plus Exa, Tavily and Serper search keys) in Settings / Keys, test them, choose optional models, see a server-key readiness note, and use guided setup plus a free-plan table. Ask a connected computer, or switch to **A folder in this browser** to read a local folder in the tab, review the snippets, and press Allow once. Answers show provider, model, tokens and a rough cost estimate.
+- `/admin` — owner-only admin page (noindex, no public links): user list, device list, Hub settings, new-device sign-ins, data deletion, and the admin action log. Normal accounts get `403`.
 
 Pages use only same-origin scripts and styles (strict CSP, no inline scripts), render all server data with `textContent`, and use `HttpOnly; SameSite=Lax` session cookies (`Secure` on HTTPS).
 
@@ -153,7 +177,7 @@ cd hub
 npm test
 ```
 
-The Hub test suite uses a software WebAuthn authenticator (P-256, CBOR attestation and assertion) to exercise real `@simplewebauthn/server` registration/authentication verification, and a fake AI provider so no external calls or keys are needed. It covers passkey signup/sign-in, challenge replay, counter regression, wrong origin/RP ID, recovery codes, passkey management, account deletion, pairing/token/revocation, origin checks, security headers, body and rate limits, signed results, snippet limits, expiry, tampering, replay, cross-account isolation, per-request AI keys from the browser or connector (format checks, merge rules, missing-key handling, memory-only cleanup), and database/audit/response privacy checks.
+The Hub test suite uses a software WebAuthn authenticator (P-256, CBOR attestation and assertion) to exercise real `@simplewebauthn/server` registration/authentication verification, and a fake AI provider so no external calls or keys are needed. It covers passkey signup/sign-in, challenge replay, counter regression, wrong origin/RP ID, recovery codes, passkey management, account deletion, pairing/token/revocation, origin checks, security headers, body and rate limits, signed results, snippet limits, expiry, tampering, replay, cross-account isolation, per-request AI keys from the browser or connector (format checks, merge rules, missing-key handling, memory-only cleanup), database/audit/response privacy checks, and the owner admin (`test/admin.test.js`: normal accounts blocked, wrong code gives a normal account, right code grants owner, a code works once, env account/passkey IDs, passkey re-check expiry, settings gates, user/device removal, data deletion, admin and new-device logs, admin rate limits).
 
 The Settings / Keys UI on the site chat and Hub `/computer` has a separate local browser check with mocked API responses. From the repository root:
 
@@ -176,7 +200,7 @@ Node 24 prints `ExperimentalWarning` lines for `node:sqlite` and some Web Crypto
 ## Known limits for this MVP
 
 - One process per SQLite file; rate limits and pending questions are in memory.
-- No email, password reset, account recovery beyond the 10 one-time recovery codes held by the user, teams, or roles.
+- No email, password reset, account recovery beyond the 10 one-time recovery codes held by the user, teams, or roles beyond the single owner role.
 - No file upload, vault, PDF/Office/OCR support, multiple folders, remote approval, or always-allow. The connector only reads `.txt`, `.md`, `.markdown`, `.rst`, `.csv` and `.log` files up to 1 MB, scanning at most 2,000 candidate files / 20 MB and skipping hidden or secret-named files, symlinks and common credential folders.
 - Best-effort secret redaction in the connector hides passwords, keys, tokens, private key blocks and long numbers before preview, but it is pattern-based and cannot catch every secret. The Allow window shows exactly what would be sent; Deny sends nothing.
 - The AI provider receives the approved snippets and the user's key on the direct provider call. That provider's data handling applies to those snippets; the Hub does not log or persist them, and it never adds a key of its own.
@@ -192,3 +216,4 @@ Node 24 prints `ExperimentalWarning` lines for `node:sqlite` and some Web Crypto
 - **Browser folder mode:** `/computer` can read one folder in the tab (up to 300 plain-text files, 64 KB per file), search locally, show a preview with checkboxes, and send only checked snippets after **Allow once**. Uses `window.showDirectoryPicker` (Chrome/Edge on HTTPS or localhost). CSP stays `connect-src 'self'`; `local-folder.js` is served as a static file.
 - **Backups:** `npm run backup` runs `VACUUM INTO` and keeps the newest `BACKUP_KEEP` (default 7) files as `hub-YYYYMMDDTHHMMSSZ.sqlite` (0600). In Docker: `docker compose exec hub npm run backup`. Script: `src/backup-cli.js --db PATH --out DIR --keep N`.
 - **Container:** `.github/workflows/hub-image.yml` tests Hub tests, backup CLI, Docker build, `/healthz`, in-container backup, then pushes `ghcr.io/zacharyc999/nerdvark-hub:0.2.0`, `:latest` and a SHA tag on non-PR runs. `docker-compose.yml` uses the GHCR image with optional local `build`, adds a healthcheck and starts Caddy after the Hub is healthy. GHCR packages default to private; set the package visibility to public in GitHub package settings before others can pull it anonymously.
+- **Owner admin (December 22, 2026):** new `owner` role with no default first-user owner. Grant it with a one-time `NERDVARK_OWNER_SETUP_CODE` (consumed once, stored hashed), `NERDVARK_OWNER_IDS` or `NERDVARK_OWNER_PASSKEYS`. New owner-only `/admin` page (`admin.html` + `admin.js`, noindex, no public links) and `/api/admin/*` routes with user list, device list, settings, new-device sign-ins, data deletion and admin action log (time, device label, IP). Removing a user/device, changing settings or deleting data needs a passkey re-check (`ADMIN_RECHECK_TTL_MS`, default 5 minutes). Admin and re-check attempts are rate-limited. Tests: `hub/test/admin.test.js`. Docs and `.env.example` use placeholders only.

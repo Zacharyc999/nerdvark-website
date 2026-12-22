@@ -6,6 +6,7 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  role TEXT NOT NULL DEFAULT 'user',
   created_at INTEGER NOT NULL
 );
 
@@ -47,7 +48,8 @@ CREATE TABLE IF NOT EXISTS webauthn_challenges (
   username TEXT,
   challenge TEXT NOT NULL,
   expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  owner_code_hash TEXT
 );
 
 CREATE TABLE IF NOT EXISTS device_pairings (
@@ -87,7 +89,60 @@ CREATE TABLE IF NOT EXISTS audit_events (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_events(user_id, id);
+
+CREATE TABLE IF NOT EXISTS owner_setup_consumed (
+  code_hash TEXT PRIMARY KEY,
+  consumed_at INTEGER NOT NULL,
+  user_id TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_rechecks (
+  session_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  verified_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_actions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_user_id TEXT NOT NULL,
+  admin_username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id TEXT,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  device_label TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  username TEXT NOT NULL,
+  device_label TEXT NOT NULL,
+  device_key TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  method TEXT NOT NULL,
+  is_new_device INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_events_user ON login_events(user_id, id);
+
+CREATE TABLE IF NOT EXISTS hub_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT
+);
 `;
+
+const ensureColumn = (db, table, column, definition) => {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((item) => item.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+};
 
 export function openDb(dbPath) {
   if (dbPath !== ':memory:') {
@@ -98,6 +153,9 @@ export function openDb(dbPath) {
   db.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  // Small migrations for databases created before owner accounts existed.
+  ensureColumn(db, 'users', 'role', "TEXT NOT NULL DEFAULT 'user'");
+  ensureColumn(db, 'webauthn_challenges', 'owner_code_hash', 'TEXT');
   return db;
 }
 

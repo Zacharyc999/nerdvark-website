@@ -52,6 +52,9 @@
           <label for="signup-username">Choose a username</label>
           <input id="signup-username" name="username" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="32" required>
           <p class="hint">3–32 letters, numbers, dots, dashes or underscores. No email address needed.</p>
+          <label for="signup-owner-code">Owner setup code <span class="muted">(only if you were given one)</span></label>
+          <input id="signup-owner-code" name="owner-setup-code" type="password" autocomplete="off" spellcheck="false" maxlength="200">
+          <p class="hint">Leave this empty for a normal account.</p>
           <button type="submit" class="primary" id="signup-button">Create account with a passkey</button>
         </form>
 

@@ -22,6 +22,7 @@ import {
   fromBase64Url,
   generateRecoveryCode,
   generateUserCode,
+  hashOwnerSetupCode,
   hashRecoveryCode,
   isValidEd25519PublicKey,
   normalizeUserCode,
@@ -55,11 +56,15 @@ const CSP = [
   "frame-ancestors 'none'"
 ].join('; ');
 
+const OWNER_ONLY_HTML = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow, noarchive"><title>Owner access only · Nerdvark Hub</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/hub.css"></head><body><main class="page"><section class="card narrow"><p class="eyebrow">Nerdvark Hub</p><h1>Owner access only</h1><p class="muted">This page is only for the Hub owner.</p><a class="button primary" href="/">Go to your account</a></section></main></body></html>';
+const DEVICE_KEY_PATTERN = /^[A-Za-z0-9_-]{8,100}$/;
+
 const STATIC_FILES = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/connect', ['connect.html', 'text/html; charset=utf-8']],
   ['/computer', ['computer.html', 'text/html; charset=utf-8']],
+  ['/admin.js', ['admin.js', 'text/javascript; charset=utf-8']],
   ['/hub.css', ['hub.css', 'text/css; charset=utf-8']],
   ['/common.js', ['common.js', 'text/javascript; charset=utf-8']],
   ['/index.js', ['index.js', 'text/javascript; charset=utf-8']],
@@ -78,7 +83,10 @@ const DEFAULT_RATE_LIMITS = {
   pairing_token: { max: 400, windowMs: 10 * 60 * 1000 },
   pairing_approve: { max: 30, windowMs: 5 * 60 * 1000 },
   ask: { max: 40, windowMs: 5 * 60 * 1000 },
-  test_key: { max: 30, windowMs: 5 * 60 * 1000 }
+  test_key: { max: 30, windowMs: 5 * 60 * 1000 },
+  admin: { max: 120, windowMs: 5 * 60 * 1000 },
+  admin_reauth: { max: 10, windowMs: 5 * 60 * 1000 },
+  admin_action: { max: 30, windowMs: 5 * 60 * 1000 }
 };
 
 const fail = (statusCode, code, message) => {
@@ -151,7 +159,53 @@ const allowedTransports = (response) => {
   return Array.isArray(raw) ? [...new Set(raw.filter((item) => known.has(item)))] : [];
 };
 
-const toPublicUser = (row) => ({ id: row.id, username: row.username, createdAt: row.created_at });
+const userAgentLabel = (ua) => {
+  if (!ua) return 'Unknown device';
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /OPR\//.test(ua) ? 'Opera'
+      : /Firefox\//.test(ua) ? 'Firefox'
+        : /Chrome\//.test(ua) ? 'Chrome'
+          : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /Windows/.test(ua) ? 'Windows'
+    : /Android/.test(ua) ? 'Android'
+      : /iPhone|iPad|iPod/.test(ua) ? 'iOS'
+        : /Mac OS X|Macintosh/.test(ua) ? 'macOS'
+          : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} on ${os}` : browser;
+};
+
+const cleanDeviceLabel = (value, fallback) => {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 60 || CONTROL_CHARS.test(trimmed)) return fallback;
+  return trimmed;
+};
+
+// Device label and IP for logs. The browser sends a readable label and a random local device key;
+// API clients without them fall back to the User-Agent header.
+const requestContext = (request, body = {}) => {
+  const source = {
+    ...(request.query && typeof request.query === 'object' ? request.query : {}),
+    ...(body && typeof body === 'object' && !Array.isArray(body) ? body : {})
+  };
+  const ua = typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : '';
+  const deviceLabel = cleanDeviceLabel(source.deviceLabel, userAgentLabel(ua));
+  const deviceKey = typeof source.deviceKey === 'string' && DEVICE_KEY_PATTERN.test(source.deviceKey)
+    ? source.deviceKey
+    : sha256Hex(`nv-device-v1:${deviceLabel}|${ua}`);
+  return { deviceLabel, deviceKey, ip: request.ip || 'unknown' };
+};
+
+const parseMeta = (raw) => {
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+};
+
+const toPublicUser = (row) => ({ id: row.id, username: row.username, createdAt: row.created_at, role: row.role === 'owner' ? 'owner' : 'user' });
 
 const toPublicDevice = (row, now = Date.now()) => ({
   id: row.id,
@@ -205,10 +259,57 @@ export function buildApp(options = {}) {
     return { take };
   };
   const limiter = makeLimiter();
+  const ownerSetupCodeHashes = new Set((config.ownerSetupCodes || []).map(hashOwnerSetupCode));
+  const envOwnerIds = new Set(config.ownerIds || []);
+  const envOwnerPasskeys = new Set(config.ownerPasskeys || []);
+  const HUB_SETTING_DEFAULTS = { registrationOpen: true, pairingOpen: true, maxDevicesPerUser: 10 };
+
+  const getHubSettings = () => {
+    const settings = { ...HUB_SETTING_DEFAULTS };
+    const rows = db.prepare('SELECT key, value FROM hub_settings').all();
+    for (const row of rows) {
+      if (row.key === 'registrationOpen' || row.key === 'pairingOpen') {
+        settings[row.key] = row.value !== '0' && row.value !== 'false';
+      } else if (row.key === 'maxDevicesPerUser') {
+        const value = Number(row.value);
+        if (Number.isInteger(value) && value >= 1 && value <= 20) settings.maxDevicesPerUser = value;
+      }
+    }
+    return settings;
+  };
+
+  const writeHubSettings = (settings, changed, updatedBy, now) => {
+    const upsert = db.prepare(`
+      INSERT INTO hub_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by
+    `);
+    for (const key of changed) {
+      const value = key === 'maxDevicesPerUser' ? String(settings[key]) : (settings[key] ? '1' : '0');
+      upsert.run(key, value, now, updatedBy);
+    }
+  };
 
   const audit = (userId, deviceId, type, meta = {}) => {
     db.prepare('INSERT INTO audit_events (user_id, device_id, event_type, meta_json, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(userId || null, deviceId || null, type, JSON.stringify(meta), Date.now());
+  };
+
+  // A sign-in from a browser/device key that this account has not used before is marked new.
+  const recordLogin = (user, method, context, now = Date.now()) => {
+    const prior = db.prepare('SELECT id FROM login_events WHERE user_id = ? AND device_key = ? LIMIT 1')
+      .get(user.id, context.deviceKey);
+    const isNewDevice = prior ? 0 : 1;
+    db.prepare('INSERT INTO login_events (user_id, username, device_label, device_key, ip, method, is_new_device, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(user.id, user.username, context.deviceLabel, context.deviceKey, context.ip, method, isNewDevice, now);
+    return Boolean(isNewDevice);
+  };
+
+  const logAdminAction = (user, request, action, { targetType = null, targetId = null, meta = {} } = {}) => {
+    const context = requestContext(request, asObject(request.body));
+    db.prepare(`
+      INSERT INTO admin_actions (admin_user_id, admin_username, action, target_type, target_id, meta_json, device_label, ip, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(user.id, user.username, action, targetType, targetId, JSON.stringify(meta), context.deviceLabel, context.ip, Date.now());
   };
 
   const setSessionCookie = (reply, token) => {
@@ -231,19 +332,42 @@ export function buildApp(options = {}) {
     setSessionCookie(reply, token);
   };
 
-  const requireUser = (request) => {
+  const findSessionUser = (request) => {
     const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    if (!token || token.length > 200) fail(401, 'unauthenticated', 'Please sign in first.');
+    if (!token || token.length > 200) return null;
     const row = db.prepare(`
-      SELECT s.token_hash AS session_hash, s.expires_at, u.id, u.username, u.created_at
+      SELECT s.token_hash AS session_hash, s.expires_at, u.id, u.username, u.created_at, u.role
       FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?
     `).get(sha256Hex(token));
-    if (!row || row.expires_at <= Date.now()) {
-      if (row) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(row.session_hash);
-      fail(401, 'unauthenticated', 'Please sign in first.');
+    if (!row) return null;
+    if (row.expires_at <= Date.now()) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(row.session_hash);
+      return null;
     }
-    return { id: row.id, username: row.username, createdAt: row.created_at, sessionHash: row.session_hash };
+    const role = promoteOwnerIfEnvMatches(row);
+    return { id: row.id, username: row.username, createdAt: row.created_at, sessionHash: row.session_hash, role };
+  };
+
+  const requireUser = (request) => {
+    const user = findSessionUser(request);
+    if (!user) fail(401, 'unauthenticated', 'Please sign in first.');
+    return user;
+  };
+
+  const requireOwner = (request) => {
+    const user = requireUser(request);
+    if (user.role !== 'owner') fail(403, 'owner_only', 'Owner access only.');
+    return user;
+  };
+
+  const requireRecheck = (user) => {
+    const row = db.prepare('SELECT expires_at FROM admin_rechecks WHERE session_hash = ? AND user_id = ?').get(user.sessionHash, user.id);
+    if (!row || row.expires_at <= Date.now()) {
+      if (row) db.prepare('DELETE FROM admin_rechecks WHERE session_hash = ?').run(user.sessionHash);
+      fail(403, 'recheck_required', 'Confirm with your passkey again before this owner action.');
+    }
+    return row.expires_at;
   };
 
   const requireDevice = (request) => {
@@ -258,14 +382,14 @@ export function buildApp(options = {}) {
     return row;
   };
 
-  const saveChallenge = (kind, { userId = null, username = null, challenge }) => {
+  const saveChallenge = (kind, { userId = null, username = null, challenge, ownerCodeHash = null }) => {
     const id = randomId();
     const now = Date.now();
     db.prepare('DELETE FROM webauthn_challenges WHERE expires_at <= ?').run(now);
     db.prepare(`
-      INSERT INTO webauthn_challenges (id, kind, user_id, username, challenge, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, kind, userId, username, challenge, now + config.passkeyChallengeTtlMs, now);
+      INSERT INTO webauthn_challenges (id, kind, user_id, username, challenge, expires_at, created_at, owner_code_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, kind, userId, username, challenge, now + config.passkeyChallengeTtlMs, now, ownerCodeHash);
     return id;
   };
 
@@ -279,6 +403,20 @@ export function buildApp(options = {}) {
   };
 
   const passkeyRowsForUser = (userId) => db.prepare('SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at ASC').all(userId);
+
+  // Env-listed account IDs or passkey credential IDs grant the owner role lazily, once.
+  const promoteOwnerIfEnvMatches = (row) => {
+    if (row.role === 'owner') return 'owner';
+    let via = null;
+    if (envOwnerIds.has(row.id)) via = 'owner_id';
+    else if (passkeyRowsForUser(row.id).some((passkey) => envOwnerPasskeys.has(passkey.credential_id))) via = 'owner_passkey';
+    if (via) {
+      db.prepare("UPDATE users SET role = 'owner' WHERE id = ?").run(row.id);
+      audit(row.id, null, 'account.owner_granted', { via });
+      return 'owner';
+    }
+    return row.role === 'owner' ? 'owner' : 'user';
+  };
 
   const credentialDescriptors = (userId) => passkeyRowsForUser(userId).map((row) => {
     let transports = [];
@@ -482,6 +620,31 @@ export function buildApp(options = {}) {
 
   app.get('/healthz', async () => ({ ok: true, time: Date.now(), serverKeys: Object.keys(config.serverKeys || {}) }));
 
+  // Owner-only admin page. Unauthenticated visitors go to sign in; normal accounts get 403.
+  app.get('/admin', async (request, reply) => {
+    reply.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    reply.header('Cache-Control', 'no-store');
+    const user = findSessionUser(request);
+    if (!user) {
+      reply.header('Location', '/?next=%2Fadmin');
+      reply.code(302).send();
+      return;
+    }
+    if (user.role !== 'owner') {
+      reply.code(403).type('text/html; charset=utf-8').send(OWNER_ONLY_HTML);
+      return;
+    }
+    let content;
+    try {
+      content = await fs.readFile(path.join(config.publicDir, 'admin.html'));
+    } catch {
+      reply.code(404).send({ error: 'Not found.', code: 'not_found' });
+      return;
+    }
+    reply.header('Content-Type', 'text/html; charset=utf-8');
+    reply.send(content);
+  });
+
   for (const [route, [fileName, contentType]] of STATIC_FILES) {
     app.get(route, async (request, reply) => {
       const filePath = path.join(config.publicDir, fileName);
@@ -502,6 +665,7 @@ export function buildApp(options = {}) {
 
   app.post('/api/auth/register/options', async (request, reply) => {
     limiter.take('register', request.ip);
+    if (!getHubSettings().registrationOpen) fail(403, 'registration_closed', 'New account signups are closed.');
     const body = asObject(request.body);
     const username = typeof body.username === 'string' ? body.username.trim() : '';
     if (!isValidUsername(username)) {
@@ -520,12 +684,15 @@ export function buildApp(options = {}) {
       excludeCredentials: [],
       authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' }
     });
-    const flowId = saveChallenge('register_new', { username, challenge: optionsJson.challenge });
+    const ownerCode = typeof body.ownerSetupCode === 'string' ? body.ownerSetupCode.trim() : '';
+    const ownerCodeHash = ownerCode && ownerCode.length <= 300 ? hashOwnerSetupCode(ownerCode) : null;
+    const flowId = saveChallenge('register_new', { username, challenge: optionsJson.challenge, ownerCodeHash });
     reply.send({ flowId, options: optionsJson });
   });
 
   app.post('/api/auth/register/verify', async (request, reply) => {
     limiter.take('register', request.ip);
+    if (!getHubSettings().registrationOpen) fail(403, 'registration_closed', 'New account signups are closed.');
     const body = asObject(request.body);
     const flow = consumeChallenge(body.flowId, 'register_new');
     const response = body.response;
@@ -553,13 +720,27 @@ export function buildApp(options = {}) {
     }
     const now = Date.now();
     const userId = randomId();
+    const context = requestContext(request, body);
+    const credentialId = verification.registrationInfo.credential.id;
     let recoveryCodes;
+    let role = 'user';
+    let ownerVia = null;
     try {
       recoveryCodes = transaction(db, () => {
-        db.prepare('INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)').run(userId, flow.username, now);
+        if (envOwnerPasskeys.has(credentialId)) ownerVia = 'owner_passkey';
+        else if (envOwnerIds.has(userId)) ownerVia = 'owner_id';
+        else if (flow.owner_code_hash && ownerSetupCodeHashes.has(flow.owner_code_hash)) {
+          const used = db.prepare('INSERT OR IGNORE INTO owner_setup_consumed (code_hash, consumed_at, user_id) VALUES (?, ?, ?)')
+            .run(flow.owner_code_hash, now, userId);
+          if (used.changes === 1) ownerVia = 'setup_code';
+        }
+        role = ownerVia ? 'owner' : 'user';
+        db.prepare('INSERT INTO users (id, username, role, created_at) VALUES (?, ?, ?, ?)').run(userId, flow.username, role, now);
         insertPasskey(userId, verification.registrationInfo, response, now);
         const codes = generateRecoveryCodes(userId, now);
-        audit(userId, null, 'account.created');
+        audit(userId, null, 'account.created', { role });
+        if (ownerVia) audit(userId, null, 'account.owner_granted', { via: ownerVia });
+        recordLogin({ id: userId, username: flow.username, role }, 'passkey', context, now);
         return codes;
       });
     } catch {
@@ -567,7 +748,7 @@ export function buildApp(options = {}) {
     }
     createSession(userId, reply);
     audit(userId, null, 'session.login', { method: 'passkey' });
-    reply.send({ user: { id: userId, username: flow.username, createdAt: now }, recoveryCodes });
+    reply.send({ user: { id: userId, username: flow.username, createdAt: now, role }, recoveryCodes });
   });
 
   app.post('/api/auth/login/options', async (request, reply) => {
@@ -632,6 +813,7 @@ export function buildApp(options = {}) {
       db.prepare('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?')
         .run(verification.authenticationInfo.newCounter, now, passkey.id);
       audit(user.id, null, 'session.login', { method: 'passkey' });
+      recordLogin(user, 'passkey', requestContext(request, body), now);
     });
     createSession(user.id, reply);
     reply.send({ user: toPublicUser(user) });
@@ -658,6 +840,7 @@ export function buildApp(options = {}) {
       if (result.changes !== 1) fail(401, 'invalid_recovery', 'That recovery code has already been used.');
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
       audit(user.id, null, 'session.recovery_used', { remaining: db.prepare('SELECT COUNT(*) AS count FROM recovery_codes WHERE user_id = ? AND used_at IS NULL').get(user.id).count });
+      recordLogin(user, 'recovery', requestContext(request, body), now);
       return db.prepare('SELECT COUNT(*) AS count FROM recovery_codes WHERE user_id = ? AND used_at IS NULL').get(user.id).count;
     });
     createSession(user.id, reply);
@@ -688,7 +871,7 @@ export function buildApp(options = {}) {
     }));
     const remaining = db.prepare('SELECT COUNT(*) AS count FROM recovery_codes WHERE user_id = ? AND used_at IS NULL').get(user.id).count;
     return {
-      user: { id: user.id, username: user.username, createdAt: user.createdAt },
+      user: { id: user.id, username: user.username, createdAt: user.createdAt, role: user.role },
       passkeys,
       recoveryCodesRemaining: remaining
     };
@@ -788,6 +971,8 @@ export function buildApp(options = {}) {
     cancelPending((entry) => entry.userId === user.id, 'account_deleted');
     transaction(db, () => {
       db.prepare('DELETE FROM audit_events WHERE user_id = ?').run(user.id);
+      db.prepare('DELETE FROM login_events WHERE user_id = ?').run(user.id);
+      db.prepare('DELETE FROM admin_rechecks WHERE user_id = ?').run(user.id);
       db.prepare('DELETE FROM device_pairings WHERE approved_user_id = ?').run(user.id);
       db.prepare('DELETE FROM webauthn_challenges WHERE user_id = ?').run(user.id);
       db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
@@ -815,10 +1000,248 @@ export function buildApp(options = {}) {
     };
   });
 
+  // ---------- Owner admin ----------
+
+  const adminUser = (request) => {
+    limiter.take('admin', `ip:${request.ip || 'unknown'}`);
+    const user = requireOwner(request);
+    limiter.take('admin', `user:${user.id}`);
+    return user;
+  };
+
+  const assertPasskeyForUser = async (user, flow, response) => {
+    if (!response || typeof response !== 'object' || Array.isArray(response) || typeof response.id !== 'string') {
+      fail(400, 'passkey_failed', 'The passkey could not be verified. Please try again.');
+    }
+    const passkey = db.prepare('SELECT * FROM passkeys WHERE credential_id = ? AND user_id = ?').get(response.id, user.id);
+    if (!passkey) fail(400, 'passkey_failed', 'The passkey could not be verified. Please try again.');
+    let storedTransports = [];
+    try {
+      storedTransports = JSON.parse(passkey.transports);
+    } catch {
+      storedTransports = [];
+    }
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: flow.challenge,
+        expectedOrigin: config.origin,
+        expectedRPID: config.rpId,
+        credential: {
+          id: passkey.credential_id,
+          publicKey: new Uint8Array(fromBase64Url(passkey.public_key)),
+          counter: passkey.counter,
+          ...(Array.isArray(storedTransports) && storedTransports.length > 0 ? { transports: storedTransports } : {})
+        },
+        requireUserVerification: true
+      });
+    } catch {
+      fail(400, 'passkey_failed', 'The passkey could not be verified. Please try again.');
+    }
+    if (!verification.verified) fail(400, 'passkey_failed', 'The passkey could not be verified. Please try again.');
+    return { passkey, verification };
+  };
+
+  app.get('/api/admin/overview', async (request, reply) => {
+    const user = adminUser(request);
+    const now = Date.now();
+    const users = db.prepare('SELECT id, username, role, created_at FROM users ORDER BY created_at ASC').all().map((row) => ({
+      id: row.id,
+      username: row.username,
+      role: row.role === 'owner' ? 'owner' : 'user',
+      createdAt: row.created_at,
+      passkeys: db.prepare('SELECT COUNT(*) AS count FROM passkeys WHERE user_id = ?').get(row.id).count,
+      activeDevices: db.prepare('SELECT COUNT(*) AS count FROM devices WHERE user_id = ? AND revoked_at IS NULL').get(row.id).count
+    }));
+    const devices = db.prepare(`
+      SELECT d.id, d.user_id, d.name, d.folder_label, d.created_at, d.last_seen_at, d.revoked_at, u.username
+      FROM devices d LEFT JOIN users u ON u.id = d.user_id
+      ORDER BY d.created_at DESC
+    `).all().map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      username: row.username || 'Removed account',
+      name: row.name,
+      folderLabel: row.folder_label || '',
+      createdAt: row.created_at,
+      lastSeenAt: row.last_seen_at || null,
+      revokedAt: row.revoked_at || null,
+      online: Boolean(row.last_seen_at && now - row.last_seen_at < 60_000)
+    }));
+    const loginRows = db.prepare('SELECT * FROM login_events ORDER BY id DESC LIMIT 50').all();
+    logAdminAction(user, request, 'admin.viewed');
+    const actionRows = db.prepare('SELECT * FROM admin_actions ORDER BY id DESC LIMIT 100').all();
+    reply.header('Cache-Control', 'no-store');
+    return {
+      owner: { id: user.id, username: user.username },
+      users,
+      devices,
+      settings: getHubSettings(),
+      logins: loginRows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        username: row.username,
+        deviceLabel: row.device_label,
+        ip: row.ip,
+        method: row.method,
+        newDevice: Boolean(row.is_new_device),
+        createdAt: row.created_at
+      })),
+      adminActions: actionRows.map((row) => ({
+        id: row.id,
+        adminUsername: row.admin_username,
+        action: row.action,
+        targetType: row.target_type || null,
+        targetId: row.target_id || null,
+        meta: parseMeta(row.meta_json),
+        deviceLabel: row.device_label,
+        ip: row.ip,
+        createdAt: row.created_at
+      })),
+      recheckTtlMs: config.adminRecheckTtlMs
+    };
+  });
+
+  app.post('/api/admin/recheck/options', async (request, reply) => {
+    const user = adminUser(request);
+    if (passkeyRowsForUser(user.id).length === 0) fail(409, 'no_passkey', 'Add a passkey to this account first.');
+    limiter.take('admin_reauth', `user:${user.id}`);
+    const optionsJson = await generateAuthenticationOptions({
+      rpID: config.rpId,
+      timeout: 60000,
+      userVerification: 'required',
+      allowCredentials: credentialDescriptors(user.id)
+    });
+    const flowId = saveChallenge('admin_reauth', { userId: user.id, username: user.username, challenge: optionsJson.challenge });
+    reply.header('Cache-Control', 'no-store');
+    reply.send({ flowId, options: optionsJson });
+  });
+
+  app.post('/api/admin/recheck/verify', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_reauth', `user:${user.id}`);
+    const body = asObject(request.body);
+    const flow = consumeChallenge(body.flowId, 'admin_reauth');
+    if (!flow || flow.user_id !== user.id) fail(403, 'admin_recheck_failed', 'Passkey check failed. Try again.');
+    const { passkey, verification } = await assertPasskeyForUser(user, flow, body.response);
+    const now = Date.now();
+    const expiresAt = now + config.adminRecheckTtlMs;
+    transaction(db, () => {
+      db.prepare('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?')
+        .run(verification.authenticationInfo.newCounter, now, passkey.id);
+      db.prepare(`
+        INSERT INTO admin_rechecks (session_hash, user_id, verified_at, expires_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(session_hash) DO UPDATE SET user_id = excluded.user_id, verified_at = excluded.verified_at, expires_at = excluded.expires_at
+      `).run(user.sessionHash, user.id, now, expiresAt);
+      logAdminAction(user, request, 'admin.recheck', { meta: { expiresAt } });
+      audit(user.id, null, 'admin.recheck');
+    });
+    reply.header('Cache-Control', 'no-store');
+    reply.send({ ok: true, expiresAt, ttlMs: config.adminRecheckTtlMs });
+  });
+
+  app.patch('/api/admin/settings', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const body = asObject(request.body);
+    const before = getHubSettings();
+    const next = { ...before };
+    if (body.registrationOpen !== undefined) {
+      if (typeof body.registrationOpen !== 'boolean') fail(400, 'invalid_settings', 'registrationOpen must be true or false.');
+      next.registrationOpen = body.registrationOpen;
+    }
+    if (body.pairingOpen !== undefined) {
+      if (typeof body.pairingOpen !== 'boolean') fail(400, 'invalid_settings', 'pairingOpen must be true or false.');
+      next.pairingOpen = body.pairingOpen;
+    }
+    if (body.maxDevicesPerUser !== undefined) {
+      const value = Number(body.maxDevicesPerUser);
+      if (!Number.isInteger(value) || value < 1 || value > 20) fail(400, 'invalid_settings', 'maxDevicesPerUser must be a whole number from 1 to 20.');
+      next.maxDevicesPerUser = value;
+    }
+    const changed = Object.keys(HUB_SETTING_DEFAULTS).filter((key) => next[key] !== before[key]);
+    const now = Date.now();
+    transaction(db, () => {
+      writeHubSettings(next, changed, user.id, now);
+      audit(user.id, null, 'admin.settings_changed', { before, after: next });
+    });
+    logAdminAction(user, request, 'admin.settings_changed', { targetType: 'settings', meta: { before, after: next, changed } });
+    reply.header('Cache-Control', 'no-store');
+    reply.send({ ok: true, settings: next });
+  });
+
+  app.delete('/api/admin/users/:id', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const id = typeof request.params?.id === 'string' ? request.params.id : '';
+    const target = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(id);
+    if (!target) fail(404, 'user_not_found', 'That account was not found.');
+    if (target.id === user.id) fail(400, 'cannot_remove_self', 'You cannot remove your own owner account.');
+    if (target.role === 'owner') fail(409, 'cannot_remove_owner', 'Owner accounts cannot be removed from the admin page.');
+    transaction(db, () => {
+      db.prepare('DELETE FROM audit_events WHERE user_id = ?').run(target.id);
+      db.prepare('DELETE FROM login_events WHERE user_id = ?').run(target.id);
+      db.prepare('DELETE FROM device_pairings WHERE approved_user_id = ?').run(target.id);
+      db.prepare('DELETE FROM webauthn_challenges WHERE user_id = ?').run(target.id);
+      db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
+      audit(user.id, null, 'admin.user_removed', { userId: target.id, username: target.username });
+    });
+    logAdminAction(user, request, 'admin.user_removed', { targetType: 'user', targetId: target.id, meta: { username: target.username } });
+    reply.header('Cache-Control', 'no-store');
+    reply.send({ ok: true });
+  });
+
+  app.delete('/api/admin/devices/:id', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const id = typeof request.params?.id === 'string' ? request.params.id : '';
+    const row = db.prepare('SELECT d.*, u.username FROM devices d LEFT JOIN users u ON u.id = d.user_id WHERE d.id = ?').get(id);
+    if (!row) fail(404, 'device_not_found', 'That computer was not found.');
+    transaction(db, () => {
+      if (!row.revoked_at) revokeDeviceRow(row);
+      audit(row.user_id, row.id, 'admin.device_removed', { deviceName: row.name, by: user.username });
+    });
+    logAdminAction(user, request, 'admin.device_removed', {
+      targetType: 'device',
+      targetId: row.id,
+      meta: { deviceName: row.name, userId: row.user_id, username: row.username || null }
+    });
+    reply.header('Cache-Control', 'no-store');
+    reply.send({ ok: true });
+  });
+
+  app.post('/api/admin/data/delete', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const body = asObject(request.body);
+    const scope = typeof body.scope === 'string' ? body.scope : '';
+    let deleted = 0;
+    if (scope !== 'login_events' && scope !== 'revoked_devices') {
+      fail(400, 'invalid_delete_scope', 'Choose login_events or revoked_devices.');
+    }
+    transaction(db, () => {
+      if (scope === 'login_events') {
+        deleted = db.prepare('DELETE FROM login_events').run().changes;
+      } else {
+        deleted = db.prepare('DELETE FROM devices WHERE revoked_at IS NOT NULL').run().changes;
+      }
+      audit(user.id, null, 'admin.data_deleted', { scope, deleted });
+    });
+    logAdminAction(user, request, 'admin.data_deleted', { targetType: 'data', meta: { scope, deleted } });
+    reply.header('Cache-Control', 'no-store');
+    reply.send({ ok: true, scope, deleted });
+  });
+
   // ---------- Device pairing and management ----------
 
   app.post('/api/devices/pair/start', async (request, reply) => {
     limiter.take('pairing_start', request.ip);
+    if (!getHubSettings().pairingOpen) fail(403, 'pairing_closed', 'New computer connections are closed.');
     const body = asObject(request.body);
     const deviceName = typeof body.deviceName === 'string' ? body.deviceName.trim() : '';
     const folderLabel = body.folderLabel === undefined ? '' : body.folderLabel;
@@ -870,6 +1293,8 @@ export function buildApp(options = {}) {
   app.post('/api/devices/pair/approve', async (request, reply) => {
     const user = requireUser(request);
     limiter.take('pairing_approve', `approve:${user.id}`);
+    const settings = getHubSettings();
+    if (!settings.pairingOpen) fail(403, 'pairing_closed', 'New computer connections are closed.');
     const body = asObject(request.body);
     const code = normalizeUserCode(body.code);
     if (code.length !== 8) fail(404, 'pairing_not_found', 'This pairing code is not valid or has expired.');
@@ -885,6 +1310,10 @@ export function buildApp(options = {}) {
           fail(409, 'pairing_already_handled', 'This pairing request was already handled.');
         }
         if (!row.approved_user_id) {
+          const activeDevices = db.prepare('SELECT COUNT(*) AS count FROM devices WHERE user_id = ? AND revoked_at IS NULL').get(user.id).count;
+          if (activeDevices >= settings.maxDevicesPerUser) {
+            fail(409, 'device_limit', `This account can connect up to ${settings.maxDevicesPerUser} computers.`);
+          }
           db.prepare('UPDATE device_pairings SET approved_user_id = ?, approved_at = ? WHERE id = ? AND approved_user_id IS NULL')
             .run(user.id, now, row.id);
         }
@@ -913,6 +1342,12 @@ export function buildApp(options = {}) {
         if (!pairing.approved_user_id) return { status: 'pending' };
         if (!db.prepare('SELECT id FROM users WHERE id = ?').get(pairing.approved_user_id)) {
           fail(410, 'pairing_expired', 'This pairing code has expired. Start again from the connector.');
+        }
+        const settings = getHubSettings();
+        if (!settings.pairingOpen) fail(403, 'pairing_closed', 'New computer connections are closed.');
+        const activeDevices = db.prepare('SELECT COUNT(*) AS count FROM devices WHERE user_id = ? AND revoked_at IS NULL').get(pairing.approved_user_id).count;
+        if (activeDevices >= settings.maxDevicesPerUser) {
+          fail(409, 'device_limit', `This account can connect up to ${settings.maxDevicesPerUser} computers.`);
         }
         const deviceId = randomId();
         const token = randomToken(32);

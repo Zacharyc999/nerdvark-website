@@ -26,6 +26,8 @@ export const generateUserCode = () => {
   return `${raw.slice(0, 4)}-${raw.slice(4)}`;
 };
 
+export const hashOwnerSetupCode = (code) => sha256Hex(`nv-owner-setup-v1:${String(code || '').trim()}`);
+
 export const normalizeUserCode = (code) => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 export const isValidEd25519PublicKey = (value) => {

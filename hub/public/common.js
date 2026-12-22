@@ -1,6 +1,57 @@
 (function () {
   'use strict';
 
+  let cachedDeviceKey = null;
+
+  function randomDeviceKey() {
+    const bytes = new Uint8Array(18);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function deviceKey() {
+    if (cachedDeviceKey) return cachedDeviceKey;
+    try {
+      const stored = window.localStorage.getItem('nvhub_device_key');
+      if (stored && /^[A-Za-z0-9_-]{8,100}$/.test(stored)) {
+        cachedDeviceKey = stored;
+        return cachedDeviceKey;
+      }
+      const created = randomDeviceKey();
+      window.localStorage.setItem('nvhub_device_key', created);
+      cachedDeviceKey = created;
+      return cachedDeviceKey;
+    } catch (error) {
+      cachedDeviceKey = randomDeviceKey();
+      return cachedDeviceKey;
+    }
+  }
+
+  function deviceLabel() {
+    const ua = navigator.userAgent || '';
+    const browser = /Edg\//.test(ua) ? 'Edge'
+      : /OPR\//.test(ua) ? 'Opera'
+        : /Firefox\//.test(ua) ? 'Firefox'
+          : /Chrome\//.test(ua) ? 'Chrome'
+            : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+    const os = /Windows/.test(ua) ? 'Windows'
+      : /Android/.test(ua) ? 'Android'
+        : /iPhone|iPad|iPod/.test(ua) ? 'iOS'
+          : /Mac OS X|Macintosh/.test(ua) ? 'macOS'
+            : /Linux/.test(ua) ? 'Linux' : '';
+    return os ? browser + ' on ' + os : browser;
+  }
+
+  function deviceInfo() {
+    return { deviceLabel: deviceLabel(), deviceKey: deviceKey() };
+  }
+
   async function api(path, options) {
     const opts = options || {};
     const hasBody = opts.body !== undefined;
@@ -100,6 +151,7 @@
 
   window.NVHub = {
     api: api,
+    deviceInfo: deviceInfo,
     passkeyErrorMessage: passkeyErrorMessage,
     formatDateTime: formatDateTime,
     safeNextPath: safeNextPath,

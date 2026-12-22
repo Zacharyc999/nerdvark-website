@@ -30,7 +30,10 @@ export const HIGH_LIMITS = {
   pairing_token: { max: 10000, windowMs: 60_000 },
   pairing_approve: { max: 10000, windowMs: 60_000 },
   ask: { max: 10000, windowMs: 60_000 },
-  test_key: { max: 10000, windowMs: 60_000 }
+  test_key: { max: 10000, windowMs: 60_000 },
+  admin: { max: 10000, windowMs: 60_000 },
+  admin_reauth: { max: 10000, windowMs: 60_000 },
+  admin_action: { max: 10000, windowMs: 60_000 }
 };
 
 export class VirtualAuthenticator {
@@ -185,19 +188,25 @@ export async function createTestHub({ env = {}, ai = undefined, rateLimits = nul
   return { app, config, db: app.hub.db };
 }
 
-export async function registerUser(app, authenticator, username = 'alice', { expectStatus = 200 } = {}) {
+export async function registerUser(app, authenticator, username = 'alice', { expectStatus = 200, ownerSetupCode = '', deviceLabel, deviceKey, headers = {}, credentialId } = {}) {
+  const device = {
+    ...(deviceLabel ? { deviceLabel } : {}),
+    ...(deviceKey ? { deviceKey } : {})
+  };
   const start = await app.inject({
     method: 'POST',
     url: '/api/auth/register/options',
-    payload: { username }
+    headers,
+    payload: { username, ...(ownerSetupCode ? { ownerSetupCode } : {}), ...device }
   });
   if (start.statusCode !== 200) throw new Error(`register options failed: ${start.statusCode} ${start.body}`);
   const startBody = start.json();
-  const attestation = authenticator.create(startBody.options);
+  const attestation = authenticator.create(startBody.options, credentialId ? { credentialId } : {});
   const verify = await app.inject({
     method: 'POST',
     url: '/api/auth/register/verify',
-    payload: { flowId: startBody.flowId, response: attestation }
+    headers,
+    payload: { flowId: startBody.flowId, response: attestation, ...device }
   });
   if (verify.statusCode !== expectStatus) {
     throw new Error(`register verify returned ${verify.statusCode} (expected ${expectStatus}): ${verify.body}`);
@@ -211,10 +220,11 @@ export async function registerUser(app, authenticator, username = 'alice', { exp
   };
 }
 
-export async function loginWithPasskey(app, authenticator, username, overrides = {}, { expectStatus = 200 } = {}) {
+export async function loginWithPasskey(app, authenticator, username, overrides = {}, { expectStatus = 200, deviceLabel, deviceKey, headers = {} } = {}) {
   const start = await app.inject({
     method: 'POST',
     url: '/api/auth/login/options',
+    headers,
     payload: { username }
   });
   if (start.statusCode !== 200) throw new Error(`login options failed: ${start.statusCode} ${start.body}`);
@@ -223,7 +233,13 @@ export async function loginWithPasskey(app, authenticator, username, overrides =
   const verify = await app.inject({
     method: 'POST',
     url: '/api/auth/login/verify',
-    payload: { flowId: startBody.flowId, response: assertion }
+    headers,
+    payload: {
+      flowId: startBody.flowId,
+      response: assertion,
+      ...(deviceLabel ? { deviceLabel } : {}),
+      ...(deviceKey ? { deviceKey } : {})
+    }
   });
   if (verify.statusCode !== expectStatus) {
     throw new Error(`login verify returned ${verify.statusCode} (expected ${expectStatus}): ${verify.body}`);
@@ -231,12 +247,12 @@ export async function loginWithPasskey(app, authenticator, username, overrides =
   return { response: verify, body: verify.json(), cookie: cookieFrom(verify) };
 }
 
-export function createDirectSession(app, username = 'directuser') {
+export function createDirectSession(app, username = 'directuser', { role = 'user', userId: givenUserId = null } = {}) {
   const db = app.hub.db;
   const now = Date.now();
-  const userId = crypto.randomBytes(16).toString('base64url');
+  const userId = givenUserId || crypto.randomBytes(16).toString('base64url');
   const token = crypto.randomBytes(32).toString('base64url');
-  db.prepare('INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)').run(userId, username, now);
+  db.prepare('INSERT INTO users (id, username, role, created_at) VALUES (?, ?, ?, ?)').run(userId, username, role, now);
   db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .run(sha256Hex(token), userId, now, now + 3_600_000);
   return { userId, cookie: `nv_hub_session=${encodeURIComponent(token)}`, token };

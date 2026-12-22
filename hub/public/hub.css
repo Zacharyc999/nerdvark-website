@@ -1030,3 +1030,68 @@ button.link-danger:hover:not(:disabled) {
   margin: 0.75rem 0 0;
   line-height: 1.5;
 }
+
+/* Owner admin */
+.recheck-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+  border-left: 4px solid var(--line, #d8dee4);
+}
+.recheck-bar h2 {
+  margin: 0 0 0.25rem;
+}
+.recheck-bar p {
+  margin: 0;
+}
+.recheck-bar.unlocked {
+  border-left-color: #2f9e44;
+}
+.admin-grid {
+  margin-top: 0;
+}
+.settings-form {
+  display: grid;
+  gap: 0.65rem;
+}
+.check-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+.check-row input {
+  width: auto;
+  margin: 0;
+}
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.badge.owner {
+  color: #7048e8;
+}
+.badge.owner::before {
+  background: #7048e8;
+}
+.badge.user::before {
+  background: #868e96;
+}
+.badge.new {
+  color: #d9480f;
+}
+.badge.new::before {
+  background: #d9480f;
+}
+.badge.removed::before {
+  background: #868e96;
+}
+#new-logins-card,
+#actions-card {
+  margin-top: 1.25rem;
+}

@@ -5,6 +5,8 @@ const toPositiveInt = (value, fallback) => {
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
 };
 
+const toList = (value) => [...new Set(String(value || '').split(',').map((item) => item.trim()).filter(Boolean))];
+
 export function loadConfig(env = process.env) {
   const port = toPositiveInt(env.PORT, 8787);
   const rawOrigin = env.HUB_ORIGIN || `http://localhost:${port}`;
@@ -41,6 +43,10 @@ export function loadConfig(env = process.env) {
     connectorPollMaxMs: toPositiveInt(env.CONNECTOR_POLL_MAX_MS, 25000),
     pairingTtlMs: toPositiveInt(env.PAIRING_TTL_MS, 10 * 60 * 1000),
     sessionTtlMs: toPositiveInt(env.SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000),
-    passkeyChallengeTtlMs: toPositiveInt(env.PASSKEY_CHALLENGE_TTL_MS, 5 * 60 * 1000)
+    passkeyChallengeTtlMs: toPositiveInt(env.PASSKEY_CHALLENGE_TTL_MS, 5 * 60 * 1000),
+    adminRecheckTtlMs: toPositiveInt(env.ADMIN_RECHECK_TTL_MS, 5 * 60 * 1000),
+    ownerSetupCodes: toList(env.NERDVARK_OWNER_SETUP_CODE || env.NERDVARK_OWNER_SETUP_CODES).filter((code) => code.length >= 8),
+    ownerIds: toList(env.NERDVARK_OWNER_IDS || env.NERDVARK_OWNER_ACCOUNT_IDS),
+    ownerPasskeys: toList(env.NERDVARK_OWNER_PASSKEYS || env.NERDVARK_OWNER_CREDENTIALS)
   };
 }
