@@ -1,0 +1,34 @@
+name: Temporary BYOK import
+
+on:
+  push:
+    branches:
+      - freebuff/c6ab9b0f6114514ccfe149e6
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    name: Import BYOK workspace files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v7
+        with:
+          ref: freebuff/c6ab9b0f6114514ccfe149e6
+
+      - name: Download and commit workspace files
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 180 -o /tmp/nv-import.tar.gz "https://tmpfiles.org/dl/1797941058.ed6c195e98b103a6/wUAJkeruNUIa/nv-byok3.tar.gz"
+          echo "e660534361acde7962f77b17b3fbdb7791af71ba7deb043c4b696e8ef21b507a  /tmp/nv-import.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/nv-import.tar.gz -C .
+          rm -f .github/workflows/byok-import.yml
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git add -A
+          git commit -m "Add OpenRouter, Anthropic and Tavily BYOK keys across site, Hub and connector" -m "Accept the three new key formats in the site chat, Worker, Hub page, Hub answer service, connector Settings / Keys, IPC, CLI and smoke test. OpenRouter and Anthropic answer with web search, Tavily feeds search results to the answer model, and search-only keys never enable chat alone. Enable Desktop and Start Menu shortcuts in the Windows installer."
+          git push origin HEAD:freebuff/c6ab9b0f6114514ccfe149e6
