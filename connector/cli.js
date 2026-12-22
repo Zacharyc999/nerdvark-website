@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { Connector, ConnectorError } from './src/connector.js';
-import { aiKeysForRequest, mergeAiKeyInput } from './src/ai-keys.js';
+import { aiKeysForRequest, mergeAiKeyInput, mergeModelsInput, modelsForRequest } from './src/ai-keys.js';
 import { resolveAllowedFolder } from './src/search.js';
 import { defaultStateFile, loadStateFile, saveStateFile } from './src/state-file.js';
 
@@ -12,10 +12,10 @@ const USAGE = `Nerdvark Connector (headless CLI)
 
 Usage:
   node cli.js pair   --hub URL --name "My PC" --folder PATH [--state FILE]
-  node cli.js run    --folder PATH [--state FILE] [--hub URL] [--gemini-key KEY] [--groq-key KEY] [--openrouter-key KEY] [--anthropic-key KEY] [--tavily-key KEY]
+  node cli.js run    --folder PATH [--state FILE] [--hub URL] [--gemini-key KEY] [--groq-key KEY] [--openrouter-key KEY] [--anthropic-key KEY] [--openai-key KEY] [--exa-key KEY] [--tavily-key KEY] [--serper-key KEY] [--gemini-model NAME] [--groq-model NAME] [--openrouter-model NAME] [--anthropic-model NAME] [--openai-model NAME]
   node cli.js status [--state FILE]
 
-This CLI is a test harness for the same core the Windows app uses.
+This CLI is a test harness for the same core the desktop app uses.
 The folder is searched read-only. Nothing is sent until you type "allow" at the prompt.
 AI keys given to "run" stay in memory only and are never written to the state file.
 `;
@@ -104,7 +104,7 @@ async function commandStatus(flags) {
   console.log(`Paired: ${state.deviceId && state.deviceToken ? 'yes' : 'no'}`);
   console.log(`Device ID: ${state.deviceId || 'none'}`);
   console.log(`Device key fingerprint: ${fingerprint}`);
-  console.log('AI key: not stored in this state file (the desktop app stores keys encrypted; pass --gemini-key, --groq-key, --openrouter-key, --anthropic-key or --tavily-key to run).');
+  console.log('AI key: not stored in this state file (the desktop app stores keys encrypted; pass --gemini-key, --groq-key, --openrouter-key, --anthropic-key, --openai-key, --exa-key, --tavily-key or --serper-key to run).');
   return 0;
 }
 
@@ -134,7 +134,10 @@ async function commandRun(flags) {
     groq: flags['groq-key'] || '',
     openrouter: flags['openrouter-key'] || '',
     anthropic: flags['anthropic-key'] || '',
-    tavily: flags['tavily-key'] || ''
+    openai: flags['openai-key'] || '',
+    exa: flags['exa-key'] || '',
+    tavily: flags['tavily-key'] || '',
+    serper: flags['serper-key'] || ''
   };
   const suppliedKeys = Object.values(keyFlags).some(Boolean) ? mergeAiKeyInput(keyFlags, {}) : { keys: {}, error: '' };
   if (suppliedKeys.error) {
@@ -142,6 +145,20 @@ async function commandRun(flags) {
     return 1;
   }
   const runAiKeys = aiKeysForRequest(suppliedKeys.keys);
+
+  const modelFlags = {
+    gemini: flags['gemini-model'] || '',
+    groq: flags['groq-model'] || '',
+    openrouter: flags['openrouter-model'] || '',
+    anthropic: flags['anthropic-model'] || '',
+    openai: flags['openai-model'] || ''
+  };
+  const suppliedModels = Object.values(modelFlags).some(Boolean) ? mergeModelsInput(modelFlags, {}) : { models: {}, error: '' };
+  if (suppliedModels.error) {
+    console.error(suppliedModels.error);
+    return 1;
+  }
+  const runModels = modelsForRequest(suppliedModels.models);
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   let closed = false;
@@ -186,7 +203,11 @@ async function commandRun(flags) {
     hubUrl: hub,
     folder: resolvedFolder,
     deviceName: state.deviceName || os.hostname(),
-    state: runAiKeys ? { ...state, aiKeys: runAiKeys } : state,
+    state: {
+      ...state,
+      ...(runAiKeys ? { aiKeys: runAiKeys } : {}),
+      ...(runModels ? { models: runModels } : {})
+    },
     persist: async (nextState) => saveStateFile(stateFile, nextState),
     approver,
     onStatus: (event) => {
@@ -212,7 +233,8 @@ async function commandRun(flags) {
   console.log(`Hub: ${connector.api.baseUrl}`);
   console.log(`Allowed folder: ${resolvedFolder} (read-only, never uploaded)`);
   console.log(`Folder label shared with the Hub: ${connector.folderLabel() || '(none)'}`);
-  console.log(`AI key for answers: ${runAiKeys ? 'supplied for this run (in memory only, never saved to the state file)' : 'none supplied. Pass --gemini-key, --groq-key, --openrouter-key or --anthropic-key KEY (and optional --tavily-key KEY) so the Hub can answer.'}`);
+  console.log(`AI key for answers: ${runAiKeys ? 'supplied for this run (in memory only, never saved to the state file)' : 'none supplied. Pass --gemini-key, --groq-key, --openrouter-key, --anthropic-key or --openai-key KEY (and optional --exa-key, --tavily-key or --serper-key) so the Hub can answer.'}`);
+  console.log(`Model choices for this run: ${runModels ? JSON.stringify(runModels) : 'provider defaults'}`);
   console.log('Keep this window open. Press Ctrl+C to stop. Every request will ask here first.');
   console.log('');
 

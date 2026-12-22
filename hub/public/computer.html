@@ -42,74 +42,204 @@
     <section id="chat-view" hidden>
       <p class="eyebrow">Computer chat</p>
       <h1>Ask your computer</h1>
-      <p class="lede">Your question goes to your connected computer first. A window opens there with <strong>Allow once</strong> and <strong>Deny</strong>. Only short text snippets you allow come back to the Hub, and only long enough to write one answer.</p>
+      <p class="lede">Choose your connected computer, or a folder in this browser. For a computer, a window opens there with <strong>Allow once</strong> and <strong>Deny</strong>. Only short text snippets you allow come back to the Hub, and only long enough to write one answer.</p>
 
       <div class="privacy-strip">
         <span aria-hidden="true">&#128274;</span>
         <span><strong>Files stay on your computer.</strong> No uploads, no full-file copies, no cloud index. At most 4 snippets, up to 600 characters each and 1,500 characters in total. Approved text lives in memory only, is never logged, and is cleared after the answer.</span>
       </div>
 
+      <section class="card spaced" aria-labelledby="guide-title">
+        <h2 id="guide-title">Start here: pick a key in 2 minutes</h2>
+        <p class="hint">A free key is enough to start. You can also use a server key if this Hub has one ready.</p>
+        <div class="field">
+          <label for="guide-provider">Which provider do you want?</label>
+          <select id="guide-provider">
+            <option value="gemini">Gemini (free tier)</option>
+            <option value="groq">Groq (free tier)</option>
+            <option value="openrouter">OpenRouter (free models)</option>
+            <option value="tavily">Tavily web search (free plan)</option>
+            <option value="exa">Exa web search ($10 credits/month)</option>
+            <option value="serper">Serper web search (2,500 free queries)</option>
+            <option value="openai">OpenAI (paid)</option>
+            <option value="anthropic">Anthropic (paid)</option>
+          </select>
+        </div>
+        <ol id="guide-steps" class="how-list"></ol>
+        <table class="guide-table">
+          <thead>
+            <tr><th scope="col">Provider</th><th scope="col">Free plan (rough, Dec 2026)</th><th scope="col">Use it for</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Gemini</td><td>Free tier for Gemini 3.5 Flash-Lite</td><td>Answers</td></tr>
+            <tr><td>Groq</td><td>Free tier, about 1,000 requests a day</td><td>Answers</td></tr>
+            <tr><td>OpenRouter</td><td>Models marked :free, about 50 requests a day</td><td>Answers</td></tr>
+            <tr><td>Tavily</td><td>1,000 search credits a month</td><td>Web search</td></tr>
+            <tr><td>Exa</td><td>$10 credits a month</td><td>Web search</td></tr>
+            <tr><td>Serper</td><td>2,500 one-time search queries</td><td>Web search</td></tr>
+          </tbody>
+        </table>
+        <p class="hint">Limits can change. Check each provider's pricing page. OpenAI and Anthropic are paid only.</p>
+      </section>
+
       <section class="card spaced" aria-labelledby="keys-title">
         <h2 id="keys-title">Settings / Keys</h2>
-        <p class="hint">Answers use your own Gemini, Groq, OpenRouter or Anthropic API key. Add a Tavily key for optional web search. Keys stay in this browser only and go with each question. The Hub keeps a key in memory only while it writes that one answer, and never writes it to the database or logs.</p>
+        <p class="hint">Answers use Gemini, Groq, OpenRouter, Anthropic or OpenAI. Add Exa, Tavily or Serper for optional web search. Keys stay in this browser only and go with each question. The Hub keeps a key in memory only while it writes that one answer, and never writes it to the database or logs.</p>
+        <p id="server-key-note" class="hint server-note" hidden></p>
+
         <div class="device-row key-row">
           <div class="field">
             <label for="key-gemini">Gemini key</label>
             <input id="key-gemini" data-key-input="gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza or AQ.)">
           </div>
-          <button type="button" class="secondary" data-remove-key="gemini">Remove key</button>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="gemini">Test</button>
+            <button type="button" class="secondary" data-remove-key="gemini">Remove key</button>
+          </div>
         </div>
         <div class="device-row key-row">
           <div class="field">
             <label for="key-groq">Groq key (fallback)</label>
             <input id="key-groq" data-key-input="groq" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Groq key (starts with gsk_)">
           </div>
-          <button type="button" class="secondary" data-remove-key="groq">Remove key</button>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="groq">Test</button>
+            <button type="button" class="secondary" data-remove-key="groq">Remove key</button>
+          </div>
         </div>
         <div class="device-row key-row">
           <div class="field">
             <label for="key-openrouter">OpenRouter key</label>
             <input id="key-openrouter" data-key-input="openrouter" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your OpenRouter key (starts with sk-or-v1-)">
           </div>
-          <button type="button" class="secondary" data-remove-key="openrouter">Remove key</button>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="openrouter">Test</button>
+            <button type="button" class="secondary" data-remove-key="openrouter">Remove key</button>
+          </div>
         </div>
         <div class="device-row key-row">
           <div class="field">
             <label for="key-anthropic">Anthropic key</label>
             <input id="key-anthropic" data-key-input="anthropic" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Anthropic key (starts with sk-ant-api)">
           </div>
-          <button type="button" class="secondary" data-remove-key="anthropic">Remove key</button>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="anthropic">Test</button>
+            <button type="button" class="secondary" data-remove-key="anthropic">Remove key</button>
+          </div>
+        </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-openai">OpenAI key</label>
+            <input id="key-openai" data-key-input="openai" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your OpenAI key (starts with sk-proj- or sk-)">
+          </div>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="openai">Test</button>
+            <button type="button" class="secondary" data-remove-key="openai">Remove key</button>
+          </div>
+        </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-exa">Exa key (web search)</label>
+            <input id="key-exa" data-key-input="exa" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Exa key">
+          </div>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="exa">Test</button>
+            <button type="button" class="secondary" data-remove-key="exa">Remove key</button>
+          </div>
         </div>
         <div class="device-row key-row">
           <div class="field">
             <label for="key-tavily">Tavily key (web search)</label>
             <input id="key-tavily" data-key-input="tavily" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Tavily key (starts with tvly-)">
           </div>
-          <button type="button" class="secondary" data-remove-key="tavily">Remove key</button>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="tavily">Test</button>
+            <button type="button" class="secondary" data-remove-key="tavily">Remove key</button>
+          </div>
         </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-serper">Serper key (web search)</label>
+            <input id="key-serper" data-key-input="serper" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Serper key (40 letters or numbers)">
+          </div>
+          <div class="key-row-actions">
+            <button type="button" class="secondary" data-test-key="serper">Test</button>
+            <button type="button" class="secondary" data-remove-key="serper">Remove key</button>
+          </div>
+        </div>
+
+        <details class="models-box" id="models-box">
+          <summary>Model choices (optional)</summary>
+          <p class="hint">Leave a box blank to use the default. Better new models can cost more. The rough cost table is on the answer line after each reply.</p>
+          <div class="models-grid">
+            <div class="field">
+              <label for="model-gemini">Gemini model</label>
+              <input id="model-gemini" data-model-input="gemini" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: gemini-3.5-flash-lite">
+            </div>
+            <div class="field">
+              <label for="model-groq">Groq model</label>
+              <input id="model-groq" data-model-input="groq" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: openai/gpt-oss-20b">
+            </div>
+            <div class="field">
+              <label for="model-openrouter">OpenRouter model</label>
+              <input id="model-openrouter" data-model-input="openrouter" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: openrouter/auto">
+            </div>
+            <div class="field">
+              <label for="model-anthropic">Anthropic model</label>
+              <input id="model-anthropic" data-model-input="anthropic" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: claude-sonnet-5-5">
+            </div>
+            <div class="field">
+              <label for="model-openai">OpenAI model</label>
+              <input id="model-openai" data-model-input="openai" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: gpt-6.1-terra">
+            </div>
+          </div>
+          <p class="hint">Rough cost per 1M tokens (input / output): Gemini 3.5 Flash-Lite $0.30 / $2.50, 2.5 Flash-Lite $0.10 / $0.40; Groq GPT-OSS 20B $0.10 / $0.50; Anthropic Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50; OpenAI GPT-6.1 Terra $1 / $5, GPT-6.2 Sol $2 / $10. Freebuff has no stated price. OpenRouter shows the reported cost when it gives one.</p>
+        </details>
+
         <p id="key-message" class="message" role="status" hidden></p>
         <div class="row key-actions">
-          <button type="button" class="secondary" id="save-keys">Save keys</button>
+          <button type="button" class="secondary" id="save-keys">Save keys and models</button>
           <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
           <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a Groq key</a>
           <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key</a>
           <a href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener noreferrer">Get an Anthropic key</a>
+          <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get an OpenAI key</a>
+          <a href="https://exa.ai" target="_blank" rel="noopener noreferrer">Get an Exa key</a>
           <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Get a Tavily key</a>
+          <a href="https://serper.dev" target="_blank" rel="noopener noreferrer">Get a Serper key</a>
         </div>
         <p class="hint" id="key-note">Saved on this device only. Keys are never stored on the Hub.</p>
       </section>
 
       <div class="card">
         <form id="ask-form" novalidate>
-          <div class="device-row">
-            <div class="field">
-              <label for="device-select">Computer</label>
-              <select id="device-select"></select>
+          <fieldset class="mode-switch">
+            <legend>Answer from</legend>
+            <label><input type="radio" name="ask-mode" value="computer" checked> My connected computer</label>
+            <label><input type="radio" name="ask-mode" value="browser"> A folder in this browser</label>
+          </fieldset>
+
+          <div id="device-fields">
+            <div class="device-row">
+              <div class="field">
+                <label for="device-select">Computer</label>
+                <select id="device-select"></select>
+              </div>
+              <button type="button" class="secondary" id="refresh-devices">Refresh</button>
             </div>
-            <button type="button" class="secondary" id="refresh-devices">Refresh</button>
+            <p id="device-summary" class="device-summary" hidden></p>
+            <p id="no-device" class="empty" hidden>No computer is connected yet. Open Nerdvark Connector on your computer and approve its pairing link from your account page, or use a folder in this browser.</p>
           </div>
-          <p id="device-summary" class="device-summary" hidden></p>
-          <p id="no-device" class="empty" hidden>No computer is connected yet. Open Nerdvark Connector on your Windows computer and approve its pairing link from your account page.</p>
+
+          <div id="browser-fields" class="local-folder-box" hidden>
+            <p class="hint">Pick one folder with plain-text files (.txt, .md, .markdown, .rst, .csv, .log). This page reads up to 300 files in this tab only. Nothing is uploaded until you review the snippets and press <strong>Allow once</strong>.</p>
+            <div class="row">
+              <button type="button" class="secondary" id="pick-folder">Choose folder</button>
+              <button type="button" class="secondary" id="forget-folder" hidden>Forget folder</button>
+            </div>
+            <p id="folder-status" class="hint" role="status"></p>
+            <p id="browser-folder-message" class="message" role="alert" hidden></p>
+          </div>
 
           <label for="question">Your question</label>
           <textarea id="question" maxlength="1000" placeholder="For example: What did I decide about the launch date in my notes?" required></textarea>
@@ -120,6 +250,16 @@
             <span class="hint" id="ask-hint">Nothing is shared until you press Allow once on your computer.</span>
           </div>
         </form>
+
+        <div id="local-preview" class="local-preview" hidden>
+          <h3>Allow once: review what will be sent</h3>
+          <p class="hint">Only the checked snippets below go to the Hub, for this one answer. Uncheck anything you do not want to share. Nothing is saved.</p>
+          <div id="local-preview-list" class="preview-list"></div>
+          <div class="row">
+            <button type="button" class="primary" id="local-allow">Allow once and ask</button>
+            <button type="button" class="secondary" id="local-cancel">Cancel</button>
+          </div>
+        </div>
         <p id="ask-message" class="message" role="alert" hidden></p>
       </div>
 
@@ -132,12 +272,13 @@
       <section class="card spaced">
         <h2>What happens when you ask</h2>
         <ol class="how-list">
-          <li>Your question is sent to your computer. No file is requested by name, and nothing is searched on the Hub.</li>
+          <li><strong>Connected computer:</strong> your question is sent to your computer. No file is requested by name, and nothing is searched on the Hub.</li>
           <li>The connector searches only its one allowed folder for plain-text files. A window opens on your computer for <strong>every</strong> request. There is no “always allow”, and the Hub cannot approve for you.</li>
           <li><strong>Deny</strong> sends nothing back. <strong>Allow once</strong> sends only the short text snippets shown in that window, so an AI can write one answer. Snippets are never saved or logged.</li>
-          <li>If no matching text is found, the connector says so and sends nothing. If you do not answer within 2 minutes, the request expires and nothing is shared.</li>
+          <li><strong>Folder in this browser:</strong> the page searches the folder in this tab, then shows a preview. Only the snippets you tick are sent to the Hub for one answer. Close the tab and they are gone.</li>
+          <li>If no matching text is found, nothing is sent. If you do not answer a computer request within 2 minutes, the request expires and nothing is shared.</li>
         </ol>
-        <p class="hint">Works with plain-text files only: .txt, .md, .markdown, .rst, .csv and .log. The connector is read-only and never changes your files.</p>
+        <p class="hint">Works with plain-text files only: .txt, .md, .markdown, .rst, .csv and .log. The connector and browser mode are read-only and never change your files.</p>
       </section>
     </section>
   </main>
@@ -147,6 +288,7 @@
   </footer>
 
   <script src="/common.js"></script>
+  <script src="/local-folder.js"></script>
   <script src="/computer.js"></script>
 </body>
 </html>

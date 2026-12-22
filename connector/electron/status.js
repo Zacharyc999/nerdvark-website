@@ -9,13 +9,20 @@
     { name: 'groq', label: 'Groq', empty: 'Paste your Groq key (starts with gsk_)' },
     { name: 'openrouter', label: 'OpenRouter', empty: 'Paste your OpenRouter key (starts with sk-or-v1-)' },
     { name: 'anthropic', label: 'Anthropic', empty: 'Paste your Anthropic key (starts with sk-ant-api)' },
-    { name: 'tavily', label: 'Tavily', empty: 'Paste your Tavily key (starts with tvly-)' }
+    { name: 'openai', label: 'OpenAI', empty: 'Paste your OpenAI key (starts with sk- or sk-proj-)' },
+    { name: 'exa', label: 'Exa', empty: 'Paste your Exa key' },
+    { name: 'tavily', label: 'Tavily', empty: 'Paste your Tavily key (starts with tvly-)' },
+    { name: 'serper', label: 'Serper', empty: 'Paste your Serper key (40 letters or numbers)' }
   ];
+  const LLM_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic', 'openai'];
+  const MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
   const SAVED_PLACEHOLDER = 'Saved on this device only \u2014 paste a new key to replace';
 
   let snapshot = null;
   let formDirty = false;
+  let modelsDirty = false;
   let lastPairingCode = '';
+  let updateResult = null;
 
   function formatTime(ms) {
     try {
@@ -23,6 +30,33 @@
     } catch (error) {
       return '';
     }
+  }
+
+  function showKeyMessage(text, isError) {
+    const box = $('key-message');
+    box.textContent = text || '';
+    box.hidden = !text;
+    box.className = `message ${isError ? 'error' : 'info'}`;
+  }
+
+  function showFolderMessage(text, isError) {
+    const box = $('folder-message');
+    box.textContent = text || '';
+    box.hidden = !text;
+    box.className = `message ${isError ? 'error' : 'info'}`;
+  }
+
+  function setUpdateStatus(text, isError) {
+    $('update-status').textContent = text || '';
+    $('update-status').classList.toggle('error-text', Boolean(isError));
+  }
+
+  function showUpdate(update) {
+    if (!update) return;
+    setUpdateStatus(update.ok === false ? (update.error || 'Could not check for updates.') : (update.message || ''), update.ok === false);
+    const available = Boolean(update.available);
+    $('open-update').hidden = !available;
+    if (available) $('open-update').dataset.url = update.downloadUrl || update.releaseUrl || '';
   }
 
   function render() {
@@ -68,6 +102,7 @@
       pairButton.textContent = snapshot.paired ? 'Pair again with a new code' : 'Pair this computer';
     }
     $('choose-folder').disabled = Boolean(snapshot.busy);
+    $('sample-folder').disabled = Boolean(snapshot.busy);
     $('hub-url').disabled = Boolean(snapshot.busy);
     $('device-name').disabled = Boolean(snapshot.busy);
     $('open-hub').disabled = !snapshot.pairing;
@@ -78,8 +113,15 @@
       $('key-' + field.name).disabled = Boolean(snapshot.busy);
       $('key-' + field.name).placeholder = saved ? SAVED_PLACEHOLDER : field.empty;
       $('remove-' + field.name).disabled = !saved || Boolean(snapshot.busy);
+      $('test-' + field.name).disabled = Boolean(snapshot.busy);
     }
     $('save-keys').disabled = Boolean(snapshot.busy);
+
+    const modelInputs = Array.from(document.querySelectorAll('[data-model]'));
+    for (const input of modelInputs) {
+      input.disabled = Boolean(snapshot.busy);
+      if (!modelsDirty) input.value = (snapshot.models && snapshot.models[input.dataset.model]) || '';
+    }
 
     const runningStatus = $('running-status');
     if (snapshot.running) {
@@ -93,11 +135,34 @@
       runningStatus.className = 'status-line';
     }
     $('activity').textContent = snapshot.lastEvent || '';
+    if (!updateResult && snapshot.update) showUpdate(snapshot.update);
   }
 
   $('choose-folder').addEventListener('click', async () => {
+    showFolderMessage('', false);
     const result = await bridge.chooseFolder();
-    if (result && result.ok) formDirty = false;
+    if (result && result.ok) {
+      formDirty = false;
+      showFolderMessage('Folder chosen. The connector only reads plain-text files in this folder.', false);
+    } else if (result && !result.canceled) {
+      showFolderMessage((result && result.error) || 'Could not use that folder.', true);
+    }
+  });
+
+  $('sample-folder').addEventListener('click', async () => {
+    showFolderMessage('', false);
+    $('sample-folder').disabled = true;
+    try {
+      const result = await bridge.createSampleFolder();
+      if (!result || !result.ok) {
+        showFolderMessage((result && result.error) || 'Could not create the sample folder.', true);
+        return;
+      }
+      formDirty = false;
+      showFolderMessage('Sample folder ready. Ask: What is the launch date?', false);
+    } finally {
+      $('sample-folder').disabled = Boolean(snapshot && snapshot.busy);
+    }
   });
 
   $('pair-button').addEventListener('click', async () => {
@@ -133,22 +198,27 @@
     await bridge.openExternal(snapshot.pairing.verificationUrl);
   });
 
-  function showKeyMessage(text, isError) {
-    const box = $('key-message');
-    box.textContent = text || '';
-    box.hidden = !text;
-    box.className = `message ${isError ? 'error' : 'info'}`;
-  }
-
   $('save-keys').addEventListener('click', async () => {
     const input = {};
     for (const field of KEY_FIELDS) input[field.name] = $('key-' + field.name).value.trim();
     const hasInput = KEY_FIELDS.some((field) => input[field.name]);
-    const hasSaved = Boolean(snapshot && KEY_FIELDS.some((field) => snapshot.aiKeyStatus?.[field.name]));
-    if (!hasInput && !hasSaved) {
-      showKeyMessage('Paste at least one key first.', true);
+    const keyStatus = (snapshot && snapshot.aiKeyStatus) || {};
+    const hasSavedLlm = LLM_NAMES.some((name) => Boolean(keyStatus[name]));
+    if (!hasInput && !hasSavedLlm) {
+      showKeyMessage('Paste at least one AI key first (Gemini, Groq, OpenRouter, Anthropic or OpenAI).', true);
       $('key-gemini').focus();
       return;
+    }
+    const models = {};
+    for (const name of LLM_NAMES) {
+      const value = $('model-' + name).value.trim();
+      if (!value) continue;
+      if (!MODEL_NAME_PATTERN.test(value)) {
+        showKeyMessage('Model names can only use letters, numbers, dots, dashes, underscores, slashes and colons (100 characters or fewer).', true);
+        $('model-' + name).focus();
+        return;
+      }
+      models[name] = value;
     }
     const button = $('save-keys');
     button.disabled = true;
@@ -158,8 +228,18 @@
         showKeyMessage((result && result.error) || 'Could not save the keys.', true);
         return;
       }
+      const savedModels = await bridge.saveModels(models);
+      if (!savedModels || !savedModels.ok) {
+        if (snapshot) snapshot.aiKeyStatus = result.aiKeyStatus;
+        showKeyMessage((savedModels && savedModels.error) || 'Keys were saved, but the model choices could not be saved.', true);
+        return;
+      }
       for (const field of KEY_FIELDS) $('key-' + field.name).value = '';
-      if (snapshot) snapshot.aiKeyStatus = result.aiKeyStatus;
+      if (snapshot) {
+        snapshot.aiKeyStatus = result.aiKeyStatus;
+        snapshot.models = savedModels.models || {};
+      }
+      modelsDirty = false;
       render();
       showKeyMessage('Saved on this device only. Keys are sent only when you press Allow once.', false);
     } finally {
@@ -167,7 +247,40 @@
     }
   });
 
+  const modelInputs = Array.from(document.querySelectorAll('[data-model]'));
+  modelInputs.forEach((input) => {
+    input.addEventListener('input', () => {
+      modelsDirty = true;
+    });
+  });
+
   KEY_FIELDS.forEach((field) => {
+    $(`test-${field.name}`).addEventListener('click', async () => {
+      const input = $(`key-${field.name}`);
+      const key = input.value.trim();
+      const model = LLM_NAMES.includes(field.name) ? $(`model-${field.name}`).value.trim() : '';
+      if (model && !MODEL_NAME_PATTERN.test(model)) {
+        showKeyMessage('Model names can only use letters, numbers, dots, dashes, underscores, slashes and colons (100 characters or fewer).', true);
+        $(`model-${field.name}`).focus();
+        return;
+      }
+      const button = $(`test-${field.name}`);
+      const original = button.textContent;
+      button.disabled = true;
+      button.textContent = 'Testing\u2026';
+      showKeyMessage(`Checking your ${field.label} key\u2026`, false);
+      try {
+        const result = await bridge.testAiKey({ provider: field.name, key, model });
+        const ok = Boolean(result && result.ok === true);
+        showKeyMessage((result && result.message) || (ok ? `${field.label} key works.` : `${field.label} key check failed. Try again.`), !ok);
+      } catch (error) {
+        showKeyMessage(`Could not check your ${field.label} key. Try again.`, true);
+      } finally {
+        button.disabled = Boolean(snapshot && snapshot.busy);
+        button.textContent = original;
+      }
+    });
+
     $(`remove-${field.name}`).addEventListener('click', async () => {
       const result = await bridge.removeAiKey(field.name);
       if (!result || !result.ok) {
@@ -181,6 +294,27 @@
     });
   });
 
+  $('check-updates').addEventListener('click', async () => {
+    const button = $('check-updates');
+    button.disabled = true;
+    setUpdateStatus('Checking for updates\u2026', false);
+    try {
+      const result = await bridge.checkUpdates();
+      updateResult = result || { ok: false, error: 'Could not check for updates.' };
+      showUpdate(updateResult);
+    } catch (error) {
+      updateResult = { ok: false, error: 'Could not check for updates. Try again later.' };
+      showUpdate(updateResult);
+    } finally {
+      button.disabled = Boolean(snapshot && snapshot.busy);
+    }
+  });
+
+  $('open-update').addEventListener('click', async () => {
+    const url = $('open-update').dataset.url || '';
+    if (url) await bridge.openUpdate(url);
+  });
+
   $('hub-url').addEventListener('input', () => {
     formDirty = true;
   });
@@ -190,6 +324,7 @@
 
   bridge.onState((next) => {
     snapshot = next;
+    if (next.update) updateResult = null;
     if (!formDirty || snapshot.busy) render();
   });
 

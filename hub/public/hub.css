@@ -901,3 +901,132 @@ button.link-danger:hover:not(:disabled) {
     width: 100%;
   }
 }
+
+/* Settings, guided setup, models and browser folder mode */
+.key-row-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.server-note {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+}
+.models-box {
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  background: #fbfaf6;
+}
+.models-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--brand);
+}
+.models-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.8rem 0;
+  font-size: 0.9rem;
+}
+.guide-table th,
+.guide-table td {
+  border: 1px solid var(--line);
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+.guide-table th {
+  background: var(--soft);
+  color: var(--brand);
+}
+.mode-switch {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.65rem 0.85rem;
+  margin: 0 0 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+.mode-switch legend {
+  font-weight: 700;
+  padding: 0 0.35rem;
+  color: var(--brand);
+}
+.mode-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+.local-folder-box {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  margin-bottom: 1rem;
+  background: #fbfaf6;
+}
+.local-folder-box .row {
+  margin: 0.55rem 0;
+}
+.local-preview {
+  margin-top: 1rem;
+  border: 1px solid var(--brand-2);
+  border-radius: 12px;
+  padding: 0.9rem;
+  background: var(--soft);
+}
+.local-preview h3 {
+  margin-top: 0;
+}
+.preview-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0.75rem 0;
+}
+.preview-item {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+  cursor: pointer;
+}
+.preview-item input {
+  margin-top: 0.25rem;
+  flex: none;
+}
+.preview-body {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.preview-body strong {
+  font-size: 0.9rem;
+  color: var(--brand);
+  overflow-wrap: anywhere;
+}
+.preview-text {
+  white-space: pre-wrap;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.response-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0.75rem 0 0;
+  line-height: 1.5;
+}

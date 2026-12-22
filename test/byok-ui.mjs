@@ -1,4 +1,4 @@
-// Local browser check for the BYOK Settings / Keys UI.
+// Local browser check for the BYOK Settings / Keys, server keys, model choices and browser folder mode.
 // It serves the real site and Hub /computer files on localhost and mocks only the API responses.
 // Run: npm run test:ui   (needs Chromium once: npx playwright install chromium)
 
@@ -13,18 +13,24 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GEMINI_KEY = 'AIzaSyTestGeminiKey1234567890abcdefgh';
 const GEMINI_AUTH_KEY = 'AQ.Ab8RN6TestGeminiAuthKey1234567890abcdefghij';
 const GROQ_KEY = 'gsk_testgroqkey1234567890abcdefghijkl';
-// Built at runtime so secret scanning does not treat this fake test value as a real provider key.
+// Built at runtime so secret scanning does not treat these fake test values as real provider keys.
 const OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
 const ANTHROPIC_KEY = 'sk-ant-api03-TestAnthropicKey1234567890abcdefghij';
+const OPENAI_KEY = `${'sk'}-${'proj'}-TestOpenAIKey1234567890abcdefgh`;
 const EXA_KEY = 'exa_test_key_1234567890';
 const TAVILY_KEY = 'tvly-testtavilykey1234567890abcdef';
+const SERPER_KEY = 'ab'.repeat(20);
 const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
 const SITE_REPLY = 'Mocked site reply for the browser check.';
 const HUB_REPLY = 'Mocked Hub reply for the browser check.';
+const BROWSER_REPLY = 'Mocked browser folder reply for the check.';
 const KEY_URL = 'https://aistudio.google.com/app/apikey';
+const GROQ_URL = 'https://console.groq.com/keys';
 const OPENROUTER_URL = 'https://openrouter.ai/keys';
 const ANTHROPIC_URL = 'https://platform.claude.com/keys/api-keys';
+const OPENAI_URL = 'https://platform.openai.com/api-keys';
 const TAVILY_URL = 'https://app.tavily.com';
+const SERPER_URL = 'https://serper.dev';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -156,7 +162,7 @@ async function newMockedPage(browser, baseUrl, handleApi) {
       await route.abort();
       return;
     }
-    if (!url.pathname.startsWith('/api/')) {
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/healthz')) {
       await route.continue();
       return;
     }
@@ -196,10 +202,21 @@ async function readStored(page, store) {
   return page.evaluate((key) => window.localStorage.getItem(key), store);
 }
 
+function openAiMock(route, provider, key, model) {
+  if (provider === 'openai' && key === OPENAI_KEY) {
+    return jsonRoute(route, 200, { ok: true, message: `OpenAI key works${model ? ` and can use ${model}` : ''}.` });
+  }
+  return jsonRoute(route, 200, { ok: false, message: 'That key was rejected by the mock.' });
+}
+
 async function runSiteCheck(browser, baseUrl) {
   const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
     if (entry.method === 'GET' && entry.path === '/api/health') {
-      await jsonRoute(route, 200, { ok: true, chat: true });
+      await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: [] });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/test-key') {
+      await openAiMock(route, entry.body?.provider, entry.body?.key, entry.body?.model);
       return true;
     }
     if (entry.method === 'POST' && entry.path === '/api/chat') {
@@ -208,7 +225,11 @@ async function runSiteCheck(browser, baseUrl) {
         sources: [],
         researched: false,
         researchUnavailable: false,
-        searchSuggestions: ''
+        searchSuggestions: '',
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        usage: { inputTokens: 900, outputTokens: 120 },
+        costUsd: 0.0012
       });
       return true;
     }
@@ -219,12 +240,16 @@ async function runSiteCheck(browser, baseUrl) {
   const groq = page.locator('#key-groq');
   const openrouter = page.locator('#key-openrouter');
   const anthropic = page.locator('#key-anthropic');
+  const openai = page.locator('#key-openai');
   const exa = page.locator('#key-exa');
   const tavily = page.locator('#key-tavily');
-  const siteInputs = [gemini, groq, openrouter, anthropic, exa, tavily];
-  const siteNames = ['gemini', 'groq', 'openrouter', 'anthropic', 'exa', 'tavily'];
+  const serper = page.locator('#key-serper');
+  const siteInputs = [gemini, groq, openrouter, anthropic, openai, exa, tavily, serper];
+  const siteNames = ['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'exa', 'tavily', 'serper'];
   const remove = (name) => page.locator(`#chat-keys [data-remove-key="${name}"]`);
+  const testButton = (name) => page.locator(`#chat-keys [data-test-key="${name}"]`);
   const saveButton = page.locator('#chat-keys-form button[type="submit"]');
+  const keyMessage = page.locator('#chat-key-message');
 
   try {
     await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
@@ -238,13 +263,28 @@ async function runSiteCheck(browser, baseUrl) {
     await expectVisible(page.locator('#chat-setup'), 'site no-key setup prompt');
     await expectText(page.locator('#chat-setup'), 'Add your own AI key to chat', 'site setup copy');
     assert.equal(await page.locator(`#chat-setup a[href="${KEY_URL}"]`).count(), 1, 'setup must link to the free Gemini key page');
-    assert.equal(await page.locator(`#chat-keys a[href="${KEY_URL}"]`).count(), 1, 'keys panel must link to the free Gemini key page');
+    assert.equal(await page.locator(`#chat-keys a[href="${KEY_URL}"]`).count(), 2, 'keys panel must link to the free Gemini key page (guide and actions)');
     assert.equal(await page.locator(`#chat-keys a[href="${OPENROUTER_URL}"]`).count(), 1, 'keys panel must link to OpenRouter keys');
     assert.equal(await page.locator(`#chat-keys a[href="${ANTHROPIC_URL}"]`).count(), 1, 'keys panel must link to Anthropic keys');
+    assert.equal(await page.locator(`#chat-keys a[href="${OPENAI_URL}"]`).count(), 1, 'keys panel must link to OpenAI keys');
     assert.equal(await page.locator(`#chat-keys a[href="${TAVILY_URL}"]`).count(), 1, 'keys panel must link to Tavily keys');
+    assert.equal(await page.locator(`#chat-keys a[href="${SERPER_URL}"]`).count(), 1, 'keys panel must link to Serper keys');
     await expectText(page.locator('#chat-keys-note'), 'Saved on this device only', 'site device-only note');
     await expectText(page.locator('.chat-keys-intro'), 'in this browser only', 'site keys intro');
     await expectText(page.locator('.chat-keys-intro'), 'Tavily', 'site keys intro lists Tavily');
+    await expectText(page.locator('.chat-keys-intro'), 'OpenAI', 'site keys intro lists OpenAI');
+    await expectText(page.locator('.chat-keys-intro'), 'keys this site already has ready', 'site keys intro mentions server keys');
+
+    // Guided setup: provider picker updates tip and link; free-plan table has all 8 providers.
+    await expectVisible(page.locator('#chat-guide'), 'site guided setup card');
+    assert.equal(await page.locator('#chat-server-keys').isVisible(), false, 'site server note hidden with no server keys');
+    await page.locator('[data-guide-provider="groq"]').click();
+    await expectText(page.locator('#chat-guide-tip'), 'Groq has a free plan', 'site Groq guide tip');
+    assert.equal(await page.locator('#chat-guide-link').getAttribute('href'), GROQ_URL, 'site guide link updates for Groq');
+    assert.equal(await page.locator('#chat-guide table tbody tr').count(), 8, 'site free-plan table lists 8 providers');
+    await page.locator('[data-guide-provider="gemini"]').click();
+    await expectText(page.locator('#chat-guide-tip'), 'Gemini has a free tier', 'site Gemini guide tip');
+
     assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input is disabled without a key');
     assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send button is disabled without a key');
     assert.equal(await gemini.inputValue(), '');
@@ -252,49 +292,73 @@ async function runSiteCheck(browser, baseUrl) {
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
     assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
     assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
+    assert.equal(await openai.getAttribute('placeholder'), 'Paste your OpenAI key (starts with sk-)');
     assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key (optional)');
     assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+    assert.equal(await serper.getAttribute('placeholder'), 'Paste your Serper key (40 letters or numbers)');
     for (const name of siteNames) {
       assert.equal(await remove(name).isDisabled(), true, `site ${name} Remove key starts disabled`);
     }
     assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
 
-    // New provider keys: each invalid format shows a provider-specific error and saves nothing.
+    // Invalid formats: each provider-specific error saves nothing.
     const invalidSiteKeys = [
       [openrouter, 'sk-or-v1-short', /OpenRouter.*sk-or-v1-/],
       [anthropic, 'sk-ant-admin01-AdminKey1234567890abcdefghij', /Anthropic.*sk-ant-api/],
-      [tavily, 'tvly-short', /Tavily.*tvly-/]
+      [openai, `${'sk'}-admin-AdminKey1234567890abcdefghij`, /OpenAI.*sk-/],
+      [tavily, 'tvly-short', /Tavily.*tvly-/],
+      [serper, 'not-hex', /Serper.*40/]
     ];
     for (const [input, badValue, pattern] of invalidSiteKeys) {
       await input.fill(badValue);
       await saveButton.click();
-      await expectText(page.locator('#chat-key-message'), 'does not look valid', 'site invalid new key message');
-      assert.match(await page.locator('#chat-key-message').textContent(), pattern);
-      assert.equal(await page.locator('#chat-key-message').evaluate((node) => node.classList.contains('is-error')), true);
+      await expectText(keyMessage, 'does not look valid', 'site invalid new key message');
+      assert.match(await keyMessage.textContent(), pattern);
+      assert.equal(await keyMessage.evaluate((node) => node.classList.contains('is-error')), true);
       assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
       await input.fill('');
     }
 
-    // Invalid key: error message, nothing saved.
+    // Invalid Gemini key: error message, nothing saved.
     await gemini.fill('bad-key');
     await saveButton.click();
-    await expectText(page.locator('#chat-key-message'), 'does not look valid', 'site invalid key message');
-    assert.match(await page.locator('#chat-key-message').textContent(), /Gemini.*AIza or AQ\./);
-    assert.equal(await page.locator('#chat-key-message').evaluate((node) => node.classList.contains('is-error')), true);
+    await expectText(keyMessage, 'does not look valid', 'site invalid key message');
+    assert.match(await keyMessage.textContent(), /Gemini.*AIza or AQ\./);
+    assert.equal(await keyMessage.evaluate((node) => node.classList.contains('is-error')), true);
     assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
     assert.equal(await page.locator('#chat-state-text').textContent(), 'Add a key');
+    await gemini.fill('');
 
-    // Save valid keys, including OpenRouter, Anthropic and Tavily.
+    // Test button: no key, invalid key (no request), then a live check with a model override.
+    await testButton('openai').click();
+    await expectText(keyMessage, 'Paste your OpenAI key first', 'site Test without a key');
+    await openai.fill('sk-short');
+    await testButton('openai').click();
+    await expectText(keyMessage, 'does not look valid', 'site Test with a bad key');
+    assert.equal(requests.filter((item) => item.path === '/api/test-key').length, 0, 'invalid key must not reach the server');
+    await openai.fill(OPENAI_KEY);
+    await page.locator('#chat-models').evaluate((node) => { node.open = true; });
+    await page.locator('#model-openai').fill('gpt-6.2-sol');
+    await testButton('openai').click();
+    await expectText(keyMessage, 'OpenAI key works and can use gpt-6.2-sol.', 'site Test success message');
+    assert.equal(await keyMessage.evaluate((node) => node.classList.contains('is-error')), false);
+    const siteTestCalls = requests.filter((item) => item.path === '/api/test-key');
+    assert.equal(siteTestCalls.length, 1, 'one site key test request');
+    assert.deepEqual(siteTestCalls[0].body, { provider: 'openai', key: OPENAI_KEY, model: 'gpt-6.2-sol' });
+
+    // Save valid keys, including OpenAI, Serper and a model override.
     await gemini.fill(GEMINI_KEY);
     await groq.fill(GROQ_KEY);
     await openrouter.fill(OPENROUTER_KEY);
     await anthropic.fill(ANTHROPIC_KEY);
     await exa.fill(EXA_KEY);
     await tavily.fill(TAVILY_KEY);
+    await serper.fill(SERPER_KEY);
     await saveButton.click();
-    await expectText(page.locator('#chat-key-message'), 'Saved on this device only.', 'site saved key message');
-    const siteKeys = { gemini: GEMINI_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, exa: EXA_KEY, tavily: TAVILY_KEY };
+    await expectText(keyMessage, 'Saved on this device only.', 'site saved key message');
+    const siteKeys = { gemini: GEMINI_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, exa: EXA_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY };
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), siteKeys);
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.models')), { openai: 'gpt-6.2-sol' }, 'site model override saved');
     for (const input of siteInputs) {
       assert.equal(await input.inputValue(), '', 'site key input clears after save');
       assert.equal(await input.getAttribute('placeholder'), SAVED_PLACEHOLDER);
@@ -310,22 +374,25 @@ async function runSiteCheck(browser, baseUrl) {
     }, 'site input ready after save');
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(siteKeys), 'site page');
 
-    // Ask a question: keys travel with the request and the mocked reply shows.
+    // Ask a question: keys and models travel with the request; the answer shows model and rough cost.
     await page.locator('#chat-input').fill('What is mocked?');
     await page.locator('#chat-send').click();
     await expectText(page.locator('#chat-log'), SITE_REPLY, 'site mocked reply');
     const chatCalls = requests.filter((item) => item.method === 'POST' && item.path === '/api/chat');
     assert.equal(chatCalls.length, 1, 'one site chat request');
-    assert.deepEqual(Object.keys(chatCalls[0].body).sort(), ['keys', 'messages']);
+    assert.deepEqual(Object.keys(chatCalls[0].body).sort(), ['keys', 'messages', 'models']);
     assert.deepEqual(chatCalls[0].body.keys, siteKeys);
+    assert.deepEqual(chatCalls[0].body.models, { openai: 'gpt-6.2-sol' });
     assert.deepEqual(chatCalls[0].body.messages.at(-1), { role: 'user', content: 'What is mocked?' });
+    await expectText(page.locator('.chat-answer-meta').last(), 'Answered by Gemini (gemini-3.5-flash-lite)', 'site answer meta provider');
+    await expectText(page.locator('.chat-answer-meta').last(), 'rough cost ~$0.0012', 'site answer meta rough cost');
     assertNoKeyInText(await page.locator('#chat-log').innerText(), Object.values(siteKeys), 'site chat log');
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(siteKeys), 'site page after reply');
     await eventually(async () => {
       assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send enabled after reply');
     }, 'site send ready after reply');
 
-    // Reload: keys persist in localStorage; panel stays closed until asked for.
+    // Reload: keys and models persist in localStorage; panel stays closed until asked for.
     await page.reload({ waitUntil: 'load' });
     await page.locator('.chat-launcher').click();
     await expectText(page.locator('#chat-state-text'), 'Live now', 'site state after reload');
@@ -336,20 +403,21 @@ async function runSiteCheck(browser, baseUrl) {
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     assert.equal(await remove('gemini').isEnabled(), true);
+    assert.equal(await page.locator('#model-openai').inputValue(), 'gpt-6.2-sol', 'site model override restored after reload');
 
     // Replace the Gemini key with a new-format AQ. auth key.
     await gemini.fill(GEMINI_AUTH_KEY);
     await saveButton.click();
-    await expectText(page.locator('#chat-key-message'), 'Saved on this device only.', 'site AQ key saved');
+    await expectText(keyMessage, 'Saved on this device only.', 'site AQ key saved');
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { ...siteKeys, gemini: GEMINI_AUTH_KEY });
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     assertNoKeyInText(await page.locator('body').innerText(), [GEMINI_AUTH_KEY], 'site page after AQ save');
 
-    // Remove Exa, then the remaining keys one by one.
+    // Remove keys one by one.
     await remove('exa').click();
-    await expectText(page.locator('#chat-key-message'), 'Exa key removed from this browser.', 'site Exa removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    await expectText(keyMessage, 'Exa key removed from this browser.', 'site Exa removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key (optional)');
     assert.equal(await remove('exa').isDisabled(), true);
     assert.equal(await page.locator('#chat-state-text').textContent(), 'Live now');
@@ -362,44 +430,57 @@ async function runSiteCheck(browser, baseUrl) {
     await expectHidden(page.locator('#chat-key-message'), 'site old key message after reopen');
 
     await remove('gemini').click();
-    await expectText(page.locator('#chat-key-message'), 'Gemini key removed from this browser.', 'site Gemini removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    await expectText(keyMessage, 'Gemini key removed from this browser.', 'site Gemini removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await remove('gemini').isDisabled(), true);
     assert.equal(await remove('groq').isEnabled(), true);
-    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Groq, OpenRouter and Anthropic');
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Groq, OpenRouter, Anthropic and OpenAI');
 
     await remove('groq').click();
-    await expectText(page.locator('#chat-key-message'), 'Groq key removed from this browser.', 'site Groq removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    await expectText(keyMessage, 'Groq key removed from this browser.', 'site Groq removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
     assert.equal(await remove('groq').isDisabled(), true);
-    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with OpenRouter and Anthropic');
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with OpenRouter, Anthropic and OpenAI');
 
     await remove('openrouter').click();
-    await expectText(page.locator('#chat-key-message'), 'OpenRouter key removed from this browser.', 'site OpenRouter removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    await expectText(keyMessage, 'OpenRouter key removed from this browser.', 'site OpenRouter removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
     assert.equal(await remove('openrouter').isDisabled(), true);
-    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Anthropic only');
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Anthropic and OpenAI');
 
     await remove('anthropic').click();
-    await expectText(page.locator('#chat-key-message'), 'Anthropic key removed from this browser.', 'site Anthropic removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { tavily: TAVILY_KEY });
+    await expectText(keyMessage, 'Anthropic key removed from this browser.', 'site Anthropic removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
     assert.equal(await remove('anthropic').isDisabled(), true);
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with OpenAI only');
+
+    await remove('openai').click();
+    await expectText(keyMessage, 'OpenAI key removed from this browser.', 'site OpenAI removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { tavily: TAVILY_KEY, serper: SERPER_KEY });
+    assert.equal(await openai.getAttribute('placeholder'), 'Paste your OpenAI key (starts with sk-)');
+    assert.equal(await remove('openai').isDisabled(), true);
     assert.equal(await remove('tavily').isEnabled(), true);
-    await expectText(page.locator('#chat-state-text'), 'Add a key', 'site Tavily alone does not enable chat');
-    await expectVisible(page.locator('#chat-setup'), 'site setup prompt with only Tavily');
+    assert.equal(await remove('serper').isEnabled(), true);
+    await expectText(page.locator('#chat-state-text'), 'Add a key', 'site search keys alone do not enable chat');
+    await expectVisible(page.locator('#chat-setup'), 'site setup prompt with only search keys');
     await eventually(async () => {
-      assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input disabled with only Tavily');
-      assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send disabled with only Tavily');
-    }, 'site input disabled with only Tavily');
+      assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input disabled with only search keys');
+      assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send disabled with only search keys');
+    }, 'site input disabled with only search keys');
 
     await remove('tavily').click();
-    await expectText(page.locator('#chat-key-message'), 'Tavily key removed from this browser.', 'site Tavily removed');
-    assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
+    await expectText(keyMessage, 'Tavily key removed from this browser.', 'site Tavily removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { serper: SERPER_KEY });
     assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+
+    await remove('serper').click();
+    await expectText(keyMessage, 'Serper key removed from this browser.', 'site Serper removed');
+    assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
+    assert.equal(await serper.getAttribute('placeholder'), 'Paste your Serper key (40 letters or numbers)');
     for (const name of siteNames) {
       assert.equal(await remove(name).isDisabled(), true, `site ${name} Remove key disabled after removing all keys`);
     }
@@ -417,12 +498,83 @@ async function runSiteCheck(browser, baseUrl) {
   console.log('Site chat Settings / Keys: OK');
 }
 
+async function runSiteServerKeyCheck(browser, baseUrl) {
+  const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
+    if (entry.method === 'GET' && entry.path === '/api/health') {
+      await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: ['groq', 'tavily', 'freebuff'] });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/chat') {
+      await jsonRoute(route, 200, {
+        reply: 'Server key reply.',
+        sources: [],
+        provider: 'groq',
+        model: 'openai/gpt-oss-20b',
+        usage: { inputTokens: 100, outputTokens: 50 },
+        costUsd: null
+      });
+      return true;
+    }
+    return false;
+  });
+  const { page, requests } = mock;
+  try {
+    await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+    await page.locator('.chat-launcher').click();
+    await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with server keys');
+    assert.equal(await page.locator('#chat-keys').isVisible(), false, 'site keys panel stays closed when server keys are ready');
+    await page.locator('#chat-keys-toggle').click();
+    await expectVisible(page.locator('#chat-server-keys'), 'site server-key note');
+    await expectText(page.locator('#chat-server-keys'), 'This site already has a key ready: Groq, Freebuff API', 'site server-key note names');
+    await expectHidden(page.locator('#chat-setup'), 'site setup prompt hidden with server keys');
+    await eventually(async () => {
+      assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input enabled with server keys');
+      assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send enabled with server keys');
+    }, 'site server key ready');
+    await page.locator('#chat-input').fill('Do server keys work?');
+    await page.locator('#chat-send').click();
+    await expectText(page.locator('#chat-log'), 'Server key reply.', 'site server-key reply');
+    const call = requests.find((item) => item.method === 'POST' && item.path === '/api/chat');
+    assert.ok(call, 'site chat request was sent');
+    assert.deepEqual(Object.keys(call.body).sort(), ['keys', 'messages']);
+    assert.deepEqual(call.body.keys, {});
+    await expectText(page.locator('.chat-answer-meta').last(), 'Answered by Groq (openai/gpt-oss-20b)', 'site server-key answer meta');
+    await expectText(page.locator('.chat-answer-meta').last(), '150 tokens', 'site server-key token meta');
+    assertNoBrowserErrors('Site chat with server keys', mock);
+  } finally {
+    await mock.context.close();
+  }
+  console.log('Site chat server keys: OK');
+}
+
 async function runHubCheck(browser, baseUrl) {
   const now = Date.now();
   const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
+    if (entry.method === 'GET' && entry.path === '/healthz') {
+      await jsonRoute(route, 200, { ok: true, time: now, serverKeys: [] });
+      return true;
+    }
     if (entry.method === 'GET' && entry.path === '/api/devices') {
       await jsonRoute(route, 200, {
         devices: [{ id: 'dev1', name: 'Test PC', folderLabel: 'Notes', online: true, lastSeenAt: now, createdAt: now }]
+      });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/test-key') {
+      await openAiMock(route, entry.body?.provider, entry.body?.key, entry.body?.model);
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/computer/ask-local') {
+      await jsonRoute(route, 200, {
+        status: 'answered',
+        reply: BROWSER_REPLY,
+        snippetCount: 1,
+        mode: 'browser',
+        folderLabel: 'Browser Notes',
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        usage: { inputTokens: 400, outputTokens: 80 },
+        costUsd: 0.0002
       });
       return true;
     }
@@ -431,7 +583,11 @@ async function runHubCheck(browser, baseUrl) {
         status: 'answered',
         reply: HUB_REPLY,
         snippetCount: 1,
-        device: { id: 'dev1', name: 'Test PC' }
+        device: { id: 'dev1', name: 'Test PC' },
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        usage: { inputTokens: 1200, outputTokens: 300 },
+        costUsd: 0.00111
       });
       return true;
     }
@@ -442,10 +598,14 @@ async function runHubCheck(browser, baseUrl) {
   const groq = page.locator('#key-groq');
   const openrouter = page.locator('#key-openrouter');
   const anthropic = page.locator('#key-anthropic');
+  const openai = page.locator('#key-openai');
+  const exa = page.locator('#key-exa');
   const tavily = page.locator('#key-tavily');
-  const hubInputs = [gemini, groq, openrouter, anthropic, tavily];
-  const hubNames = ['gemini', 'groq', 'openrouter', 'anthropic', 'tavily'];
+  const serper = page.locator('#key-serper');
+  const hubInputs = [gemini, groq, openrouter, anthropic, openai, exa, tavily, serper];
+  const hubNames = ['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'exa', 'tavily', 'serper'];
   const remove = (name) => page.locator(`[data-remove-key="${name}"]`);
+  const testButton = (name) => page.locator(`[data-test-key="${name}"]`);
   const message = page.locator('#key-message');
   const askButton = page.locator('#ask-button');
 
@@ -455,32 +615,49 @@ async function runHubCheck(browser, baseUrl) {
     await expectText(page.locator('#device-summary'), 'Test PC is online', 'Hub device summary');
     await expectText(page.locator('#device-summary'), 'Folder label: Notes', 'Hub folder label');
     assert.equal(await page.locator('#device-select option').textContent(), 'Test PC — online');
+    await expectVisible(page.locator('#server-key-note'), 'Hub server-key note');
+    await expectText(page.locator('#server-key-note'), 'This Hub has no server keys ready', 'Hub no-server-key note');
 
-    // No-key state: keys card has the note and free key link; Ask is disabled.
+    // Guided setup and free-plan table.
+    await expectVisible(page.locator('#guide-steps'), 'Hub guided steps');
+    assert.equal(await page.locator('#guide-steps li').count(), 4, 'Hub guide shows 4 steps');
+    await page.locator('#guide-provider').selectOption('groq');
+    await expectText(page.locator('#guide-steps'), 'Groq', 'Hub Groq guide steps');
+    await page.locator('#guide-provider').selectOption('exa');
+    await expectText(page.locator('#guide-steps'), 'Exa', 'Hub Exa guide steps');
+    assert.equal(await page.locator('.guide-table tbody tr').count(), 6, 'Hub free-plan table lists 6 free or credit plans');
+    await page.locator('#guide-provider').selectOption('gemini');
+
+    // No-key state: keys card has the note and links; Ask is disabled.
     await expectVisible(page.locator('#keys-title'), 'Hub Settings / Keys heading');
     await expectText(page.locator('#key-note'), 'Saved on this device only. Keys are never stored on the Hub.', 'Hub device-only note');
     await expectText(page.locator('#key-note').locator('xpath=..'), 'Keys stay in this browser only', 'Hub keys intro');
-    assert.equal(await page.locator(`a[href="${KEY_URL}"]`).count(), 1, 'Hub must link to the free Gemini key page');
-    assert.equal(await page.locator(`a[href="${OPENROUTER_URL}"]`).count(), 1, 'Hub must link to OpenRouter keys');
-    assert.equal(await page.locator(`a[href="${ANTHROPIC_URL}"]`).count(), 1, 'Hub must link to Anthropic keys');
-    assert.equal(await page.locator(`a[href="${TAVILY_URL}"]`).count(), 1, 'Hub must link to Tavily keys');
+    for (const url of [KEY_URL, OPENROUTER_URL, ANTHROPIC_URL, OPENAI_URL, TAVILY_URL, SERPER_URL]) {
+      assert.equal(await page.locator(`a[href="${url}"]`).count(), 1, `Hub must link to ${url}`);
+    }
+    assert.equal(await page.locator('a[href="https://exa.ai"]').count(), 1, 'Hub must link to Exa');
     assert.equal(await gemini.inputValue(), '');
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
     assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
     assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
+    assert.equal(await openai.getAttribute('placeholder'), 'Paste your OpenAI key (starts with sk-proj- or sk-)');
+    assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key');
     assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+    assert.equal(await serper.getAttribute('placeholder'), 'Paste your Serper key (40 letters or numbers)');
     for (const name of hubNames) {
       assert.equal(await remove(name).isDisabled(), true, `Hub ${name} Remove key starts disabled`);
     }
     assert.equal(await askButton.isDisabled(), true, 'Hub Ask is disabled without a key');
     assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
 
-    // New provider keys: each invalid format shows an error and saves nothing.
+    // Invalid formats: each provider-specific error saves nothing.
     const invalidHubKeys = [
       [openrouter, 'sk-or-v1-short', /OpenRouter.*sk-or-v1-/],
       [anthropic, 'sk-ant-admin01-AdminKey1234567890abcdefghij', /Anthropic.*sk-ant-api/],
-      [tavily, 'tvly-short', /Tavily.*tvly-/]
+      [openai, `${'sk'}-admin-AdminKey1234567890abcdefghij`, /OpenAI.*sk-/],
+      [tavily, 'tvly-short', /Tavily.*tvly-/],
+      [serper, 'not-hex', /Serper.*40/]
     ];
     for (const [input, badValue, pattern] of invalidHubKeys) {
       await input.fill(badValue);
@@ -493,7 +670,7 @@ async function runHubCheck(browser, baseUrl) {
       await input.fill('');
     }
 
-    // Invalid key: error message, nothing saved, Ask stays disabled.
+    // Invalid Gemini key: error message, nothing saved, Ask stays disabled.
     await gemini.fill('bad-key');
     await page.locator('#save-keys').click();
     await expectText(message, 'does not look valid', 'Hub invalid key message');
@@ -501,18 +678,42 @@ async function runHubCheck(browser, baseUrl) {
     assert.equal(await message.evaluate((node) => node.classList.contains('error')), true);
     assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
     assert.equal(await askButton.isDisabled(), true);
+    await gemini.fill('');
 
-    // Save valid keys, including a new-format Gemini AQ. auth key plus OpenRouter, Anthropic and Tavily.
+    // Test button: no key, invalid key, then a live check with a model override.
+    await testButton('gemini').click();
+    await expectText(message, 'Paste or save a Gemini key first', 'Hub Test without a key');
+    await openai.fill('sk-short');
+    await testButton('openai').click();
+    await expectText(message, 'does not look valid', 'Hub Test with a bad key');
+    assert.equal(requests.filter((item) => item.path === '/api/test-key').length, 0, 'Hub invalid key must not reach the server');
+    assert.equal(await message.evaluate((node) => node.classList.contains('error')), true);
+    await openai.fill(OPENAI_KEY);
+    await page.locator('#models-box').evaluate((node) => { node.open = true; });
+    await page.locator('#model-openai').fill('gpt-6.2-sol');
+    await testButton('openai').click();
+    await expectText(message, 'OpenAI key works and can use gpt-6.2-sol.', 'Hub Test success message');
+    assert.equal(await message.evaluate((node) => node.classList.contains('ok')), true);
+    const hubTestCalls = requests.filter((item) => item.path === '/api/test-key');
+    assert.equal(hubTestCalls.length, 1, 'one Hub key test request');
+    assert.deepEqual(hubTestCalls[0].body, { provider: 'openai', key: OPENAI_KEY, model: 'gpt-6.2-sol' });
+    await page.locator('#model-openai').fill('');
+
+    // Save valid keys and a Gemini model override.
     await gemini.fill(GEMINI_AUTH_KEY);
     await groq.fill(GROQ_KEY);
     await openrouter.fill(OPENROUTER_KEY);
     await anthropic.fill(ANTHROPIC_KEY);
+    await exa.fill(EXA_KEY);
     await tavily.fill(TAVILY_KEY);
+    await serper.fill(SERPER_KEY);
+    await page.locator('#model-gemini').fill('gemini-2.5-flash-lite');
     await page.locator('#save-keys').click();
     await expectText(message, 'Saved on this device only.', 'Hub saved key message');
     assert.equal(await message.evaluate((node) => node.classList.contains('ok')), true);
-    const hubKeys = { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY };
+    const hubKeys = { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, exa: EXA_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY };
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), hubKeys);
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.models')), { gemini: 'gemini-2.5-flash-lite' }, 'Hub model override saved');
     for (const input of hubInputs) {
       assert.equal(await input.inputValue(), '', 'Hub key input clears after save');
       assert.equal(await input.getAttribute('placeholder'), SAVED_PLACEHOLDER);
@@ -525,19 +726,28 @@ async function runHubCheck(browser, baseUrl) {
     }, 'Hub Ask enabled after save');
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(hubKeys), 'Hub page');
 
-    // Ask: aiKeys travel with the request and the mocked answer shows.
+    // Connected computer ask: keys, models, provider/model/usage/cost round trip.
     await page.locator('#question').fill('What is mocked?');
     await expectText(page.locator('#question-count'), '15', 'Hub question counter');
     await askButton.click();
     await expectVisible(page.locator('#response'), 'Hub response panel');
     await expectText(page.locator('#response-title'), 'Answer', 'Hub response title');
     await expectText(page.locator('#response-text'), HUB_REPLY, 'Hub mocked answer');
-    await expectText(page.locator('#response-meta'), '1 approved snippet', 'Hub response meta');
-    await expectText(page.locator('#response-meta'), 'Test PC', 'Hub response device');
+    const hubMeta = page.locator('#response-meta');
+    await expectText(hubMeta, '1 approved snippet', 'Hub response meta');
+    await expectText(hubMeta, 'Test PC', 'Hub response device');
+    await expectText(hubMeta, 'Model: Gemini · gemini-3.5-flash-lite', 'Hub response model');
+    await expectText(hubMeta, '1,200 in / 300 out tokens', 'Hub response usage');
+    await expectText(hubMeta, 'about $0.00111 (rough estimate)', 'Hub response cost');
     const askCalls = requests.filter((item) => item.method === 'POST' && item.path === '/api/computer/ask');
     assert.equal(askCalls.length, 1, 'one Hub ask request');
-    assert.deepEqual(Object.keys(askCalls[0].body).sort(), ['aiKeys', 'deviceId', 'question']);
-    assert.deepEqual(askCalls[0].body, { deviceId: 'dev1', question: 'What is mocked?', aiKeys: hubKeys });
+    assert.deepEqual(Object.keys(askCalls[0].body).sort(), ['aiKeys', 'deviceId', 'models', 'question']);
+    assert.deepEqual(askCalls[0].body, {
+      deviceId: 'dev1',
+      question: 'What is mocked?',
+      aiKeys: hubKeys,
+      models: { gemini: 'gemini-2.5-flash-lite' }
+    });
     assert.equal(await page.locator('#question').inputValue(), '', 'Hub question clears after answer');
     assert.equal(await page.locator('#question-count').textContent(), '0');
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(hubKeys), 'Hub page after answer');
@@ -545,7 +755,84 @@ async function runHubCheck(browser, baseUrl) {
       assert.equal(await askButton.isEnabled(), true, 'Hub Ask enabled after answer');
     }, 'Hub Ask ready after answer');
 
-    // Reload: keys persist in localStorage; Ask stays enabled.
+    // Browser folder mode: pick a folder, review snippets, cancel once, then allow once.
+    await page.evaluate(() => {
+      window.showDirectoryPicker = async () => ({
+        name: 'Browser Notes',
+        async *entries() {
+          const file = (text) => ({ kind: 'file', getFile: async () => new Blob([text], { type: 'text/plain' }) });
+          yield ['notes', {
+            kind: 'directory',
+            async *entries() {
+              yield ['launch.md', file('The launch date is 14 March.\nBudget is 12,000.')];
+            }
+          }];
+          yield ['garden.txt', file('Unrelated text about gardening.')];
+          yield ['image.png', file('not text')];
+        }
+      });
+    });
+    await page.locator('input[name="ask-mode"][value="browser"]').check();
+    await expectVisible(page.locator('#browser-fields'), 'Hub browser folder fields');
+    await expectHidden(page.locator('#device-fields'), 'Hub device fields hidden in browser mode');
+    await expectText(askButton, 'Ask this folder', 'Hub ask button label in browser mode');
+    assert.equal(await askButton.isDisabled(), true, 'Hub browser Ask disabled before choosing a folder');
+    await expectText(page.locator('#folder-status'), 'No folder chosen yet', 'Hub folder status before pick');
+    await page.locator('#pick-folder').click();
+    await expectText(page.locator('#folder-status'), 'Browser Notes: 2 plain-text files read in this browser tab', 'Hub folder status after pick');
+    await eventually(async () => {
+      assert.equal(await askButton.isEnabled(), true, 'Hub browser Ask enabled after folder pick');
+    }, 'Hub browser Ask ready after folder pick');
+    assertNoKeyInText(await page.locator('body').innerText(), Object.values(hubKeys), 'Hub page after folder pick');
+
+    await page.locator('#question').fill('When is the launch date?');
+    await askButton.click();
+    await expectVisible(page.locator('#local-preview'), 'Hub browser preview');
+    assert.equal(await page.locator('#local-preview-list .preview-item').count(), 1, 'Hub browser preview has one matching snippet');
+    await expectText(page.locator('#local-preview-list'), 'notes/launch.md', 'Hub preview file label');
+    await expectText(page.locator('#local-preview-list'), 'The launch date is 14 March.', 'Hub preview snippet text');
+    assert.equal(await page.locator('#local-preview-list input[type="checkbox"]').first().isChecked(), true, 'Hub preview snippet starts checked');
+    await page.locator('#local-cancel').click();
+    await expectHidden(page.locator('#local-preview'), 'Hub preview hidden after Cancel');
+    assert.equal(requests.filter((item) => item.path === '/api/computer/ask-local').length, 0, 'Cancel sends nothing');
+
+    await askButton.click();
+    await expectVisible(page.locator('#local-preview'), 'Hub browser preview again');
+    await page.locator('#local-allow').click();
+    await expectVisible(page.locator('#response'), 'Hub browser response panel');
+    await expectText(page.locator('#response-title'), 'Answer', 'Hub browser response title');
+    await expectText(page.locator('#response-text'), BROWSER_REPLY, 'Hub browser mocked answer');
+    const browserMeta = page.locator('#response-meta');
+    await expectText(browserMeta, 'Model: Gemini · gemini-3.5-flash-lite', 'Hub browser answer model');
+    await expectText(browserMeta, '400 in / 80 out tokens', 'Hub browser answer usage');
+    await expectText(browserMeta, 'about $0.0002 (rough estimate)', 'Hub browser answer cost');
+    await expectText(browserMeta, '1 approved snippet', 'Hub browser answer snippet count');
+    await expectText(browserMeta, 'Browser Notes', 'Hub browser answer folder name');
+    await expectHidden(page.locator('#local-preview'), 'Hub preview hidden after Allow once');
+    const localCalls = requests.filter((item) => item.method === 'POST' && item.path === '/api/computer/ask-local');
+    assert.equal(localCalls.length, 1, 'one Hub browser ask request');
+    assert.deepEqual(Object.keys(localCalls[0].body).sort(), ['aiKeys', 'folderLabel', 'models', 'question', 'snippets']);
+    assert.equal(localCalls[0].body.question, 'When is the launch date?');
+    assert.equal(localCalls[0].body.folderLabel, 'Browser Notes');
+    assert.deepEqual(localCalls[0].body.aiKeys, hubKeys);
+    assert.deepEqual(localCalls[0].body.models, { gemini: 'gemini-2.5-flash-lite' });
+    assert.equal(localCalls[0].body.snippets.length, 1, 'only the matching snippet is sent');
+    assert.equal(localCalls[0].body.snippets[0].file, 'notes/launch.md');
+    assert.match(localCalls[0].body.snippets[0].text, /The launch date is 14 March\./);
+    assert.equal(localCalls[0].body.snippets[0].text.includes('gardening'), false, 'unrelated files are not sent');
+    assertNoKeyInText(await page.locator('body').innerText(), Object.values(hubKeys), 'Hub page after browser answer');
+
+    await page.locator('#forget-folder').click();
+    await expectText(page.locator('#folder-status'), 'No folder chosen yet', 'Hub folder status after Forget');
+    assert.equal(await askButton.isDisabled(), true, 'Hub browser Ask disabled after Forget');
+    await page.locator('input[name="ask-mode"][value="computer"]').check();
+    await expectVisible(page.locator('#device-fields'), 'Hub device fields visible again');
+    await expectText(page.locator('#device-summary'), 'Test PC is online', 'Hub device summary after mode switch');
+    await eventually(async () => {
+      assert.equal(await askButton.isEnabled(), true, 'Hub computer Ask enabled after mode switch');
+    }, 'Hub computer Ask ready after mode switch');
+
+    // Reload: keys and models persist in localStorage; folder mode is gone and Ask stays enabled.
     await page.reload({ waitUntil: 'load' });
     await expectVisible(page.locator('#chat-view'), 'Hub computer view after reload');
     await eventually(async () => {
@@ -555,48 +842,64 @@ async function runHubCheck(browser, baseUrl) {
     assert.equal(await gemini.inputValue(), '', 'Hub key input is empty after reload');
     assert.equal(await gemini.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     assert.equal(await remove('gemini').isEnabled(), true);
+    assert.equal(await page.locator('#model-gemini').inputValue(), 'gemini-2.5-flash-lite', 'Hub model override restored after reload');
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(hubKeys), 'Hub page after reload');
 
-    // Remove Gemini: the other AI keys keep Ask enabled.
+    // Remove keys one by one.
+    await remove('exa').click();
+    await expectText(message, 'Exa key removed from this browser.', 'Hub Exa removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
+    assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key');
+    assert.equal(await remove('exa').isDisabled(), true);
+    assert.equal(await askButton.isEnabled(), true);
+
     await remove('gemini').click();
     await expectText(message, 'Gemini key removed from this browser.', 'Hub Gemini removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { groq: GROQ_KEY, openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await remove('gemini').isDisabled(), true);
     assert.equal(await remove('groq').isEnabled(), true);
-    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Groq, OpenRouter and Anthropic');
+    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Groq, OpenRouter, Anthropic and OpenAI');
 
-    // Remove Groq, then OpenRouter: Anthropic keeps Ask enabled.
     await remove('groq').click();
     await expectText(message, 'Groq key removed from this browser.', 'Hub Groq removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { openrouter: OPENROUTER_KEY, anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
     assert.equal(await remove('groq').isDisabled(), true);
-    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with OpenRouter and Anthropic');
 
     await remove('openrouter').click();
     await expectText(message, 'OpenRouter key removed from this browser.', 'Hub OpenRouter removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { anthropic: ANTHROPIC_KEY, tavily: TAVILY_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { anthropic: ANTHROPIC_KEY, openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await openrouter.getAttribute('placeholder'), 'Paste your OpenRouter key (starts with sk-or-v1-)');
     assert.equal(await remove('openrouter').isDisabled(), true);
-    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Anthropic only');
 
-    // Remove Anthropic: Tavily alone is not an answer key, so Ask is disabled.
     await remove('anthropic').click();
     await expectText(message, 'Anthropic key removed from this browser.', 'Hub Anthropic removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { tavily: TAVILY_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { openai: OPENAI_KEY, tavily: TAVILY_KEY, serper: SERPER_KEY });
     assert.equal(await anthropic.getAttribute('placeholder'), 'Paste your Anthropic key (starts with sk-ant-api)');
     assert.equal(await remove('anthropic').isDisabled(), true);
-    assert.equal(await remove('tavily').isEnabled(), true);
-    await eventually(async () => {
-      assert.equal(await askButton.isDisabled(), true, 'Hub Ask disabled with only a Tavily key');
-    }, 'Hub Ask disabled with only a Tavily key');
+    assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with OpenAI only');
 
-    // Remove Tavily: storage is cleared and Ask stays disabled.
+    await remove('openai').click();
+    await expectText(message, 'OpenAI key removed from this browser.', 'Hub OpenAI removed');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { tavily: TAVILY_KEY, serper: SERPER_KEY });
+    assert.equal(await openai.getAttribute('placeholder'), 'Paste your OpenAI key (starts with sk-proj- or sk-)');
+    assert.equal(await remove('openai').isDisabled(), true);
+    assert.equal(await remove('tavily').isEnabled(), true);
+    assert.equal(await remove('serper').isEnabled(), true);
+    await eventually(async () => {
+      assert.equal(await askButton.isDisabled(), true, 'Hub Ask disabled with only search keys');
+    }, 'Hub Ask disabled with only search keys');
+
     await remove('tavily').click();
     await expectText(message, 'Tavily key removed from this browser.', 'Hub Tavily removed');
-    assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { serper: SERPER_KEY });
     assert.equal(await tavily.getAttribute('placeholder'), 'Paste your Tavily key (starts with tvly-)');
+
+    await remove('serper').click();
+    await expectText(message, 'Serper key removed from this browser.', 'Hub Serper removed');
+    assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
+    assert.equal(await serper.getAttribute('placeholder'), 'Paste your Serper key (40 letters or numbers)');
     for (const name of hubNames) {
       assert.equal(await remove(name).isDisabled(), true, `Hub ${name} Remove key disabled after removing all keys`);
     }
@@ -609,6 +912,60 @@ async function runHubCheck(browser, baseUrl) {
     await mock.context.close();
   }
   console.log('Hub /computer Settings / Keys: OK');
+}
+
+async function runHubServerKeyCheck(browser, baseUrl) {
+  const now = Date.now();
+  const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
+    if (entry.method === 'GET' && entry.path === '/healthz') {
+      await jsonRoute(route, 200, { ok: true, time: now, serverKeys: ['freebuff', 'groq'] });
+      return true;
+    }
+    if (entry.method === 'GET' && entry.path === '/api/devices') {
+      await jsonRoute(route, 200, {
+        devices: [{ id: 'dev1', name: 'Test PC', folderLabel: 'Notes', online: true, lastSeenAt: now, createdAt: now }]
+      });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/computer/ask') {
+      await jsonRoute(route, 200, {
+        status: 'answered',
+        reply: 'Hub server key reply.',
+        snippetCount: 2,
+        device: { id: 'dev1', name: 'Test PC' },
+        provider: 'freebuff',
+        model: 'deepseek/deepseek-v4-flash-fast',
+        usage: null,
+        costUsd: null
+      });
+      return true;
+    }
+    return false;
+  });
+  const { page, requests } = mock;
+  const askButton = page.locator('#ask-button');
+  try {
+    await page.goto(`${baseUrl}/computer`, { waitUntil: 'load' });
+    await expectVisible(page.locator('#chat-view'), 'Hub view with server keys');
+    await expectText(page.locator('#server-key-note'), 'Server keys ready on this Hub: Freebuff, Groq', 'Hub server-key note names');
+    await eventually(async () => {
+      assert.equal(await askButton.isEnabled(), true, 'Hub Ask enabled with only server keys');
+    }, 'Hub server key ready');
+    await page.locator('#question').fill('Use the server key.');
+    await askButton.click();
+    await expectText(page.locator('#response-text'), 'Hub server key reply.', 'Hub server-key reply');
+    await expectText(page.locator('#response-meta'), 'Model: Freebuff · deepseek/deepseek-v4-flash-fast', 'Hub server-key answer model');
+    await expectText(page.locator('#response-meta'), 'cost not reported', 'Hub server-key answer cost note');
+    const askCall = requests.find((item) => item.method === 'POST' && item.path === '/api/computer/ask');
+    assert.ok(askCall, 'Hub ask request was sent');
+    assert.deepEqual(Object.keys(askCall.body).sort(), ['aiKeys', 'deviceId', 'question']);
+    assert.deepEqual(askCall.body.aiKeys, {});
+    assert.equal(await readStored(page, 'nerdvark.hub.keys'), null, 'no visitor keys were saved');
+    assertNoBrowserErrors('Hub /computer with server keys', mock);
+  } finally {
+    await mock.context.close();
+  }
+  console.log('Hub /computer server keys: OK');
 }
 
 async function main() {
@@ -625,7 +982,9 @@ async function main() {
       return;
     }
     await runSiteCheck(browser, siteServer.url);
+    await runSiteServerKeyCheck(browser, siteServer.url);
     await runHubCheck(browser, hubServer.url);
+    await runHubServerKeyCheck(browser, hubServer.url);
     console.log('BYOK Settings / Keys browser check passed.');
   } finally {
     if (browser) await browser.close();

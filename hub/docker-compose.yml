@@ -1,5 +1,7 @@
 services:
   hub:
+    # Pull the published image or build it from this folder.
+    image: ghcr.io/zacharyc999/nerdvark-hub:${HUB_VERSION:-latest}
     build: .
     restart: unless-stopped
     env_file:
@@ -13,12 +15,23 @@ services:
       - hub-data:/app/data
     expose:
       - "8787"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8787/healthz').then((r) => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      - hub
+      hub:
+        condition: service_healthy
     environment:
       HUB_DOMAIN: ${HUB_DOMAIN}
     ports:

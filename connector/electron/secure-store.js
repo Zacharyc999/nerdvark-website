@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { aiKeysForRequest } from '../src/ai-keys.js';
+import { aiKeysForRequest, normalizeStoredModels } from '../src/ai-keys.js';
 
 const writeAtomic = async (file, text) => {
   const temporary = `${file}.${process.pid}.tmp`;
@@ -63,10 +63,13 @@ export class SecureStore {
       deviceToken = null,
       pendingPairing = null,
       aiKeys = null,
+      models = null,
       ...config
     } = state || {};
+    const safeModels = normalizeStoredModels(models);
+    const nextConfig = Object.keys(safeModels).length ? { ...config, models: safeModels } : config;
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await writeAtomic(this.configFile, `${JSON.stringify(config, null, 2)}\n`);
+    await writeAtomic(this.configFile, `${JSON.stringify(nextConfig, null, 2)}\n`);
     const ciphertext = await this.backend.encryptString(JSON.stringify({
       privateKeyPem,
       deviceToken,

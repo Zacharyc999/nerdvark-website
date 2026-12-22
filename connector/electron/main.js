@@ -10,11 +10,27 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  powerMonitor,
   safeStorage,
   shell
 } from 'electron';
 import { Connector } from '../src/connector.js';
-import { AI_KEY_PROVIDERS, aiKeyLabel, aiKeyStatusFor, aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys } from '../src/ai-keys.js';
+import {
+  AI_KEY_PROVIDERS,
+  AI_MODEL_PROVIDERS,
+  aiKeyLabel,
+  aiKeyStatusFor,
+  aiKeysForRequest,
+  mergeAiKeyInput,
+  mergeModelsInput,
+  modelsForRequest,
+  normalizeStoredAiKeys,
+  normalizeStoredModels,
+  validateAiKey
+} from '../src/ai-keys.js';
+import { testAiKey } from '../src/key-test.js';
+import { checkForUpdates, isAllowedReleaseUrl } from '../src/updates.js';
+import { createSampleFolder } from '../src/sample-folder.js';
 import { resolveAllowedFolder } from '../src/search.js';
 import { SecureStore } from './secure-store.js';
 import { runElectronSmokeTest } from './smoke.js';
@@ -41,6 +57,7 @@ let runPromise = null;
 let store = null;
 let state = {};
 let quitting = false;
+let updateState = null;
 
 const finishSmoke = (code) => {
   quitting = true;
@@ -69,6 +86,8 @@ const folderLabelFor = (folder) => {
 
 const readableError = (error) => (error instanceof Error && error.message ? error.message : 'Something went wrong. Please try again.');
 
+const autoStartEnabled = () => state.autoStart !== false;
+
 const snapshot = () => ({
   hubUrl: state.hubUrl || '',
   deviceName: state.deviceName || '',
@@ -76,6 +95,18 @@ const snapshot = () => ({
   folderLabel: folderLabelFor(state.folder),
   paired: Boolean(state.deviceId && state.deviceToken && state.privateKeyPem),
   aiKeyStatus: aiKeyStatusFor(state.aiKeys),
+  models: modelsForRequest(state.models) || {},
+  autoStart: autoStartEnabled(),
+  update: updateState ? {
+    ok: Boolean(updateState.ok),
+    error: updateState.error || '',
+    available: Boolean(updateState.available),
+    currentVersion: updateState.currentVersion || '',
+    latestVersion: updateState.latestVersion || '',
+    downloadUrl: updateState.downloadUrl || '',
+    releaseUrl: updateState.releaseUrl || '',
+    message: updateState.ok ? updateState.message : updateState.error
+  } : null,
   pairing: uiState.pairing,
   running: uiState.running,
   busy: uiState.busy,
@@ -84,6 +115,7 @@ const snapshot = () => ({
 });
 
 function broadcast() {
+  updateTrayMenu();
   if (!statusWindow || statusWindow.isDestroyed()) return;
   try {
     statusWindow.webContents.send('connector:state', snapshot());
@@ -99,8 +131,8 @@ function showStatusWindow() {
     return;
   }
   statusWindow = new BrowserWindow({
-    width: 660,
-    height: 760,
+    width: 700,
+    height: 860,
     minWidth: 480,
     minHeight: 580,
     title: 'Nerdvark Connector',
@@ -131,12 +163,127 @@ function showStatusWindow() {
   statusWindow.loadFile(path.join(__dirname, 'status.html')).catch(() => {});
 }
 
-function createTray() {
-  const trayIcon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
-  tray = new Tray(trayIcon.isEmpty() ? nativeImage.createEmpty() : trayIcon);
-  tray.setToolTip('Nerdvark Connector');
-  tray.setContextMenu(Menu.buildFromTemplate([
+function openUpdateUrl(rawUrl) {
+  if (!isAllowedReleaseUrl(rawUrl)) return false;
+  shell.openExternal(String(rawUrl)).catch(() => {});
+  return true;
+}
+
+function applyAutoStart(enabled) {
+  if (SMOKE_MODE) return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      openAsHidden: true,
+      args: process.platform === 'darwin' ? [] : ['--hidden']
+    });
+  } catch {
+    // Some Linux desktops do not support login items. The rest of the app still works.
+  }
+}
+
+async function setAutoStart(enabled) {
+  const next = { ...state, autoStart: Boolean(enabled) };
+  try {
+    if (store) await store.save(next);
+  } catch (error) {
+    uiState.error = readableError(error);
+    updateTrayMenu();
+    broadcast();
+    if (statusWindow && !statusWindow.isDestroyed()) {
+      dialog.showMessageBox(statusWindow, { type: 'warning', title: 'Nerdvark Connector', message: uiState.error, buttons: ['OK'] }).catch(() => {});
+    }
+    return { ok: false, error: uiState.error };
+  }
+  state = next;
+  applyAutoStart(enabled);
+  uiState.error = '';
+  uiState.lastEvent = enabled
+    ? 'Nerdvark Connector will start when you sign in.'
+    : 'Nerdvark Connector will not start when you sign in.';
+  broadcast();
+  return { ok: true, autoStart: Boolean(enabled) };
+}
+
+async function runUpdateCheck({ manual = false } = {}) {
+  if (SMOKE_MODE) return { ok: false, error: 'Update checks are off in smoke mode.' };
+  const result = await checkForUpdates({ currentVersion: app.getVersion() }).catch((error) => ({ ok: false, error: readableError(error) }));
+  if (result.ok) updateState = result;
+  if (manual) {
+    const owner = statusWindow && !statusWindow.isDestroyed() ? statusWindow : undefined;
+    if (!result.ok) {
+      dialog.showMessageBox(owner, { type: 'warning', title: 'Nerdvark Connector', message: result.error || 'Could not check for updates.', buttons: ['OK'] }).catch(() => {});
+    } else if (result.available) {
+      const shown = await dialog.showMessageBox(owner, {
+        type: 'info',
+        title: 'Update ready',
+        message: `Nerdvark Connector ${result.latestVersion} is ready. You have ${result.currentVersion}.`,
+        detail: result.downloadUrl && result.downloadUrl !== result.releaseUrl
+          ? 'Press Download to open the installer for this computer in your browser.'
+          : 'Press Download to open the releases page in your browser.',
+        buttons: ['Download', 'Later'],
+        defaultId: 0,
+        cancelId: 1
+      }).catch(() => ({ response: 1 }));
+      if (shown.response === 0) openUpdateUrl(result.downloadUrl || result.releaseUrl);
+    } else {
+      dialog.showMessageBox(owner, { type: 'info', title: 'Nerdvark Connector', message: result.message, buttons: ['OK'] }).catch(() => {});
+    }
+  } else if (result.ok && result.available) {
+    uiState.lastEvent = `Update ${result.latestVersion} is ready. Open the tray menu to download it.`;
+  }
+  updateTrayMenu();
+  if (statusWindow && !statusWindow.isDestroyed()) {
+    try {
+      statusWindow.webContents.send('connector:state', snapshot());
+    } catch {
+      // Window is closing.
+    }
+  }
+  return result;
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const statusLine = connector && connector.paired
+    ? (uiState.running ? 'Waiting for questions' : 'Paired, paused')
+    : 'Not paired yet';
+  tray.setToolTip(`Nerdvark Connector: ${statusLine}`);
+  const template = [
+    { label: `Nerdvark Connector: ${statusLine}`, enabled: false },
     { label: 'Open Nerdvark Connector', click: () => showStatusWindow() },
+    {
+      label: 'Open Hub',
+      enabled: Boolean(state.hubUrl),
+      click: () => {
+        if (!state.hubUrl) return;
+        try {
+          const url = new URL(state.hubUrl);
+          if (url.protocol === 'https:' || url.protocol === 'http:') shell.openExternal(url.href).catch(() => {});
+        } catch {
+          // Ignore a bad saved URL.
+        }
+      }
+    },
+    { type: 'separator' },
+    {
+      label: 'Start when I sign in',
+      type: 'checkbox',
+      checked: autoStartEnabled(),
+      click: (item) => { setAutoStart(Boolean(item.checked)).catch(() => {}); }
+    },
+    {
+      label: updateState && updateState.ok && updateState.available
+        ? `Download update (v${updateState.latestVersion})`
+        : 'Check for updates',
+      click: () => {
+        if (updateState && updateState.ok && updateState.available) {
+          openUpdateUrl(updateState.downloadUrl || updateState.releaseUrl);
+        } else {
+          runUpdateCheck({ manual: true }).catch(() => {});
+        }
+      }
+    },
     { type: 'separator' },
     {
       label: 'Quit',
@@ -145,8 +292,15 @@ function createTray() {
         app.quit();
       }
     }
-  ]));
+  ];
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function createTray() {
+  const trayIcon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  tray = new Tray(trayIcon.isEmpty() ? nativeImage.createEmpty() : trayIcon);
   tray.on('click', () => showStatusWindow());
+  updateTrayMenu();
 }
 
 function resolveApproval(decision) {
@@ -379,6 +533,35 @@ ipcMain.handle('connector:choose-folder', async () => {
   }
 });
 
+ipcMain.handle('connector:create-sample-folder', async () => {
+  if (uiState.busy) return { ok: false, error: 'Wait for the current pairing step to finish.' };
+  try {
+    let baseDir;
+    if (SMOKE_MODE) {
+      baseDir = app.getPath('userData');
+    } else {
+      try {
+        baseDir = app.getPath('documents');
+      } catch {
+        baseDir = app.getPath('home');
+      }
+    }
+    const samplePath = await createSampleFolder(baseDir);
+    const folder = await resolveAllowedFolder(samplePath);
+    await stopRunning();
+    state = { ...state, folder };
+    await store.save(state);
+    buildConnector();
+    uiState.error = '';
+    uiState.lastEvent = `Sample folder ready: ${folder}. Try asking "What is the launch date?"`;
+    if (connector && connector.paired) startRunning();
+    broadcast();
+    return { ok: true, folder };
+  } catch (error) {
+    return { ok: false, error: readableError(error) };
+  }
+});
+
 ipcMain.handle('connector:start-pairing', async (_event, input) => {
   if (uiState.busy) return { ok: false, error: 'Pairing is already in progress.' };
   const hubUrl = String(input && input.hubUrl ? input.hubUrl : '').trim();
@@ -457,6 +640,24 @@ ipcMain.handle('connector:save-ai-keys', async (_event, input) => {
   return { ok: true, aiKeyStatus: aiKeyStatusFor(nextKeys) };
 });
 
+ipcMain.handle('connector:save-models', async (_event, input) => {
+  const merged = mergeModelsInput(input && typeof input === 'object' ? input : {}, state.models || {});
+  if (merged.error) return { ok: false, error: merged.error };
+  const nextModels = merged.models;
+  const nextState = { ...state };
+  if (Object.keys(nextModels).length) nextState.models = nextModels;
+  else delete nextState.models;
+  try {
+    await store.save(nextState);
+  } catch (error) {
+    return { ok: false, error: readableError(error) };
+  }
+  state = nextState;
+  if (connector) connector.setModels(nextModels);
+  broadcast();
+  return { ok: true, models: nextModels };
+});
+
 ipcMain.handle('connector:remove-ai-key', async (_event, provider) => {
   if (![...AI_KEY_PROVIDERS, 'all'].includes(provider)) return { ok: false, error: 'Unknown key.' };
   const nextKeys = normalizeStoredAiKeys(state.aiKeys || {});
@@ -480,6 +681,35 @@ ipcMain.handle('connector:remove-ai-key', async (_event, provider) => {
     : `${aiKeyLabel(provider)} key removed from this computer.`;
   broadcast();
   return { ok: true, aiKeyStatus: aiKeyStatusFor(nextKeys) };
+});
+
+ipcMain.handle('connector:test-ai-key', async (_event, input) => {
+  const provider = typeof input?.provider === 'string' ? input.provider : '';
+  if (!AI_KEY_PROVIDERS.includes(provider)) return { ok: false, message: 'Choose a key type first.' };
+  const label = aiKeyLabel(provider);
+  let key = typeof input?.key === 'string' ? input.key.trim() : '';
+  if (!key) key = state.aiKeys && state.aiKeys[provider] ? state.aiKeys[provider] : '';
+  if (!key) return { ok: false, message: `Paste or save a ${label} key first, then press Test.` };
+  if (!validateAiKey(provider, key)) return { ok: false, message: `That ${label} key does not look valid. Check it and try again.` };
+  let model = '';
+  if (AI_MODEL_PROVIDERS.includes(provider) && typeof input?.model === 'string' && input.model.trim()) {
+    const checked = mergeModelsInput({ [provider]: input.model }, {});
+    if (checked.error) return { ok: false, message: checked.error };
+    model = checked.models[provider] || '';
+  }
+  return testAiKey(provider, key, model);
+});
+
+ipcMain.handle('connector:check-updates', async () => {
+  if (SMOKE_MODE) return { ok: false, error: 'Update checks are off in smoke mode.' };
+  const result = await runUpdateCheck({ manual: false });
+  return result;
+});
+
+ipcMain.handle('connector:open-update', (_event, rawUrl) => {
+  const fallback = updateState && updateState.releaseUrl ? updateState.releaseUrl : '';
+  const target = isAllowedReleaseUrl(rawUrl) ? rawUrl : fallback;
+  return openUpdateUrl(target);
 });
 
 ipcMain.handle('connector:open-external', (_event, rawUrl) => {
@@ -516,6 +746,9 @@ if (!app.requestSingleInstanceLock()) {
     const storedAiKeys = aiKeysForRequest(state.aiKeys);
     if (storedAiKeys) state.aiKeys = storedAiKeys;
     else delete state.aiKeys;
+    const storedModels = normalizeStoredModels(state.models);
+    if (Object.keys(storedModels).length) state.models = storedModels;
+    else delete state.models;
     try {
       buildConnector();
     } catch (error) {
@@ -523,8 +756,10 @@ if (!app.requestSingleInstanceLock()) {
       uiState.error = readableError(error);
       uiState.lastEvent = uiState.error;
     }
+    applyAutoStart(autoStartEnabled());
     createTray();
-    showStatusWindow();
+    const startHidden = !SMOKE_MODE && process.argv.includes('--hidden');
+    if (!startHidden) showStatusWindow();
 
     if (connector && connector.paired) {
       try {
@@ -538,6 +773,25 @@ if (!app.requestSingleInstanceLock()) {
       uiState.lastEvent = 'Not paired yet. Choose one folder, then pair with your Hub account.';
     }
     broadcast();
+
+    if (!SMOKE_MODE) {
+      powerMonitor.on('suspend', () => {
+        uiState.lastEvent = 'Computer went to sleep. Connector paused until it wakes.';
+        stopRunning().catch(() => {});
+        broadcast();
+      });
+      powerMonitor.on('resume', () => {
+        if (connector && connector.paired) {
+          uiState.lastEvent = 'Computer woke up. Reconnecting to the Hub.';
+          startRunning();
+        }
+        broadcast();
+      });
+      const updateTimer = setTimeout(() => {
+        runUpdateCheck({ manual: false }).catch(() => {});
+      }, 8000);
+      if (updateTimer.unref) updateTimer.unref();
+    }
 
     if (SMOKE_MODE) {
       try {

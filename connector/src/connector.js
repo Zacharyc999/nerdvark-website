@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { HubApi } from './api.js';
-import { aiKeysForRequest } from './ai-keys.js';
+import { aiKeysForRequest, modelsForRequest } from './ai-keys.js';
 import { resolveAllowedFolder, searchFolder } from './search.js';
 import { derivePublicKey, generateDeviceKeys, signApproval } from './signer.js';
 
@@ -88,6 +88,12 @@ export class Connector {
     else delete this.state.aiKeys;
   }
 
+  setModels(models) {
+    const safe = modelsForRequest(models);
+    if (safe) this.state.models = safe;
+    else delete this.state.models;
+  }
+
   async pair({ onCode = null, signal = null } = {}) {
     if (!this.hubUrl) throw new ConnectorError('Enter the Hub address first.', 'missing_hub_url');
     if (!this.deviceName || !this.deviceName.trim()) throw new ConnectorError('Give this computer a name first.', 'missing_device_name');
@@ -168,7 +174,7 @@ export class Connector {
     return Date.now() + this.resultTtlMs;
   }
 
-  async submitSigned({ requestId, decision, snippets, aiKeys = null, signal = null }) {
+  async submitSigned({ requestId, decision, snippets, aiKeys = null, models = null, signal = null }) {
     const expiresAt = this.freshExpiry();
     const payload = {
       requestId,
@@ -177,10 +183,12 @@ export class Connector {
       snippets: decision === 'allow_once' ? snippets : []
     };
     // The user's AI key rides along only with an approved result, for that one answer. It is not
-    // signed, persisted, logged or written to status events.
+    // signed, persisted, logged or written to status events. Model choices ride along the same way.
     if (decision === 'allow_once') {
       const safeKeys = aiKeysForRequest(aiKeys);
       if (safeKeys) payload.aiKeys = safeKeys;
+      const safeModels = modelsForRequest(models);
+      if (safeModels) payload.models = safeModels;
     }
     const signature = signApproval({
       privateKeyPem: this.state.privateKeyPem,
@@ -252,7 +260,7 @@ export class Connector {
       }
 
       if (choice === 'allow_once') {
-        await this.submitSigned({ requestId, decision: 'allow_once', snippets, aiKeys: this.state.aiKeys, signal });
+        await this.submitSigned({ requestId, decision: 'allow_once', snippets, aiKeys: this.state.aiKeys, models: this.state.models, signal });
         this.onStatus({ type: 'result', requestId, decision: 'allow_once', snippetCount: snippets.length, stats });
         return { decision: 'allow_once', snippetCount: snippets.length };
       }

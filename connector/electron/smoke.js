@@ -1,12 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createSampleFolder } from '../src/sample-folder.js';
 
 const SNIPPET_ONE = 'The launch date is 14 March 2027.';
 const SNIPPET_TWO = 'Owner: Priya.';
 const SMOKE_OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
 const SMOKE_ANTHROPIC_KEY = 'sk-ant-api03-SmokeTestAnthropicKey1234567890abcdef';
+const SMOKE_OPENAI_KEY = `${'sk'}-${'proj'}-SmokeTestOpenAIKey1234567890abcdef`;
+const SMOKE_EXA_KEY = 'exa-SmokeTestExaKey1234567890';
+const SMOKE_SERPER_KEY = 'cd'.repeat(20);
 const SMOKE_TAVILY_KEY = 'tvly-SmokeTestTavilyKey1234567890abcdef';
-const KEY_IDS = ['key-gemini', 'key-groq', 'key-openrouter', 'key-anthropic', 'key-tavily'];
+const KEY_IDS = ['key-gemini', 'key-groq', 'key-openrouter', 'key-anthropic', 'key-openai', 'key-exa', 'key-tavily', 'key-serper'];
+const KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'exa', 'tavily', 'serper'];
+const MODEL_IDS = ['model-gemini', 'model-groq', 'model-openrouter', 'model-anthropic', 'model-openai'];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -151,11 +157,14 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
     pairButton: document.getElementById('pair-button')?.textContent || '',
     folderBox: document.getElementById('folder-path')?.textContent || '',
     errorHidden: Boolean(document.getElementById('error-message')?.hidden),
-    keyInputsPassword: ['key-gemini', 'key-groq', 'key-openrouter', 'key-anthropic', 'key-tavily'].every((id) => document.getElementById(id)?.type === 'password'),
-    keyButtons: Boolean(document.getElementById('save-keys') && ['gemini', 'groq', 'openrouter', 'anthropic', 'tavily'].every((name) => document.getElementById('remove-' + name))),
+    keyInputsPassword: ${JSON.stringify(KEY_IDS)}.every((id) => document.getElementById(id)?.type === 'password'),
+    keyButtons: Boolean(document.getElementById('save-keys') && ${JSON.stringify(KEY_NAMES)}.every((name) => document.getElementById('remove-' + name) && document.getElementById('test-' + name))),
+    modelsPresent: ${JSON.stringify(MODEL_IDS)}.every((id) => document.getElementById(id)),
+    extrasPresent: Boolean(document.getElementById('sample-folder') && document.getElementById('check-updates') && document.getElementById('open-update') && document.getElementById('open-update').hidden),
+    guidePresent: Boolean(document.querySelector('.guide-box .guide-table')),
     keyNote: (document.getElementById('ai-key-note')?.textContent || '').includes('Saved on this device only'),
     keyMessageHidden: Boolean(document.getElementById('key-message')?.hidden),
-    bridgeOk: ['getState', 'chooseFolder', 'startPairing', 'saveAiKeys', 'removeAiKey', 'openExternal', 'onState', 'onApproval', 'respondApproval']
+    bridgeOk: ['getState', 'chooseFolder', 'createSampleFolder', 'startPairing', 'saveAiKeys', 'saveModels', 'removeAiKey', 'testAiKey', 'checkUpdates', 'openUpdate', 'openExternal', 'onState', 'onApproval', 'respondApproval']
       .every((key) => typeof window.connectorBridge?.[key] === 'function'),
     noNodeGlobals: typeof require === 'undefined' && typeof process === 'undefined' && typeof Buffer === 'undefined'
   }))()`);
@@ -165,11 +174,20 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
   assert(statusUi.folderBox === 'No folder chosen yet', `Unexpected folder box: ${statusUi.folderBox}`);
   assert(statusUi.errorHidden, 'Status window showed an error before pairing.');
   assert(statusUi.keyInputsPassword && statusUi.keyButtons, 'Settings / Keys controls are missing from the status window.');
+  assert(statusUi.modelsPresent, 'Model choice inputs are missing from the status window.');
+  assert(statusUi.extrasPresent && statusUi.guidePresent, 'Sample folder, updates or guide controls are missing from the status window.');
   assert(statusUi.keyNote, 'Settings / Keys is missing the saved-on-this-device note.');
   assert(statusUi.keyMessageHidden, 'Settings / Keys showed a message before any key was entered.');
   assert(statusUi.bridgeOk, 'Status preload bridge is incomplete.');
   assert(statusUi.noNodeGlobals, 'Status renderer exposes Node globals.');
   console.log('[electron-smoke] status window rendered with sandboxed preload bridge');
+
+  const sampleDir = await createSampleFolder(userDataDir);
+  const sampleFiles = (await fs.readdir(sampleDir)).sort();
+  assert(sampleFiles.join(',') === 'README.md,launch-plan.md,travel-notes.txt', `Unexpected sample folder files: ${sampleFiles.join(',')}`);
+  const samplePlan = await fs.readFile(path.join(sampleDir, 'launch-plan.md'), 'utf8');
+  assert(samplePlan.includes('14 March 2027') && samplePlan.includes('12,000'), 'Sample folder is missing the launch notes.');
+  console.log('[electron-smoke] sample folder created with plain-text notes');
 
   const storageAvailable = await store.isAvailable();
   if (process.platform === 'win32') {
@@ -190,9 +208,21 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
         groq: 'gsk_smoketestgroqkey1234567890abcdef',
         openrouter: SMOKE_OPENROUTER_KEY,
         anthropic: SMOKE_ANTHROPIC_KEY,
-        tavily: SMOKE_TAVILY_KEY
-      }
+        openai: SMOKE_OPENAI_KEY,
+        exa: SMOKE_EXA_KEY,
+        tavily: SMOKE_TAVILY_KEY,
+        serper: SMOKE_SERPER_KEY
+      },
+      models: { gemini: 'gemini-2.5-flash-lite', openai: 'gpt-6.2-sol' }
     };
+
+    // The Test bridge rejects a bad key without making a network call.
+    const badTest = await execute(statusWin, `window.connectorBridge.testAiKey({ provider: 'openai', key: 'bad', model: '' })`);
+    assert(badTest && badTest.ok === false && /does not look valid/.test(badTest.message || ''), 'Bad key test did not fail locally.');
+
+    // Save models through the real preload bridge and IPC handler.
+    const modelsSaved = await execute(statusWin, `window.connectorBridge.saveModels(${JSON.stringify({ gemini: 'gemini-2.5-flash-lite', openai: 'gpt-6.2-sol', junk: 'bad model' })})`);
+    assert(modelsSaved && modelsSaved.ok && modelsSaved.models?.gemini === 'gemini-2.5-flash-lite' && modelsSaved.models?.openai === 'gpt-6.2-sol' && !('junk' in (modelsSaved.models || {})), 'Saving model choices through the status bridge failed.');
 
     // Save and remove keys through the real preload bridge and IPC handler.
     const keyInput = {
@@ -200,45 +230,63 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
       groq: '',
       openrouter: SMOKE_OPENROUTER_KEY,
       anthropic: SMOKE_ANTHROPIC_KEY,
-      tavily: SMOKE_TAVILY_KEY
+      openai: SMOKE_OPENAI_KEY,
+      exa: SMOKE_EXA_KEY,
+      tavily: SMOKE_TAVILY_KEY,
+      serper: SMOKE_SERPER_KEY
     };
     const keySaved = await execute(statusWin, `window.connectorBridge.saveAiKeys(${JSON.stringify(keyInput)})`);
     assert(
       keySaved && keySaved.ok && keySaved.aiKeyStatus?.gemini === true && keySaved.aiKeyStatus?.groq === false
-        && keySaved.aiKeyStatus?.openrouter === true && keySaved.aiKeyStatus?.anthropic === true && keySaved.aiKeyStatus?.tavily === true,
+        && keySaved.aiKeyStatus?.openrouter === true && keySaved.aiKeyStatus?.anthropic === true
+        && keySaved.aiKeyStatus?.openai === true && keySaved.aiKeyStatus?.exa === true
+        && keySaved.aiKeyStatus?.tavily === true && keySaved.aiKeyStatus?.serper === true,
       'Saving AI keys through the status bridge failed.'
     );
     await waitFor(async () => {
       const saved = await execute(statusWin, `(() => ({
         geminiPlaceholder: document.getElementById('key-gemini')?.placeholder || '',
         geminiRemoveDisabled: Boolean(document.getElementById('remove-gemini')?.disabled),
+        openaiPlaceholder: document.getElementById('key-openai')?.placeholder || '',
+        openaiRemoveDisabled: Boolean(document.getElementById('remove-openai')?.disabled),
+        serperPlaceholder: document.getElementById('key-serper')?.placeholder || '',
+        serperRemoveDisabled: Boolean(document.getElementById('remove-serper')?.disabled),
         tavilyPlaceholder: document.getElementById('key-tavily')?.placeholder || '',
         tavilyRemoveDisabled: Boolean(document.getElementById('remove-tavily')?.disabled)
       }))()`);
       return saved.geminiPlaceholder.includes('Saved on this device only')
         && saved.geminiRemoveDisabled === false
+        && saved.openaiPlaceholder.includes('Saved on this device only')
+        && saved.openaiRemoveDisabled === false
+        && saved.serperPlaceholder.includes('Saved on this device only')
+        && saved.serperRemoveDisabled === false
         && saved.tavilyPlaceholder.includes('Saved on this device only')
         && saved.tavilyRemoveDisabled === false;
     }, 'saved AI key status');
-    for (const provider of ['gemini', 'openrouter', 'anthropic', 'tavily']) {
+    for (const provider of ['gemini', 'openrouter', 'anthropic', 'openai', 'exa', 'tavily', 'serper']) {
       const keyRemoved = await execute(statusWin, `window.connectorBridge.removeAiKey(${JSON.stringify(provider)})`);
       assert(keyRemoved && keyRemoved.ok && keyRemoved.aiKeyStatus?.[provider] === false, `Removing the ${provider} key through the status bridge failed.`);
     }
     await waitFor(async () => {
       const cleared = await execute(statusWin, `(() => ({
         gemini: document.getElementById('key-gemini')?.placeholder || '',
+        openai: document.getElementById('key-openai')?.placeholder || '',
+        serper: document.getElementById('key-serper')?.placeholder || '',
         tavily: document.getElementById('key-tavily')?.placeholder || ''
       }))()`);
-      return cleared.gemini.startsWith('Paste your Gemini key') && cleared.tavily.startsWith('Paste your Tavily key');
+      return cleared.gemini.startsWith('Paste your Gemini key')
+        && cleared.openai.startsWith('Paste your OpenAI key')
+        && cleared.serper.startsWith('Paste your Serper key')
+        && cleared.tavily.startsWith('Paste your Tavily key');
     }, 'removed AI key status');
-    console.log('[electron-smoke] AI keys saved and removed through the status bridge');
+    console.log('[electron-smoke] AI keys and models saved and removed through the status bridge');
 
     await store.save(sample);
     const configText = await fs.readFile(path.join(userDataDir, 'config.json'), 'utf8');
     const secretsText = await fs.readFile(path.join(userDataDir, 'secrets.json'), 'utf8');
     assert(!configText.includes(sample.deviceToken) && !configText.includes('BEGIN PRIVATE KEY'), 'config.json leaked secret material.');
     assert(!secretsText.includes(sample.deviceToken) && !secretsText.includes('BEGIN PRIVATE KEY'), 'secrets.json stored plaintext secret material.');
-    const plaintextKeyParts = ['SmokeTestGeminiKey', 'smoketestgroqkey', '0123456789abcdef0123456789abcdef', 'SmokeTestAnthropicKey', 'SmokeTestTavilyKey'];
+    const plaintextKeyParts = ['SmokeTestGeminiKey', 'smoketestgroqkey', '0123456789abcdef0123456789abcdef', 'SmokeTestAnthropicKey', 'SmokeTestOpenAIKey', 'SmokeTestExaKey', 'cdcdcdcdcdcdcdcdcdcd', 'SmokeTestTavilyKey'];
     for (const part of plaintextKeyParts) {
       assert(!configText.includes(part), 'config.json leaked AI keys.');
       assert(!secretsText.includes(part), 'secrets.json stored plaintext AI keys.');
@@ -248,9 +296,10 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
     const loaded = await store.load();
     assert(loaded.deviceName === sample.deviceName && loaded.hubUrl === sample.hubUrl, 'SecureStore did not restore config.');
     assert(loaded.deviceToken === sample.deviceToken && loaded.privateKeyPem === sample.privateKeyPem, 'SecureStore did not restore encrypted secrets.');
-    for (const provider of ['gemini', 'groq', 'openrouter', 'anthropic', 'tavily']) {
+    for (const provider of ['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'exa', 'tavily', 'serper']) {
       assert(loaded.aiKeys?.[provider] === sample.aiKeys[provider], `SecureStore did not restore the encrypted ${provider} AI key.`);
     }
+    assert(loaded.models?.gemini === 'gemini-2.5-flash-lite' && loaded.models?.openai === 'gpt-6.2-sol', 'SecureStore did not restore the model choices.');
     console.log('[electron-smoke] secure store encrypted and restored state');
   } else {
     console.log('[electron-smoke] secure store round-trip skipped (no OS encryption on this host)');

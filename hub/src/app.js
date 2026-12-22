@@ -11,6 +11,13 @@ import { loadConfig } from './config.js';
 import { openDb, transaction } from './db.js';
 import { createAnswerer } from './ai.js';
 import {
+  AI_KEY_RULES,
+  MODEL_KEY_NAMES,
+  hasLlmKey,
+  sanitizeModels,
+  testProviderKey
+} from './ai-keys.js';
+import {
   approvalSigningString,
   fromBase64Url,
   generateRecoveryCode,
@@ -34,15 +41,6 @@ const MAX_TOTAL_SNIPPET_CHARS = 1500;
 const RECOVERY_CODE_COUNT = 10;
 const MAX_PASSKEYS = 10;
 const MAX_QUESTION_CHARS = 1000;
-const AI_KEY_RULES = {
-  gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/ },
-  groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ },
-  openrouter: { label: 'OpenRouter', pattern: /^sk-or-v1-[0-9a-f]{64}$/ },
-  anthropic: { label: 'Anthropic', pattern: /^sk-ant-api[0-9]{2}-[0-9A-Za-z_-]{20,200}$/ },
-  tavily: { label: 'Tavily', pattern: /^tvly-[0-9A-Za-z_-]{16,200}$/ }
-};
-const LLM_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic'];
-const hasLlmKey = (keys) => Boolean(keys && LLM_KEY_NAMES.some((name) => keys[name]));
 
 const CSP = [
   "default-src 'self'",
@@ -67,6 +65,7 @@ const STATIC_FILES = new Map([
   ['/index.js', ['index.js', 'text/javascript; charset=utf-8']],
   ['/connect.js', ['connect.js', 'text/javascript; charset=utf-8']],
   ['/computer.js', ['computer.js', 'text/javascript; charset=utf-8']],
+  ['/local-folder.js', ['local-folder.js', 'text/javascript; charset=utf-8']],
   ['/vendor/simplewebauthn.js', ['vendor/simplewebauthn.umd.min.js', 'text/javascript; charset=utf-8']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]
 ]);
@@ -78,7 +77,8 @@ const DEFAULT_RATE_LIMITS = {
   pairing_start: { max: 20, windowMs: 10 * 60 * 1000 },
   pairing_token: { max: 400, windowMs: 10 * 60 * 1000 },
   pairing_approve: { max: 30, windowMs: 5 * 60 * 1000 },
-  ask: { max: 40, windowMs: 5 * 60 * 1000 }
+  ask: { max: 40, windowMs: 5 * 60 * 1000 },
+  test_key: { max: 30, windowMs: 5 * 60 * 1000 }
 };
 
 const fail = (statusCode, code, message) => {
@@ -134,7 +134,7 @@ const parseAiKeys = (raw) => {
     if (!rule.pattern.test(trimmed)) fail(400, 'invalid_ai_key', `That ${rule.label} key does not look valid.`);
     keys[name] = trimmed;
   }
-  return hasLlmKey(keys) ? keys : null;
+  return Object.keys(keys).length ? keys : null;
 };
 
 const isValidFileLabel = (file) => {
@@ -399,6 +399,7 @@ export function buildApp(options = {}) {
       audit(entry.userId, entry.deviceId, 'question.cancelled', { reason: outcome.reason });
     }
     entry.aiKeys = null;
+    entry.models = null;
     entry.resolve(outcome);
   }
 
@@ -479,7 +480,7 @@ export function buildApp(options = {}) {
 
   // ---------- Static pages ----------
 
-  app.get('/healthz', async () => ({ ok: true, time: Date.now() }));
+  app.get('/healthz', async () => ({ ok: true, time: Date.now(), serverKeys: Object.keys(config.serverKeys || {}) }));
 
   for (const [route, [fileName, contentType]] of STATIC_FILES) {
     app.get(route, async (request, reply) => {
@@ -1051,7 +1052,15 @@ export function buildApp(options = {}) {
       // stored and only kept in the in-memory outcome until the answer call finishes.
       const connectorKeys = parseAiKeys(body.aiKeys);
       const aiKeys = connectorKeys ? { ...(entry.aiKeys || {}), ...connectorKeys } : (entry.aiKeys || null);
-      settlePending(entry, { kind: 'allow', snippets, aiKeys });
+      // Model choices also ride along unsigned with an approved result, like keys.
+      let connectorModels = {};
+      if (body.models !== undefined && body.models !== null) {
+        const check = sanitizeModels(body.models);
+        if (check.error) fail(400, 'invalid_model', check.error);
+        connectorModels = check.models;
+      }
+      const answerModels = { ...(entry.models || {}), ...connectorModels };
+      settlePending(entry, { kind: 'allow', snippets, aiKeys, models: answerModels });
     } else {
       settlePending(entry, { kind: decision });
     }
@@ -1059,6 +1068,95 @@ export function buildApp(options = {}) {
   });
 
   // ---------- Computer chat ----------
+
+  app.post('/api/test-key', async (request, reply) => {
+    const user = requireUser(request);
+    limiter.take('test_key', user.id);
+    const body = asObject(request.body);
+    const provider = typeof body.provider === 'string' ? body.provider : '';
+    if (!Object.prototype.hasOwnProperty.call(AI_KEY_RULES, provider)) {
+      fail(400, 'invalid_provider', 'Choose a key type first.');
+    }
+    const key = typeof body.key === 'string' ? body.key.trim() : '';
+    if (!key || key.length > 300 || !AI_KEY_RULES[provider].pattern.test(key)) {
+      reply.send({ ok: false, message: `That ${AI_KEY_RULES[provider].label} key does not look valid. Check it and try again.` });
+      return;
+    }
+    let model = '';
+    if (MODEL_KEY_NAMES.includes(provider) && body.model !== undefined && body.model !== null && body.model !== '') {
+      const check = sanitizeModels({ [provider]: body.model });
+      if (check.error) fail(400, 'invalid_model', check.error);
+      model = check.models[provider] || '';
+    }
+    const result = await testProviderKey(provider, key, model, config, options.fetchImpl ? { fetchImpl: options.fetchImpl } : {});
+    reply.send(result);
+  });
+
+  // Browser folder mode: the page reads one folder locally, shows an Allow once preview, then
+  // sends only the approved snippets here for one answer. Nothing is stored or logged.
+  app.post('/api/computer/ask-local', async (request, reply) => {
+    const user = requireUser(request);
+    limiter.take('ask', user.id);
+    const body = asObject(request.body);
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (question.length < 1 || question.length > MAX_QUESTION_CHARS) {
+      fail(400, 'invalid_question', `Type a question between 1 and ${MAX_QUESTION_CHARS} characters.`);
+    }
+    if (CONTROL_CHARS.test(question) || question.includes('\u0000')) {
+      fail(400, 'invalid_question', 'The question contained unsupported characters.');
+    }
+    const rawSnippets = body.snippets;
+    if (!Array.isArray(rawSnippets)) fail(400, 'invalid_snippet', 'Snippets must be a list.');
+    if (rawSnippets.length === 0) fail(400, 'invalid_snippet', 'An approval must include at least one snippet.');
+    const snippets = [];
+    let totalChars = 0;
+    for (const raw of rawSnippets) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(400, 'invalid_snippet', 'A snippet was not in the expected format.');
+      const { file, text } = raw;
+      if (!isValidFileLabel(file)) fail(400, 'invalid_snippet', 'A snippet had an invalid file label.');
+      if (typeof text !== 'string' || text.length < 1 || text.length > MAX_SNIPPET_CHARS) {
+        fail(400, 'invalid_snippet', `Each snippet must be between 1 and ${MAX_SNIPPET_CHARS} characters.`);
+      }
+      if (CONTROL_CHARS.test(text)) fail(400, 'invalid_snippet', 'A snippet contained unsupported control characters.');
+      totalChars += text.length;
+      if (totalChars > MAX_TOTAL_SNIPPET_CHARS) {
+        fail(400, 'invalid_snippet', `The snippets were longer than ${MAX_TOTAL_SNIPPET_CHARS} characters in total.`);
+      }
+      if (snippets.length >= MAX_SNIPPETS) {
+        fail(400, 'invalid_snippet', `Too many snippets were sent. The limit is ${MAX_SNIPPETS}.`);
+      }
+      snippets.push({ file, text });
+    }
+    const folderLabel = typeof body.folderLabel === 'string' ? body.folderLabel.trim() : '';
+    if (folderLabel && !isValidFolderLabel(folderLabel)) fail(400, 'invalid_folder_label', 'The folder label was not valid.');
+    const suppliedKeys = parseAiKeys(body.aiKeys);
+    const effectiveKeys = { ...(config.serverKeys || {}), ...(suppliedKeys || {}) };
+    if (!hasLlmKey(effectiveKeys)) {
+      fail(400, 'missing_ai_key', 'Add your own AI key first (Gemini, Groq, OpenRouter, Anthropic or OpenAI). It stays in your browser only.');
+    }
+    const modelCheck = sanitizeModels(body.models);
+    if (modelCheck.error) fail(400, 'invalid_model', modelCheck.error);
+    audit(user.id, null, 'question.local_approved', { snippetCount: snippets.length, mode: 'browser' });
+    let answer;
+    try {
+      answer = await answerer.answer({ question, snippets, aiKeys: effectiveKeys, models: modelCheck.models });
+    } catch {
+      audit(user.id, null, 'question.local_ai_failed', { mode: 'browser' });
+      fail(502, 'ai_failed', 'The answer service could not be reached. The approved snippets were cleared.');
+    }
+    audit(user.id, null, 'question.answered', { provider: answer.provider || 'unknown', snippetCount: snippets.length, mode: 'browser' });
+    reply.send({
+      status: 'answered',
+      reply: answer.reply,
+      snippetCount: snippets.length,
+      mode: 'browser',
+      folderLabel,
+      provider: answer.provider || null,
+      model: answer.model || null,
+      usage: answer.usage || null,
+      costUsd: typeof answer.costUsd === 'number' ? answer.costUsd : null
+    });
+  });
 
   app.post('/api/computer/ask', async (request, reply) => {
     const user = requireUser(request);
@@ -1075,9 +1173,12 @@ export function buildApp(options = {}) {
     const device = db.prepare('SELECT * FROM devices WHERE id = ? AND user_id = ? AND revoked_at IS NULL').get(deviceId, user.id);
     if (!device) fail(404, 'device_not_found', 'That computer is not connected to your account. Pair it again or pick another computer.');
     const askerKeys = parseAiKeys(body.aiKeys);
-    if (body.aiKeys !== undefined && body.aiKeys !== null && !askerKeys) {
-      fail(400, 'missing_ai_key', 'Add your own AI key first (Gemini, Groq, OpenRouter or Anthropic). It stays in your browser only.');
+    if (body.aiKeys !== undefined && body.aiKeys !== null && !hasLlmKey({ ...(config.serverKeys || {}), ...(askerKeys || {}) })) {
+      fail(400, 'missing_ai_key', 'Add your own AI key first (Gemini, Groq, OpenRouter, Anthropic or OpenAI). It stays in your browser only.');
     }
+    const modelCheck = sanitizeModels(body.models);
+    if (modelCheck.error) fail(400, 'invalid_model', modelCheck.error);
+    const models = modelCheck.models;
 
     const requestId = randomId();
     const now = Date.now();
@@ -1089,6 +1190,7 @@ export function buildApp(options = {}) {
         deviceId: device.id,
         question,
         aiKeys: askerKeys,
+        models,
         createdAt: now,
         expiresAt,
         delivered: false,
@@ -1109,24 +1211,29 @@ export function buildApp(options = {}) {
       let snippets = outcome.snippets;
       let aiKeys = outcome.aiKeys;
       try {
-        if (!hasLlmKey(aiKeys)) {
+        const effectiveKeys = { ...(config.serverKeys || {}), ...(aiKeys || {}) };
+        if (!hasLlmKey(effectiveKeys)) {
           audit(user.id, device.id, 'question.ai_failed');
           if (!reply.raw.writableEnded) {
             reply.code(400).send({
-              error: 'No AI key was available for this answer. Add your Gemini, Groq, OpenRouter or Anthropic key on this device and try again. The approved snippets were cleared.',
+              error: 'No AI key was available for this answer. Add your Gemini, Groq, OpenRouter, Anthropic or OpenAI key on this device and try again. The approved snippets were cleared.',
               code: 'missing_ai_key'
             });
           }
           return;
         }
-        const answer = await answerer.answer({ question, snippets, aiKeys });
+        const answer = await answerer.answer({ question, snippets, aiKeys: effectiveKeys, models: outcome.models || models });
         audit(user.id, device.id, 'question.answered', { provider: answer.provider || 'unknown', snippetCount: snippets.length });
         if (!reply.raw.writableEnded) {
           reply.send({
             status: 'answered',
             reply: answer.reply,
             snippetCount: snippets.length,
-            device: { id: device.id, name: device.name }
+            device: { id: device.id, name: device.name },
+            provider: answer.provider || null,
+            model: answer.model || null,
+            usage: answer.usage || null,
+            costUsd: typeof answer.costUsd === 'number' ? answer.costUsd : null
           });
         }
       } catch {

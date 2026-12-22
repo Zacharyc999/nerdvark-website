@@ -14,6 +14,10 @@ export const TEST_GROQ_KEY = 'gsk_testgroqkey1234567890abcdefghijkl';
 export const TEST_OPENROUTER_KEY = `sk-or-v1-${'0123456789abcdef'.repeat(4)}`;
 export const TEST_ANTHROPIC_KEY = 'sk-ant-api03-TestAnthropicKey1234567890abcdefghij';
 export const TEST_TAVILY_KEY = 'tvly-testtavilykey1234567890abcdef';
+export const TEST_OPENAI_KEY = `${'sk'}-${'proj'}-TestOpenAIKey1234567890abcdefgh`;
+export const TEST_SERPER_KEY = 'ab'.repeat(20);
+export const TEST_EXA_KEY = 'exa-test-key-1234567890abcdef';
+export const TEST_FREEBUFF_KEY = 'fb-test-key-1234567890abcdef';
 export const TEST_AI_KEYS = { gemini: TEST_GEMINI_KEY };
 
 const b64u = (value) => Buffer.from(value).toString('base64url');
@@ -25,7 +29,8 @@ export const HIGH_LIMITS = {
   pairing_start: { max: 10000, windowMs: 60_000 },
   pairing_token: { max: 10000, windowMs: 60_000 },
   pairing_approve: { max: 10000, windowMs: 60_000 },
-  ask: { max: 10000, windowMs: 60_000 }
+  ask: { max: 10000, windowMs: 60_000 },
+  test_key: { max: 10000, windowMs: 60_000 }
 };
 
 export class VirtualAuthenticator {
@@ -145,14 +150,15 @@ export const makeFakeAi = ({ fail = false, reply = null } = {}) => {
   const calls = [];
   return {
     calls,
-    async answer({ question, snippets, aiKeys }) {
+    async answer({ question, snippets, aiKeys, models }) {
       calls.push({
         question,
         snippets: snippets.map((snippet) => ({ file: snippet.file, text: snippet.text })),
-        aiKeys: aiKeys ? { ...aiKeys } : null
+        aiKeys: aiKeys ? { ...aiKeys } : null,
+        models: models ? { ...models } : null
       });
       if (fail) throw new Error('fake AI failure');
-      if (!aiKeys || !['gemini', 'groq', 'openrouter', 'anthropic'].some((name) => aiKeys[name])) throw new Error('No AI key was provided for local research.');
+      if (!aiKeys || !['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'freebuff'].some((name) => aiKeys[name])) throw new Error('No AI key was provided for local research.');
       return {
         reply: reply || `Fake answer from ${snippets.length} local snippet${snippets.length === 1 ? '' : 's'}.`,
         provider: 'fake'
@@ -161,7 +167,7 @@ export const makeFakeAi = ({ fail = false, reply = null } = {}) => {
   };
 };
 
-export async function createTestHub({ env = {}, ai = undefined, rateLimits = null, configOverrides = {}, logger = false } = {}) {
+export async function createTestHub({ env = {}, ai = undefined, rateLimits = null, configOverrides = {}, logger = false, fetchImpl = undefined } = {}) {
   const config = loadConfig({
     HUB_ORIGIN: TEST_ORIGIN,
     DB_PATH: ':memory:',
@@ -171,6 +177,7 @@ export async function createTestHub({ env = {}, ai = undefined, rateLimits = nul
   const app = buildApp({
     config,
     ai: ai || makeFakeAi(),
+    ...(fetchImpl ? { fetchImpl } : {}),
     rateLimits: rateLimits ? { ...HIGH_LIMITS, ...rateLimits } : HIGH_LIMITS,
     logger
   });

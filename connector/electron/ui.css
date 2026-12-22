@@ -528,3 +528,63 @@ button.secondary:hover:not(:disabled) {
     flex-basis: 100%;
   }
 }
+
+/* Keys, guide, models and daily-use controls */
+.row.gap {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sample-row,
+.updates-row {
+  margin-top: 0.55rem;
+}
+.key-buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+.key-buttons button {
+  white-space: nowrap;
+  padding-left: 0.7rem;
+  padding-right: 0.7rem;
+}
+.guide-box {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 0.65rem 0.8rem;
+  margin: 0.6rem 0 0.9rem;
+  background: #faf8f2;
+}
+.guide-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--brand);
+}
+.guide-steps {
+  margin: 0.55rem 0;
+  padding-left: 1.25rem;
+  font-size: 0.88rem;
+}
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin: 0.5rem 0;
+}
+.guide-table th,
+.guide-table td {
+  border: 1px solid var(--line);
+  padding: 0.35rem 0.45rem;
+  text-align: left;
+  vertical-align: top;
+}
+.guide-table th {
+  background: var(--soft);
+  color: var(--brand);
+}
+.error-text {
+  color: var(--danger);
+}

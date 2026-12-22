@@ -1,3 +1,5 @@
+import { getServerKeys } from './ai-keys.js';
+
 const toPositiveInt = (value, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
@@ -30,7 +32,11 @@ export function loadConfig(env = process.env) {
     groqModel: env.GROQ_MODEL || 'openai/gpt-oss-20b',
     openrouterModel: env.OPENROUTER_MODEL || 'openrouter/auto',
     anthropicModel: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+    openaiModel: env.OPENAI_MODEL || 'gpt-6.1-terra',
+    freebuffModel: env.FREEBUFF_MODEL || env.FREE_BUFF_MODEL || 'deepseek/deepseek-v4-flash-fast',
+    serverKeys: getServerKeys(env),
     aiTimeoutMs: toPositiveInt(env.AI_TIMEOUT_MS, 30000),
+    keyTestTimeoutMs: toPositiveInt(env.KEY_TEST_TIMEOUT_MS, 12000),
     requestTtlMs: toPositiveInt(env.REQUEST_TTL_MS, 120000),
     connectorPollMaxMs: toPositiveInt(env.CONNECTOR_POLL_MAX_MS, 25000),
     pairingTtlMs: toPositiveInt(env.PAIRING_TTL_MS, 10 * 60 * 1000),

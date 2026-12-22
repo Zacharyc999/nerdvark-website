@@ -9,6 +9,7 @@ files:
   - src/**/*
   - package.json
 win:
+  artifactName: Nerdvark-Connector-Setup-${version}.${ext}
   target:
     - nsis
   icon: electron/assets/icon.png
@@ -19,3 +20,22 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   runAfterFinish: false
+mac:
+  artifactName: Nerdvark-Connector-${version}-${arch}.${ext}
+  category: public.app-category.productivity
+  icon: electron/assets/icon-1024.png
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  target:
+    - dmg
+    - zip
+linux:
+  artifactName: Nerdvark-Connector-${version}-${arch}.${ext}
+  icon: electron/assets/icon-1024.png
+  category: Utility
+  maintainer: Nerdvark
+  synopsis: Read-only local folder helper for Nerdvark Hub
+  description: Nerdvark Connector searches one allowed folder read-only and asks Allow once or Deny before sharing any snippet with your Hub.
+  target:
+    - AppImage
+    - deb

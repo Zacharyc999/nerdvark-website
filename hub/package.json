@@ -1,6 +1,6 @@
 {
   "name": "nerdvark-hub",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Nerdvark Hub: optional passkey accounts, computer pairing, and local snippet research.",
   "type": "module",
@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "backup": "node src/backup-cli.js"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^14.2.0",

@@ -126,12 +126,48 @@
           <h3 id="chat-keys-title">Settings / Keys</h3>
           <button class="chat-keys-done" id="chat-keys-done" type="button">Done</button>
         </div>
-        <p class="chat-keys-intro">Use your own AI keys. Add Gemini, Groq, OpenRouter or Anthropic to chat, and Exa or Tavily for web search. They stay in this browser only and go with each question to make that one answer. The server does not save or log them.</p>
+        <p class="chat-keys-intro">Use your own AI keys, or the keys this site already has ready. Add Gemini, Groq, OpenRouter, Anthropic or OpenAI to chat, and Exa, Tavily or Serper for web search. Your keys stay in this browser only and go with each question to make that one answer. The server does not save or log them.</p>
+        <p class="chat-server-keys" id="chat-server-keys" role="status" hidden></p>
+        <div class="chat-guide" id="chat-guide">
+          <p class="chat-guide-title">New here? Set up in 3 steps.</p>
+          <ol class="chat-guide-steps">
+            <li><strong>Pick one provider.</strong> Choose one below. A key from any answer provider turns chat on; more keys add fallbacks.</li>
+            <li><strong>Get a key.</strong> Open the provider page, create a key and copy it.</li>
+            <li><strong>Test, then save.</strong> Paste it in the matching field, press <strong>Test</strong>, then <strong>Save keys</strong>.</li>
+          </ol>
+          <div class="chat-guide-pick" role="group" aria-label="Choose a provider to start">
+            <button type="button" class="chat-guide-btn" data-guide-provider="gemini" aria-pressed="true">Gemini</button>
+            <button type="button" class="chat-guide-btn" data-guide-provider="groq" aria-pressed="false">Groq</button>
+            <button type="button" class="chat-guide-btn" data-guide-provider="openrouter" aria-pressed="false">OpenRouter</button>
+            <button type="button" class="chat-guide-btn" data-guide-provider="anthropic" aria-pressed="false">Anthropic</button>
+            <button type="button" class="chat-guide-btn" data-guide-provider="openai" aria-pressed="false">OpenAI</button>
+          </div>
+          <p class="chat-guide-tip" id="chat-guide-tip"></p>
+          <a class="chat-key-get chat-guide-link" id="chat-guide-link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
+          <details class="chat-guide-tiers">
+            <summary>Compare free plans</summary>
+            <table>
+              <thead><tr><th>Provider</th><th>Free plan</th><th>Use for</th></tr></thead>
+              <tbody>
+                <tr><td>Gemini</td><td>Free tier for several models; limits vary by model</td><td>Answers and web search</td></tr>
+                <tr><td>Groq</td><td>Free plan with daily limits per model</td><td>Fast answers and search</td></tr>
+                <tr><td>OpenRouter</td><td>Models with a <code>:free</code> suffix: 50 requests a day, 1,000 after a $10 top-up</td><td>Answers, many models</td></tr>
+                <tr><td>Anthropic</td><td>No free tier; pay as you go</td><td>Answers and web search</td></tr>
+                <tr><td>OpenAI</td><td>No published free tier; pay as you go</td><td>Answers and web search</td></tr>
+                <tr><td>Exa</td><td>$10 credits a month (about 2,500 Lite searches)</td><td>Web search</td></tr>
+                <tr><td>Tavily</td><td>1,000 credits a month</td><td>Web search</td></tr>
+                <tr><td>Serper</td><td>2,500 queries at signup</td><td>Web search</td></tr>
+              </tbody>
+            </table>
+            <p class="chat-guide-footnote">Plans checked December 2026. Limits can change. A search key only adds web results; it does not turn chat on by itself.</p>
+          </details>
+        </div>
         <form id="chat-keys-form" novalidate>
           <div class="chat-key-field">
             <label for="key-gemini">Gemini key</label>
             <div class="chat-key-row">
               <input id="key-gemini" data-key-input="gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza or AQ.)">
+              <button class="chat-key-test" type="button" data-test-key="gemini">Test</button>
               <button class="chat-key-remove" type="button" data-remove-key="gemini">Remove key</button>
             </div>
           </div>
@@ -139,6 +175,7 @@
             <label for="key-groq">Groq key (fallback)</label>
             <div class="chat-key-row">
               <input id="key-groq" data-key-input="groq" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Groq key (starts with gsk_)">
+              <button class="chat-key-test" type="button" data-test-key="groq">Test</button>
               <button class="chat-key-remove" type="button" data-remove-key="groq">Remove key</button>
             </div>
           </div>
@@ -146,6 +183,7 @@
             <label for="key-openrouter">OpenRouter key</label>
             <div class="chat-key-row">
               <input id="key-openrouter" data-key-input="openrouter" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your OpenRouter key (starts with sk-or-v1-)">
+              <button class="chat-key-test" type="button" data-test-key="openrouter">Test</button>
               <button class="chat-key-remove" type="button" data-remove-key="openrouter">Remove key</button>
             </div>
           </div>
@@ -153,13 +191,23 @@
             <label for="key-anthropic">Anthropic key</label>
             <div class="chat-key-row">
               <input id="key-anthropic" data-key-input="anthropic" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Anthropic key (starts with sk-ant-api)">
+              <button class="chat-key-test" type="button" data-test-key="anthropic">Test</button>
               <button class="chat-key-remove" type="button" data-remove-key="anthropic">Remove key</button>
+            </div>
+          </div>
+          <div class="chat-key-field">
+            <label for="key-openai">OpenAI key</label>
+            <div class="chat-key-row">
+              <input id="key-openai" data-key-input="openai" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your OpenAI key (starts with sk-)">
+              <button class="chat-key-test" type="button" data-test-key="openai">Test</button>
+              <button class="chat-key-remove" type="button" data-remove-key="openai">Remove key</button>
             </div>
           </div>
           <div class="chat-key-field">
             <label for="key-exa">Exa key (optional)</label>
             <div class="chat-key-row">
               <input id="key-exa" data-key-input="exa" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Exa key (optional)">
+              <button class="chat-key-test" type="button" data-test-key="exa">Test</button>
               <button class="chat-key-remove" type="button" data-remove-key="exa">Remove key</button>
             </div>
           </div>
@@ -167,9 +215,42 @@
             <label for="key-tavily">Tavily key (web search)</label>
             <div class="chat-key-row">
               <input id="key-tavily" data-key-input="tavily" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Tavily key (starts with tvly-)">
+              <button class="chat-key-test" type="button" data-test-key="tavily">Test</button>
               <button class="chat-key-remove" type="button" data-remove-key="tavily">Remove key</button>
             </div>
           </div>
+          <div class="chat-key-field">
+            <label for="key-serper">Serper key (web search)</label>
+            <div class="chat-key-row">
+              <input id="key-serper" data-key-input="serper" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Serper key (40 letters or numbers)">
+              <button class="chat-key-test" type="button" data-test-key="serper">Test</button>
+              <button class="chat-key-remove" type="button" data-remove-key="serper">Remove key</button>
+            </div>
+          </div>
+          <details class="chat-models" id="chat-models">
+            <summary>Model choices (optional)</summary>
+            <p class="chat-models-hint">Leave a field blank to use the provider default. Model names can use letters, numbers, dots, dashes, underscores, slashes and colons. Press Test with a key to check a model.</p>
+            <div class="chat-key-field">
+              <label for="model-gemini">Gemini model</label>
+              <input id="model-gemini" data-model-input="gemini" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: gemini-3.5-flash-lite">
+            </div>
+            <div class="chat-key-field">
+              <label for="model-groq">Groq model</label>
+              <input id="model-groq" data-model-input="groq" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: openai/gpt-oss-20b">
+            </div>
+            <div class="chat-key-field">
+              <label for="model-openrouter">OpenRouter model</label>
+              <input id="model-openrouter" data-model-input="openrouter" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: openrouter/auto">
+            </div>
+            <div class="chat-key-field">
+              <label for="model-anthropic">Anthropic model</label>
+              <input id="model-anthropic" data-model-input="anthropic" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: claude-sonnet-5-5">
+            </div>
+            <div class="chat-key-field">
+              <label for="model-openai">OpenAI model</label>
+              <input id="model-openai" data-model-input="openai" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Default: gpt-6.1-terra">
+            </div>
+          </details>
           <p class="chat-key-message" id="chat-key-message" role="status" hidden></p>
           <div class="chat-keys-actions">
             <button class="btn btn-primary chat-keys-save" type="submit">Save keys</button>
@@ -177,9 +258,12 @@
             <a class="chat-key-get" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a Groq key</a>
             <a class="chat-key-get" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key</a>
             <a class="chat-key-get" href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener noreferrer">Get an Anthropic key</a>
+            <a class="chat-key-get" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get an OpenAI key</a>
+            <a class="chat-key-get" href="https://dashboard.exa.ai" target="_blank" rel="noopener noreferrer">Get an Exa key</a>
             <a class="chat-key-get" href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Get a Tavily key</a>
+            <a class="chat-key-get" href="https://serper.dev" target="_blank" rel="noopener noreferrer">Get a Serper key</a>
           </div>
-          <p class="chat-keys-note" id="chat-keys-note">Saved on this device only. Keys are never stored on the server.</p>
+          <p class="chat-keys-note" id="chat-keys-note">Saved on this device only. Keys are never stored on the server. Testing a key makes one small request to that provider.</p>
         </form>
       </section>
 
@@ -193,7 +277,7 @@
             <button class="chat-chip" type="button" data-prompt="How do you research an answer and check your sources?">How do you research?</button>
           </div>
           <div class="chat-setup" id="chat-setup" hidden>
-            <p><strong>Add your own AI key to chat.</strong> Paste a Gemini, Groq, OpenRouter or Anthropic key under Keys. Add Exa or Tavily if you want web search. Keys stay in this browser only, and there is no shared site key.</p>
+            <p><strong>Add your own AI key to chat.</strong> Paste a Gemini, Groq, OpenRouter, Anthropic or OpenAI key under Keys. Add Exa, Tavily or Serper if you want web search. Keys stay in this browser only.</p>
             <div class="chat-setup-actions">
               <button class="chat-setup-btn" id="chat-setup-keys" type="button">Open Keys</button>
               <a class="chat-key-get" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
@@ -238,6 +322,12 @@
     keysDone: $('#chat-keys-done'),
     keyInputs: $$('[data-key-input]'),
     keyRemoves: $$('[data-remove-key]'),
+    keyTests: $$('[data-test-key]'),
+    modelInputs: $$('[data-model-input]'),
+    serverKeys: $('#chat-server-keys'),
+    guideButtons: $$('[data-guide-provider]'),
+    guideTip: $('#chat-guide-tip'),
+    guideLink: $('#chat-guide-link'),
     keyMessage: $('#chat-key-message'),
     setup: $('#chat-setup'),
     setupKeys: $('#chat-setup-keys')
@@ -252,17 +342,31 @@
   const ERROR_MESSAGE = 'Nerdvark could not answer just now. Please try again in a moment.';
   const HEALTH_NOTE = 'Chat is not available right now. Please try again soon.';
   const KEY_STORE = 'nerdvark.chat.keys';
+  const MODEL_STORE = 'nerdvark.chat.models';
   const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
   const KEY_RULES = {
     gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/, hint: 'It should start with AIza or AQ.', empty: 'Paste your Gemini key (starts with AIza or AQ.)', saved: SAVED_PLACEHOLDER },
     groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER },
     openrouter: { label: 'OpenRouter', pattern: /^sk-or-v1-[0-9a-f]{64}$/, hint: 'It should start with sk-or-v1- and have 64 lowercase letters or numbers after it.', empty: 'Paste your OpenRouter key (starts with sk-or-v1-)', saved: SAVED_PLACEHOLDER },
     anthropic: { label: 'Anthropic', pattern: /^sk-ant-api[0-9]{2}-[0-9A-Za-z_-]{20,200}$/, hint: 'It should start with sk-ant-api (not an admin key).', empty: 'Paste your Anthropic key (starts with sk-ant-api)', saved: SAVED_PLACEHOLDER },
+    openai: { label: 'OpenAI', pattern: /^sk-(?!admin-)(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,200}$/, hint: 'It should start with sk- (not an admin key).', empty: 'Paste your OpenAI key (starts with sk-)', saved: SAVED_PLACEHOLDER },
     exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/, hint: 'Check the key and try again.', empty: 'Paste your Exa key (optional)', saved: SAVED_PLACEHOLDER },
-    tavily: { label: 'Tavily', pattern: /^tvly-[0-9A-Za-z_-]{16,200}$/, hint: 'It should start with tvly-.', empty: 'Paste your Tavily key (starts with tvly-)', saved: SAVED_PLACEHOLDER }
+    tavily: { label: 'Tavily', pattern: /^tvly-[0-9A-Za-z_-]{16,200}$/, hint: 'It should start with tvly-.', empty: 'Paste your Tavily key (starts with tvly-)', saved: SAVED_PLACEHOLDER },
+    serper: { label: 'Serper', pattern: /^[0-9a-fA-F]{40}$/, hint: 'It should be 40 letters or numbers (hex).', empty: 'Paste your Serper key (40 letters or numbers)', saved: SAVED_PLACEHOLDER }
   };
   const KEY_NAMES = Object.keys(KEY_RULES);
-  const LLM_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic'];
+  const LLM_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic', 'openai'];
+  const SERVER_LLM_KEY_NAMES = [...LLM_KEY_NAMES, 'freebuff'];
+  const MODEL_KEY_NAMES = ['gemini', 'groq', 'openrouter', 'anthropic', 'openai'];
+  const MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
+  const PROVIDER_LABELS = { gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI', freebuff: 'Freebuff API', exa: 'Exa', tavily: 'Tavily', serper: 'Serper' };
+  const GUIDE_PROVIDERS = {
+    gemini: { url: 'https://aistudio.google.com/app/apikey', link: 'Get a free Gemini key', tip: 'Gemini has a free tier for several models. Use it for answers and web search.' },
+    groq: { url: 'https://console.groq.com/keys', link: 'Get a Groq key', tip: 'Groq has a free plan with daily limits. It makes fast answers and fallbacks.' },
+    openrouter: { url: 'https://openrouter.ai/keys', link: 'Get an OpenRouter key', tip: 'OpenRouter gives one key for many models, with some free models.' },
+    anthropic: { url: 'https://platform.claude.com/keys/api-keys', link: 'Get an Anthropic key', tip: 'Anthropic is pay as you go. Create an API key, not an admin key.' },
+    openai: { url: 'https://platform.openai.com/api-keys', link: 'Get an OpenAI key', tip: 'OpenAI is pay as you go. Create a project key that can use the Responses API.' }
+  };
   const MAX_HISTORY = 10;
   const MAX_HISTORY_CHARS = 15000;
   const MAX_INPUT_HEIGHT = 120;
@@ -273,7 +377,8 @@
     messages: [],
     busy: false,
     ready: false,
-    serviceOk: false
+    serviceOk: false,
+    serverKeys: []
   };
   let lastTrigger = null;
 
@@ -303,8 +408,36 @@
     }
   };
 
+  const loadStoredModels = () => {
+    const models = {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(MODEL_STORE) || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const name of MODEL_KEY_NAMES) {
+          const value = typeof parsed[name] === 'string' ? parsed[name].trim() : '';
+          if (value && MODEL_NAME_PATTERN.test(value)) models[name] = value;
+        }
+      }
+    } catch {
+      return {};
+    }
+    return models;
+  };
+
+  const storeModels = (models) => {
+    try {
+      if (Object.keys(models).length) window.localStorage.setItem(MODEL_STORE, JSON.stringify(models));
+      else window.localStorage.removeItem(MODEL_STORE);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   let storedKeys = loadStoredKeys();
-  const hasAnyKey = () => LLM_KEY_NAMES.some((name) => Boolean(storedKeys[name]));
+  let storedModels = loadStoredModels();
+  const hasServerLlmKey = () => chat.serverKeys.some((name) => SERVER_LLM_KEY_NAMES.includes(name));
+  const hasAnyKey = () => LLM_KEY_NAMES.some((name) => Boolean(storedKeys[name])) || hasServerLlmKey();
 
   const inlineFormat = (value) => value
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -456,6 +589,12 @@
       : '';
     const body = assistant && !options.error ? formatReply(text) : `<p>${escapeHtml(text)}</p>`;
     article.innerHTML = `<div class="chat-meta">${avatar}<span>${assistant ? 'Nerdvark' : 'You'}</span>${tag}</div><div class="chat-bubble">${body}</div>`;
+    if (assistant && !options.error && options.answerMeta) {
+      const metaLine = document.createElement('p');
+      metaLine.className = 'chat-answer-meta';
+      metaLine.textContent = options.answerMeta;
+      article.appendChild(metaLine);
+    }
     if (assistant && !options.error) addResearch(article, options);
     chatEls.log.appendChild(article);
     scrollMessageIntoView(article);
@@ -500,6 +639,33 @@
       if (input) input.placeholder = saved ? KEY_RULES[name].saved : KEY_RULES[name].empty;
       if (remove) remove.disabled = !saved;
     }
+    for (const input of chatEls.modelInputs) {
+      input.value = storedModels[input.dataset.modelInput] || '';
+    }
+    const serverNames = chat.serverKeys.filter((name) => SERVER_LLM_KEY_NAMES.includes(name)).map((name) => PROVIDER_LABELS[name] || name);
+    if (chatEls.serverKeys) {
+      chatEls.serverKeys.hidden = serverNames.length === 0;
+      chatEls.serverKeys.textContent = serverNames.length
+        ? `This site already has a key ready: ${serverNames.join(', ')}. You can chat now, or add your own key below.`
+        : '';
+    }
+  };
+
+  let guideProvider = 'gemini';
+  const selectGuideProvider = (name) => {
+    const guide = GUIDE_PROVIDERS[name];
+    if (!guide) return;
+    guideProvider = name;
+    chatEls.guideButtons.forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.guideProvider === name));
+    });
+    if (chatEls.guideTip) chatEls.guideTip.textContent = guide.tip;
+    if (chatEls.guideLink) {
+      chatEls.guideLink.href = guide.url;
+      chatEls.guideLink.textContent = guide.link;
+    }
+    const input = chatEls.keyInputs.find((item) => item.dataset.keyInput === name);
+    if (input) input.focus({ preventScroll: true });
   };
 
   const setKeysOpen = (open) => {
@@ -626,7 +792,11 @@
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify({ messages: buildHistory(), keys: { ...storedKeys } })
+        body: JSON.stringify({
+          messages: buildHistory(),
+          keys: { ...storedKeys },
+          ...(Object.keys(storedModels).length ? { models: { ...storedModels } } : {})
+        })
       });
 
       let data = null;
@@ -651,8 +821,21 @@
       const suggestionsHtml = cleanSuggestionHtml(data.searchSuggestions);
       const researched = data.researched === true || sources.length > 0;
       const researchUnavailable = data.researchUnavailable === true;
+      const metaParts = [];
+      if (typeof data.provider === 'string' && data.provider) {
+        const label = PROVIDER_LABELS[data.provider] || data.provider;
+        metaParts.push(`Answered by ${label}${typeof data.model === 'string' && data.model ? ` (${data.model})` : ''}`);
+      }
+      if (typeof data.costUsd === 'number' && Number.isFinite(data.costUsd)) {
+        const cost = data.costUsd;
+        const shown = cost === 0 ? '$0.00' : (cost < 0.001 ? `$${cost.toFixed(6)}` : (cost < 0.1 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(2)}`));
+        metaParts.push(`rough cost ~${shown}`);
+      } else if (data.usage && Number.isFinite(data.usage.inputTokens) && Number.isFinite(data.usage.outputTokens)) {
+        metaParts.push(`${Math.round(data.usage.inputTokens + data.usage.outputTokens)} tokens`);
+      }
+      const answerMeta = metaParts.join(' · ');
       chat.messages.push({ role: 'assistant', content: reply });
-      addMessage('assistant', reply, { researched, sources, suggestionsHtml, researchUnavailable });
+      addMessage('assistant', reply, { researched, sources, suggestionsHtml, researchUnavailable, answerMeta });
     } catch (error) {
       pending.remove();
       const message = error instanceof TypeError ? ERROR_MESSAGE : (error.message || ERROR_MESSAGE);
@@ -720,19 +903,100 @@
       next[name] = value;
       changed = true;
     }
-    if (!changed) {
+    const nextModels = { ...storedModels };
+    let modelsChanged = false;
+    for (const input of chatEls.modelInputs) {
+      const name = input.dataset.modelInput;
+      const value = input.value.trim();
+      if (value) {
+        if (!MODEL_NAME_PATTERN.test(value)) {
+          setKeyMessage('Model names can only use letters, numbers, dots, dashes, underscores, slashes and colons (100 characters or fewer).', true);
+          input.focus();
+          return;
+        }
+        if (nextModels[name] !== value) {
+          nextModels[name] = value;
+          modelsChanged = true;
+        }
+      } else if (nextModels[name]) {
+        delete nextModels[name];
+        modelsChanged = true;
+      }
+    }
+    if (!changed && !modelsChanged) {
       setKeyMessage(hasAnyKey() ? 'No new key was entered. Paste a key to replace a saved one, or use Remove key.' : 'Paste at least one key first.', true);
       return;
     }
-    if (!storeKeys(next)) {
+    if (changed && !storeKeys(next)) {
       setKeyMessage('This browser would not save the keys. Check that site storage is allowed and try again.', true);
       return;
     }
+    if (modelsChanged && !storeModels(nextModels)) {
+      setKeyMessage('This browser would not save the model choices. Check that site storage is allowed and try again.', true);
+      return;
+    }
     storedKeys = next;
+    storedModels = nextModels;
     chatEls.keyInputs.forEach((input) => { input.value = ''; });
     refreshKeyUi();
     applyReadiness();
     setKeyMessage('Saved on this device only.', false);
+  });
+
+  const testKey = async (name, button) => {
+    const rule = KEY_RULES[name];
+    if (!rule) return;
+    const input = chatEls.keyInputs.find((item) => item.dataset.keyInput === name);
+    const typed = input ? input.value.trim() : '';
+    const key = typed || storedKeys[name] || '';
+    if (!key) {
+      setKeyMessage(storedKeys[name] ? `Could not read the saved ${rule.label} key. Paste it again to test it.` : `Paste your ${rule.label} key first, then press Test.`, true);
+      if (input) input.focus();
+      return;
+    }
+    if (!rule.pattern.test(key)) {
+      setKeyMessage(`That ${rule.label} key does not look valid. ${rule.hint}`, true);
+      if (input) input.focus();
+      return;
+    }
+    const modelInput = chatEls.modelInputs.find((item) => item.dataset.modelInput === name);
+    const model = modelInput ? modelInput.value.trim() : '';
+    if (model && !MODEL_NAME_PATTERN.test(model)) {
+      setKeyMessage('Model names can only use letters, numbers, dots, dashes, underscores, slashes and colons.', true);
+      if (modelInput) modelInput.focus();
+      return;
+    }
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Testing…';
+    setKeyMessage(`Checking your ${rule.label} key…`, false);
+    try {
+      const response = await fetch('/api/test-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ provider: name, key, model })
+      });
+      let data = null;
+      try { data = await response.json(); } catch { data = null; }
+      const ok = Boolean(response.ok && data && data.ok === true);
+      const message = data && typeof data.message === 'string' && data.message.trim()
+        ? data.message.trim()
+        : (ok ? `${rule.label} key works.` : `${rule.label} key check failed. Try again.`);
+      setKeyMessage(message, !ok);
+    } catch {
+      setKeyMessage(`Could not check your ${rule.label} key. Check your connection and try again.`, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  };
+
+  chatEls.keyTests.forEach((button) => {
+    button.addEventListener('click', () => testKey(button.dataset.testKey, button));
+  });
+
+  chatEls.guideButtons.forEach((button) => {
+    button.addEventListener('click', () => selectGuideProvider(button.dataset.guideProvider));
   });
 
   chatEls.keyRemoves.forEach((button) => {
@@ -767,9 +1031,12 @@
       if (!response.ok) throw new Error('Health check failed');
       const data = await response.json();
       chat.serviceOk = data?.chat === true;
+      chat.serverKeys = Array.isArray(data?.serverKeys) ? data.serverKeys.filter((name) => typeof name === 'string') : [];
+      refreshKeyUi();
       applyReadiness();
     } catch {
       chat.serviceOk = false;
+      chat.serverKeys = [];
       applyReadiness();
     } finally {
       window.clearTimeout(timer);
@@ -779,6 +1046,7 @@
   addGreeting();
   autoGrow();
   updateStarters();
+  if (chatEls.guideTip) chatEls.guideTip.textContent = GUIDE_PROVIDERS[guideProvider].tip;
   refreshKeyUi();
   setBusy(false);
   checkHealth();

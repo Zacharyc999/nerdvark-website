@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../../hub/src/app.js';
 import { loadConfig } from '../../hub/src/config.js';
-import { HIGH_LIMITS, TEST_ANTHROPIC_KEY, TEST_GEMINI_KEY, TEST_GROQ_KEY, TEST_OPENROUTER_KEY, TEST_TAVILY_KEY, createDirectSession, makeFakeAi, sleep } from '../../hub/test/helpers.js';
+import { HIGH_LIMITS, TEST_ANTHROPIC_KEY, TEST_EXA_KEY, TEST_GEMINI_KEY, TEST_GROQ_KEY, TEST_OPENAI_KEY, TEST_OPENROUTER_KEY, TEST_SERPER_KEY, TEST_TAVILY_KEY, createDirectSession, makeFakeAi, sleep } from '../../hub/test/helpers.js';
 import { Connector, ConnectorError } from '../src/connector.js';
 import { HubApi, HubApiError } from '../src/api.js';
 import { loadStateFile, saveStateFile } from '../src/state-file.js';
@@ -295,7 +295,10 @@ test('connector sends AI keys only with an allow_once result, drops unknown fiel
         groq: TEST_GROQ_KEY,
         openrouter: TEST_OPENROUTER_KEY,
         anthropic: TEST_ANTHROPIC_KEY,
-        tavily: TEST_TAVILY_KEY
+        openai: TEST_OPENAI_KEY,
+        exa: TEST_EXA_KEY,
+        tavily: TEST_TAVILY_KEY,
+        serper: TEST_SERPER_KEY
       }
     },
     api,
@@ -306,16 +309,19 @@ test('connector sends AI keys only with an allow_once result, drops unknown fiel
 
   const allowed = await connector.handleRequest({ requestId: 'req-allow-1', question: 'When is the launch date?', expiresAt: Date.now() + 60_000 });
   assert.equal(allowed.decision, 'allow_once');
-  const allKeys = { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY, openrouter: TEST_OPENROUTER_KEY, anthropic: TEST_ANTHROPIC_KEY, tavily: TEST_TAVILY_KEY };
+  const allKeys = { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY, openrouter: TEST_OPENROUTER_KEY, anthropic: TEST_ANTHROPIC_KEY, openai: TEST_OPENAI_KEY, exa: TEST_EXA_KEY, tavily: TEST_TAVILY_KEY, serper: TEST_SERPER_KEY };
   assert.deepEqual(sent[0].aiKeys, allKeys);
+  assert.equal('models' in sent[0], false, 'no model choice is sent before one is stored');
 
   const denied = await connector.handleRequest({ requestId: 'req-deny-1', question: 'DENY the launch date?', expiresAt: Date.now() + 60_000 });
   assert.equal(denied.decision, 'deny');
   assert.equal('aiKeys' in sent[1], false, 'deny results must never carry AI keys');
 
   connector.setAiKeys({ gemini: TEST_GEMINI_KEY, unknown: 'not-a-key' });
+  connector.setModels({ gemini: 'gemini-2.5-flash-lite', openai: 'bad model' });
   await connector.handleRequest({ requestId: 'req-allow-2', question: 'Tell me the launch date.', expiresAt: Date.now() + 60_000 });
   assert.deepEqual(sent[2].aiKeys, { gemini: TEST_GEMINI_KEY });
+  assert.deepEqual(sent[2].models, { gemini: 'gemini-2.5-flash-lite' });
 
   connector.setAiKeys({});
   await connector.handleRequest({ requestId: 'req-allow-3', question: 'Tell me the launch date again.', expiresAt: Date.now() + 60_000 });
@@ -367,6 +373,7 @@ test('signed decisions are verified over real HTTP: tampering is rejected and a 
     expiresAt,
     snippets,
     aiKeys: { groq: TEST_GROQ_KEY },
+    models: { gemini: 'gemini-2.5-flash-lite' },
     signature: sign('allow_once', snippets)
   };
   assert.equal(good.signature, connector.state ? good.signature : null);
@@ -390,6 +397,7 @@ test('signed decisions are verified over real HTTP: tampering is rejected and a 
   assert.equal(hub.ai.calls.length, 1);
   assert.deepEqual(hub.ai.calls[0].snippets, snippets);
   assert.deepEqual(hub.ai.calls[0].aiKeys, { groq: TEST_GROQ_KEY });
+  assert.deepEqual(hub.ai.calls[0].models, { gemini: 'gemini-2.5-flash-lite' });
   assert.equal(JSON.stringify(asked.data).includes(TEST_GROQ_KEY), false);
 
   await assert.rejects(

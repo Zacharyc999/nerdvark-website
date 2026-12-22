@@ -9,7 +9,7 @@ Local, read-only helper that connects **one folder** on a Windows 10/11 computer
 - At most **4 snippets**, **600 characters each**, **1,500 characters total**, from at most **3 files**. Each snippet is one matching line, whitespace-normalised and clipped with ellipses when long.
 - Common secrets are redacted before preview: private key blocks are removed as a whole, and passwords, API keys, bearer/basic tokens, common key formats and 13–19 digit numbers become `[redacted]`. This is pattern-based best effort; the preview shows exactly what would be sent.
 - Snippets exist only in memory while the window is open and are cleared after the signed decision is sent.
-- The user's own Gemini, Groq, OpenRouter or Anthropic API key (plus an optional Tavily key for web search) is stored encrypted with Electron `safeStorage` (DPAPI on Windows) in `secrets.json`. Keys never go into `config.json`, the CLI state file, logs, status events or the audit log. They are sent only with an `allow_once` result, and the Hub keeps them in memory for that one answer.
+- The user's own Gemini, Groq, OpenRouter, Anthropic or OpenAI API key (plus optional Exa, Tavily or Serper search keys) is stored encrypted with Electron `safeStorage` in `secrets.json`. Keys never go into `config.json`, the CLI state file, logs, status events or the audit log. They are sent only with an `allow_once` result, and the Hub keeps them in memory for that one answer. Optional model choices travel the same way, and answers show a rough cost estimate.
 
 ## What was reworked, and why
 
@@ -27,7 +27,10 @@ The build environment is Linux with no display, no Wine and no Windows runner. T
 | `src/signer.js` | Ed25519 device keys and canonical approval signing. |
 | `src/api.js` | Hub HTTP client (no redirects, JSON only, bearer device token, abort/timeout support). |
 | `src/connector.js` | Pairing, long-poll loop, heartbeat, request handling, error/retry logic. |
-| `src/ai-keys.js` | Basic key format checks for Gemini (`AIza` or `AQ.`), Groq, OpenRouter, Anthropic and Tavily, status booleans and merge helpers; shared by the core, IPC handlers and CLI. |
+| `src/ai-keys.js` | Key and model format checks for Gemini (`AIza` or `AQ.`), Groq, OpenRouter, Anthropic, OpenAI, Exa, Tavily and Serper, status booleans and merge helpers; shared by the core, IPC handlers and CLI. |
+| `src/key-test.js` | One-request live key check for each provider; never returns the key. |
+| `src/updates.js` | GitHub release check and safe platform asset picker. |
+| `src/sample-folder.js` | Creates three small plain-text notes for a quick first question. |
 | `src/state-file.js` | CLI state file with mode 0600; never writes AI keys and strips any found on load. |
 | `cli.js` | Headless harness with an interactive `Allow once` / `Deny` text prompt. Used for local testing on any OS. |
 | `electron/main.js` | Electron main process: tray, status window, pairing, approval windows, run loop. |
@@ -37,7 +40,8 @@ The build environment is Linux with no display, no Wine and no Windows runner. T
 | `electron/status.html`, `status.js`, `ui.css` | Local status, pairing and Settings / Keys window. |
 | `electron/approval.html`, `approval.js`, `ui.css` | Local Allow once / Deny window. |
 | `electron/assets/` | Generated tray and app icons (PNG). |
-| `electron-builder.yml` | Windows NSIS installer configuration. |
+| `electron-builder.yml` | Build configuration for Windows NSIS, macOS DMG/ZIP and Linux AppImage/DEB. |
+| `electron/assets/icon-1024.png` | 1024×1024 app icon for macOS and Linux builds. |
 | `package-lock.json` | Locked Electron and electron-builder versions for repeatable installs. |
 | `test/` | Node tests for search, signing, state encryption, and live-Hub integration. |
 
@@ -58,7 +62,7 @@ node cli.js pair --hub http://localhost:8787 --name "Test PC" --folder /path/to/
 node cli.js run --folder /path/to/one/folder --gemini-key YOUR_GEMINI_KEY
 ```
 
-- `run` accepts `--gemini-key KEY`, `--groq-key KEY`, `--openrouter-key KEY`, `--anthropic-key KEY` and an optional `--tavily-key KEY`. At least one answer key (Gemini, Groq, OpenRouter or Anthropic) is required; a Tavily key alone is rejected. Keys are used for that run only, stay in memory, and are never written to the state file. Without a key the connector still pairs and approves, but the Hub reports that no AI key was available for the answer.
+- `run` accepts `--gemini-key KEY`, `--groq-key KEY`, `--openrouter-key KEY`, `--anthropic-key KEY`, `--openai-key KEY` and optional `--exa-key KEY`, `--tavily-key KEY`, `--serper-key KEY`. It also accepts `--gemini-model NAME`, `--groq-model NAME`, `--openrouter-model NAME`, `--anthropic-model NAME` and `--openai-model NAME`. At least one answer key is required; a search key alone is rejected. Keys and models are used for that run only, stay in memory, and are never written to the state file. Without a key the connector still pairs and approves, but the Hub reports that no AI key was available for the answer.
 - `node cli.js status` shows hub URL, computer name, folder, paired yes/no, device ID and a key fingerprint. It never prints the private key, device token or AI keys.
 - State defaults to `%APPDATA%\nerdvark-connector\state.json` on Windows, or `~/.config/nerdvark-connector/state.json` elsewhere; override with `--state FILE` or `NERDVARK_CONNECTOR_STATE`.
 - `run` prints each question and its snippets locally and asks: type `allow` and press Enter to Allow once, or press Enter to Deny. There is no always-allow shortcut.
@@ -78,9 +82,9 @@ The Electron binary downloads on the first `electron` command.
 Expected flow on Windows 10/11:
 
 1. Status window opens. Enter the Hub address and a computer name, then **Choose folder…** and pick exactly one folder. That folder is stored locally; only its base name (the folder label) is sent to the Hub.
-2. In **Settings / Keys**, paste your own answer key (Gemini, Groq, OpenRouter or Anthropic) and an optional Tavily key for web search, then press **Save keys**. Keys are checked for basic format, stored encrypted with `safeStorage` (DPAPI on Windows), and shown as "Saved on this device only". **Remove key** deletes a saved key. Without a saved answer key, questions can still be approved, but the Hub has no key to write the answer.
+2. In **Settings / Keys**, paste your own answer key (Gemini, Groq, OpenRouter, Anthropic or OpenAI) and optional Exa, Tavily or Serper search keys. Press **Test** to check a key (the page test button only sends the typed or saved key to the provider; it does not save it), optionally set model names under **Model choices**, then press **Save keys and models**. Keys are checked for basic format, stored encrypted with `safeStorage`, and shown as "Saved on this device only". **Remove key** deletes a saved key. Without a saved answer key, questions can still be approved, but the Hub may have no key to write the answer. Use **Create and use a sample folder** to try three ready-made notes.
 3. Press **Pair this computer**. The app generates an Ed25519 key pair, asks the Hub for a pairing code, displays the code, and opens the Hub approval page in the default browser. Approve it while signed in to your account.
-4. The status window shows **Paired** and **Running**. The app stays in the system tray when the window is closed; use the tray menu to quit.
+4. The status window shows **Paired** and **Running**. The app stays in the system tray when the window is closed. The tray menu has status, Open Nerdvark Connector, Open Hub, Start when I sign in, Check for updates and Quit. Starting when you sign in is on by default and starts the app hidden in the tray. The connector pauses while the computer sleeps and reconnects when it wakes. The Status panel has **Check for updates** and **Download update**; downloads open the matching GitHub release asset in your browser (the app is not code-signed).
 5. When a question arrives, a new always-on-top window opens with **Deny** focused. It shows the computer name, folder label, question, request expiry countdown and every snippet. **Allow once** sends only those snippets plus your AI key (so the Hub can write one answer); **Deny**, Escape, or closing the window sends `deny` with no snippets and no key. The Allow button is disabled if the request expires. Pressing Enter never approves unless the Allow once button itself has focus.
 6. If the computer is disconnected from the Hub account, the next poll/heartbeat returns 401 and the app stops, clears the device token, shows the status window and asks you to pair again. Saved AI keys stay encrypted on the computer.
 
@@ -108,9 +112,20 @@ The workflow in `.github/workflows/connector-windows.yml` runs on `windows-lates
 2. Runs `npm run test:electron` against the unpackaged app.
 3. Runs `npm run dist:win` to build the NSIS installer.
 4. Installs the installer silently (`/S`) and runs `--smoke-test` on the installed executable.
-5. Uploads the installer as the `nerdvark-connector-windows-setup` artifact.
+5. Checks Desktop and Start Menu shortcuts, reinstalls the installer (upgrade/reinstall check), then runs the installed-app smoke test again, uninstalls silently and checks the app and shortcuts are removed.
+6. Uploads the installer as the `nerdvark-connector-windows-setup` artifact.
 
-The installer is not code signed, so Windows may show a SmartScreen warning. It uses the 256×256 PNG icon; a multi-size `.ico` is not included yet. The workflow is verified on a `windows-latest` runner: connector checks, unpackaged Electron smoke, NSIS build, silent install, installed-app smoke and installer upload all pass.
+The installer is not code signed, so Windows may show a SmartScreen warning. It uses the 256×256 PNG icon; a multi-size `.ico` is not included yet. The workflow is verified on a `windows-latest` runner for the 0.1.0 build; the 0.2.0 run adds the shortcut, reinstall and uninstall checks recorded in `DEPLOYMENT.md`.
+
+### macOS and Linux builds
+
+```bash
+cd connector
+npm run dist:mac     # on macOS: DMG + ZIP for x64 and arm64
+npm run dist:linux   # on Linux: AppImage + DEB for x64
+```
+
+`electron-builder.yml` uses `electron/assets/icon-1024.png` for macOS and Linux. Builds are unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`). `.github/workflows/connector-desktop.yml` runs connector tests, the unpackaged Electron smoke test, builds, a packaged-app smoke test (mounted `.app` on macOS, extracted AppImage under `xvfb-run` on Linux), checks the files and uploads artifacts. The desktop workflow was added in 0.2.0; check `DEPLOYMENT.md` for its run result.
 
 ## Local search rules
 
@@ -132,7 +147,7 @@ Redaction examples covered by tests: `password = "…"`, `db_password=…`, `api
 2. The connector polls `POST /api/devices/pair/token` every 1.5 s (configurable in code/tests) until `{status:"approved", token, deviceId, deviceName}` or an expiry/consumed error. The token is returned once and stored locally.
 3. `POST /api/devices/heartbeat` every 20 s with `{folderLabel}`; `POST /api/devices/poll` is a long-poll (server holds it up to 25 s) that returns `{request:{requestId, question, expiresAt}}` or `{request:null}`.
 4. On a request: search locally. No matches → sign and submit `no_matches` with `[]`. Otherwise show the local approval window. `allow_once` sends exactly the snippets shown; any other answer, window close or error sends `deny` with `[]`.
-5. `POST /api/connector/results` with `{requestId, decision, expiresAt, snippets, signature}` and, on `allow_once` only, `aiKeys: { gemini?, groq?, openrouter?, anthropic?, tavily? }` from the encrypted store. `expiresAt` is 120 s from signing; the Hub also enforces the original request TTL and accepts result expiry up to 15 minutes ahead. Keys are not part of the signature and are never stored, logged or audited; the Hub holds them in memory for that one answer and drops them when the answer finishes.
+5. `POST /api/connector/results` with `{requestId, decision, expiresAt, snippets, signature}` and, on `allow_once` only, `aiKeys: { gemini?, groq?, openrouter?, anthropic?, openai?, exa?, tavily?, serper? }` from the encrypted store plus optional unsigned `models: { gemini?, groq?, openrouter?, anthropic?, openai? }`. `expiresAt` is 120 s from signing; the Hub also enforces the original request TTL and accepts result expiry up to 15 minutes ahead. Keys are not part of the signature and are never stored, logged or audited; the Hub holds them in memory for that one answer and drops them when the answer finishes.
 
 Signature (Ed25519, base64url, SPKI DER public key registered at pairing):
 
@@ -154,13 +169,13 @@ Tests need no install in `connector/` (Node built-ins only) but they import the 
 - `test/search.test.js` — allowed extensions, blocked names/dirs, symlinks, read-only behavior, caps, clipping, 1,500-total drop rule, redaction (including private key blocks), stopwords/stemming/boundaries, binary/large files, scan-limit truncation, folder guard, whitespace normalisation.
 - `test/signer.test.js` — Ed25519 key generation, canonical signing, cross-verification with the Hub verifier, tamper checks, malformed signatures.
 - `test/state.test.js` — CLI state round-trip and permissions, SecureStore config/secrets split with fake encryption (including AI keys), corrupt secrets and unavailable encryption, AI key format checks and merge rules, CLI state never writing or loading AI keys, Hub API URL and error handling.
-- `test/connector.test.js` — live local Hub over HTTP: pairing, state persistence, allow / deny / no_matches / non-exact answer / approver error / redaction, online heartbeat, snippet-free and key-free status/state/audit, AI key sent only with `allow_once` and dropped when absent, device revocation stopping the loop, signed-result tampering over HTTP, pairing cancellation and error cases.
+- `test/connector.test.js` — live local Hub over HTTP: pairing, state persistence, allow / deny / no_matches / non-exact answer / approver error / redaction, online heartbeat, snippet-free and key-free status/state/audit, AI keys and model choices sent only with `allow_once` and dropped when absent, device revocation stopping the loop, signed-result tampering over HTTP, pairing cancellation and error cases.
+- `test/extras.test.js` — live key-test requests with mocked providers (no real keys), GitHub release update checks and safe asset picking, and sample folder file creation.
 
 ## Not verified here
 
-- The Windows GitHub Actions workflow passes on `windows-latest` (connector tests, unpackaged Electron smoke, NSIS build, silent install, installed-app smoke and installer upload); the run is recorded in `DEPLOYMENT.md`.
-- A real interactive Windows 10/11 install, tray menu, keyboard/DPI behavior, upgrade/uninstall, sleep/resume and network-change behavior were not manually exercised.
-- Real Windows DPAPI `safeStorage` is covered by the workflow's Electron smoke test, which passed on the Windows runner; the local Linux smoke uses the Linux `safeStorage` backend.
-- A real Windows folder picker and Windows junction handling (folder containment is tested on Linux; the search test creates a junction on Windows when permitted).
-- Code signing (the installer is unsigned) and auto-update (not implemented).
-- Windows Firewall/proxy behavior for outbound HTTPS (the connector only makes outbound requests; it opens no listening port).
+- The Windows GitHub Actions workflow passes on `windows-latest` (connector tests, unpackaged Electron smoke, NSIS build, silent install, installed-app smoke and installer upload); the run is recorded in `DEPLOYMENT.md`. The 0.2.0 run also checks shortcuts, reinstall and uninstall.
+- The macOS and Linux workflows and real installers are built and smoke-tested on GitHub runners; a manual install on a real Mac or Linux desktop, a real tray icon, launch-at-login, and sleep/resume were not manually exercised here.
+- Real Windows DPAPI / macOS Keychain / Linux keyring `safeStorage` behavior depends on the OS; the local Linux smoke uses whatever `safeStorage` backend the host offers and skips secret storage checks when none is available.
+- Code signing is not set up (installers are unsigned), and updates are downloaded manually through the browser rather than installed in place.
+- Live provider calls with real keys are mocked in tests; no real keys are stored in this repo or sent by CI.
