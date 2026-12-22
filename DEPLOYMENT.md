@@ -1895,9 +1895,8 @@ These match `hub-desktop/README.md` Parts A–I:
    permission **Account → Cloudflare Pages → Edit**; copy the token and the account ID.
 7. **GitHub Actions secrets:** in `Zacharyc999/nerdvark-website` → Settings → Secrets and variables →
    Actions, add `CLOUDFLARE_API_TOKEN` (token from step 6) and `CLOUDFLARE_ACCOUNT_ID` (account ID
-   from step 6). Optional: in the `nerdvark-site` Pages project → Settings → Variables and Secrets
-   (Production), add `GEMINI_API_KEY`, `GROQ_API_KEY`, and any other provider keys you want as
-   server-side fallback keys; visitors' own keys work without them.
+   from step 6). Do not add AI keys to the `nerdvark-site` Pages project. The Worker ignores server
+   keys and uses only the key each visitor saves in the site's Settings / Keys panel.
 8. **First Pages deploy:** Actions → **Site (Cloudflare Pages)** → Run workflow → `main`. Wait for
    green, then check `https://nerdvark-site.pages.dev/` and `/api/health`. The workflow runs Worker
    tests and site build tests before deploying.
