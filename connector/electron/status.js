@@ -21,6 +21,8 @@
   let snapshot = null;
   let formDirty = false;
   let modelsDirty = false;
+  let localDirty = false;
+  let localModels = [];
   let updateResult = null;
 
   function formatTime(ms) {
@@ -45,6 +47,45 @@
     box.className = `message ${isError ? 'error' : 'info'}`;
   }
 
+  function showLocalMessage(text, isError) {
+    const box = $('local-ollama-message');
+    box.textContent = text || '';
+    box.hidden = !text;
+    box.className = `message ${isError ? 'error' : 'info'}`;
+  }
+
+  function renderLocalForm() {
+    const saved = (snapshot && snapshot.localModel) || { enabled: false, model: '' };
+    const list = localModels.slice();
+    if (saved.model && !list.includes(saved.model)) list.unshift(saved.model);
+    const select = $('local-ollama-model');
+    const enabledBox = $('local-ollama-enabled');
+    const previous = select.value;
+    select.textContent = '';
+    if (!list.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'Press Check Ollama first';
+      select.appendChild(option);
+      select.disabled = true;
+      enabledBox.checked = false;
+      enabledBox.disabled = true;
+      return;
+    }
+    for (const model of list) {
+      const option = document.createElement('option');
+      option.value = model;
+      option.textContent = model;
+      select.appendChild(option);
+    }
+    select.disabled = Boolean(snapshot && snapshot.busy);
+    if (previous && list.includes(previous)) select.value = previous;
+    else if (saved.model && list.includes(saved.model)) select.value = saved.model;
+    else select.value = list[0];
+    enabledBox.disabled = Boolean(snapshot && snapshot.busy) || !select.value;
+    if (!localDirty) enabledBox.checked = Boolean(saved.enabled && saved.model === select.value);
+  }
+
   function setUpdateStatus(text, isError) {
     $('update-status').textContent = text || '';
     $('update-status').classList.toggle('error-text', Boolean(isError));
@@ -56,6 +97,95 @@
     const available = Boolean(update.available);
     $('open-update').hidden = !available;
     if (available) $('open-update').dataset.url = update.downloadUrl || update.releaseUrl || '';
+  }
+
+  function formatLogTime(ms) {
+    try {
+      return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch {
+      return 'time unknown';
+    }
+  }
+
+  function showActivityMessage(text, isError) {
+    const box = $('activity-message');
+    box.textContent = text || '';
+    box.hidden = !text;
+    box.className = `message ${isError ? 'error' : 'info'}`;
+  }
+
+  function logTitle(row) {
+    if (row.kind === 'pairing') return 'Pairing started';
+    if (row.kind === 'background') return 'Polls and heartbeats';
+    if (row.decision === 'allow_once') return row.fields?.localReply ? 'Allow once: local Ollama answer (signed)' : 'Allow once (signed result)';
+    if (row.decision === 'deny') return 'Deny (signed result)';
+    if (row.decision === 'no_matches') return 'No matches (signed result)';
+    return 'Signed result';
+  }
+
+  function renderActivityLog(rows) {
+    const list = $('activity-list');
+    const empty = $('activity-empty');
+    if (!list) return;
+    list.textContent = '';
+    const items = Array.isArray(rows) ? rows.slice().reverse() : [];
+    empty.hidden = items.length > 0;
+    for (const row of items) {
+      const item = document.createElement('li');
+      item.className = 'log-item';
+      const head = document.createElement('div');
+      head.className = 'log-head';
+      const title = document.createElement('strong');
+      title.textContent = logTitle(row);
+      const meta = document.createElement('span');
+      meta.className = 'log-meta';
+      const bytes = row.kind === 'background'
+        ? `${row.count || 1} event${(row.count || 1) === 1 ? '' : 's'} · ${row.bodyBytes || 0} bytes total`
+        : `${row.bodyBytes || 0} bytes sent`;
+      meta.textContent = `${formatLogTime(row.at)} · ${bytes}`;
+      head.append(title, meta);
+      item.appendChild(head);
+      const addLine = (text, className = 'log-line') => {
+        if (!text) return;
+        const line = document.createElement('p');
+        line.className = className;
+        line.textContent = text;
+        item.appendChild(line);
+      };
+      if (row.kind === 'pairing') {
+        addLine(`Computer: ${row.fields?.deviceName || '(not set)'} · Folder label: ${row.fields?.folderLabel || '(not set)'}`);
+      } else if (row.kind === 'background') {
+        addLine(`One rolling row for background polls and heartbeats. Last: ${row.fields?.lastEndpoint === 'heartbeat' ? 'heartbeat' : 'poll'}.`);
+      } else {
+        if (Array.isArray(row.files) && row.files.length) addLine(`Files: ${row.files.join(', ')}`);
+        if (row.decision !== 'allow_once') addLine('No snippets and no AI key were sent.');
+        if (Array.isArray(row.snippets) && row.snippets.length) {
+          for (const snippet of row.snippets) {
+            addLine(`Snippet from ${snippet.file}:`, 'log-label');
+            const pre = document.createElement('pre');
+            pre.className = 'log-snippet';
+            pre.textContent = snippet.text;
+            item.appendChild(pre);
+          }
+        }
+        if (row.fields?.localReply) {
+          addLine(`Local model answer (${row.fields.localReply.model || 'local model'}):`, 'log-label');
+          const pre = document.createElement('pre');
+          pre.className = 'log-snippet';
+          pre.textContent = row.fields.localReply.reply || '';
+          item.appendChild(pre);
+          if (row.fields.localReply.usage) addLine(`${row.fields.localReply.usage.inputTokens || 0} in / ${row.fields.localReply.usage.outputTokens || 0} out tokens · cost $0.00`);
+        }
+        if (row.fields?.models && Object.keys(row.fields.models).length) {
+          addLine(`Model choices sent: ${Object.entries(row.fields.models).map(([name, value]) => `${name}=${value}`).join(', ')}`);
+        }
+        if (row.keyNote) {
+          addLine(row.keyNote, 'log-key-note');
+        }
+        addLine('Signature hidden');
+      }
+      list.appendChild(item);
+    }
   }
 
   function render() {
@@ -132,8 +262,110 @@
       runningStatus.className = 'status-line';
     }
     $('activity').textContent = snapshot.lastEvent || '';
+    $('local-ollama-check').disabled = Boolean(snapshot.busy);
+    $('local-ollama-save').disabled = Boolean(snapshot.busy);
+    renderLocalForm();
+    renderActivityLog(snapshot.activityLog || []);
     if (!updateResult && snapshot.update) showUpdate(snapshot.update);
   }
+
+  $('activity-refresh').addEventListener('click', async () => {
+    const button = $('activity-refresh');
+    button.disabled = true;
+    try {
+      const result = await bridge.getActivityLog();
+      if (!result || !result.ok) {
+        showActivityMessage((result && result.error) || 'Could not read the receipt log.', true);
+        return;
+      }
+      renderActivityLog(result.rows || []);
+      if (snapshot) snapshot.activityLog = result.rows || [];
+      showActivityMessage('Receipt log refreshed from this computer.', false);
+    } catch {
+      showActivityMessage('Could not read the receipt log.', true);
+    } finally {
+      button.disabled = Boolean(snapshot && snapshot.busy);
+    }
+  });
+
+  $('activity-clear').addEventListener('click', async () => {
+    if (!window.confirm('Clear the receipt log on this computer? This cannot be undone. It never affects the Hub.')) return;
+    const button = $('activity-clear');
+    button.disabled = true;
+    try {
+      const result = await bridge.clearActivityLog();
+      if (!result || !result.ok) {
+        showActivityMessage((result && result.error) || 'Could not clear the receipt log.', true);
+        return;
+      }
+      renderActivityLog([]);
+      if (snapshot) snapshot.activityLog = [];
+      showActivityMessage(`Receipt log cleared on this computer. ${result.cleared || 0} row${(result.cleared || 0) === 1 ? '' : 's'} removed.`, false);
+    } catch {
+      showActivityMessage('Could not clear the receipt log.', true);
+    } finally {
+      button.disabled = Boolean(snapshot && snapshot.busy);
+    }
+  });
+
+  $('local-ollama-check').addEventListener('click', async () => {
+    const button = $('local-ollama-check');
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Checking\u2026';
+    showLocalMessage('Checking Ollama at http://127.0.0.1:11434\u2026', false);
+    try {
+      const result = await bridge.checkOllama();
+      if (result && result.ok) {
+        localModels = Array.isArray(result.models) ? result.models : [];
+        localDirty = false;
+        renderLocalForm();
+        showLocalMessage(result.message || 'Ollama is running on this computer.', false);
+      } else {
+        localModels = [];
+        localDirty = false;
+        renderLocalForm();
+        showLocalMessage((result && result.message) || 'Could not reach Ollama at http://127.0.0.1:11434. Check that Ollama is running and try again.', true);
+      }
+    } catch {
+      showLocalMessage('Could not check Ollama. Check that it is running on this computer and try again.', true);
+    } finally {
+      button.textContent = original;
+      button.disabled = Boolean(snapshot && snapshot.busy);
+    }
+  });
+
+  $('local-ollama-model').addEventListener('change', () => {
+    localDirty = true;
+  });
+
+  $('local-ollama-enabled').addEventListener('change', () => {
+    localDirty = true;
+  });
+
+  $('local-ollama-save').addEventListener('click', async () => {
+    const model = $('local-ollama-model').value;
+    const enabled = $('local-ollama-enabled').checked;
+    if (enabled && !model) {
+      showLocalMessage('Press Check Ollama and choose a model before turning on Use Ollama on this computer.', true);
+      return;
+    }
+    const button = $('local-ollama-save');
+    button.disabled = true;
+    try {
+      const result = await bridge.saveLocalModel({ enabled, model });
+      if (!result || !result.ok) {
+        showLocalMessage((result && result.error) || 'Could not save the local model choice.', true);
+        return;
+      }
+      if (snapshot) snapshot.localModel = result.localModel || { enabled: false, model: '' };
+      localDirty = false;
+      renderLocalForm();
+      showLocalMessage(enabled ? 'Saved on this computer only. Ollama is used after you press Allow once.' : 'Saved. Ollama is off; answers use your AI keys.', false);
+    } finally {
+      button.disabled = Boolean(snapshot && snapshot.busy);
+    }
+  });
 
   $('choose-folder').addEventListener('click', async () => {
     showFolderMessage('', false);

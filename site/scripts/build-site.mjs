@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { writeAnswerLibrary } from './generate-answers.mjs';
 
 export const SITE_ROOT_FILES = [
   '404.html',
@@ -9,9 +10,9 @@ export const SITE_ROOT_FILES = [
   'guided-flows.js',
   'index.html',
   'key-guides.js',
+  'model-prices.json',
   'quick-answers.js',
   'robots.txt',
-  'sitemap.xml',
   'styles.css'
 ];
 
@@ -74,6 +75,20 @@ export async function buildSite({ root = SITE_ROOT, outDir = path.join(root, 'di
   await assertRegularFile(workerSource, WORKER_SOURCE);
   await fs.copyFile(workerSource, path.join(building, WORKER_OUTPUT));
   files.push(WORKER_OUTPUT);
+
+  const extraPages = [];
+  const safetySource = path.join(root, 'safety.html');
+  try {
+    const safetyStat = await fs.lstat(safetySource);
+    if (safetyStat.isSymbolicLink() || !safetyStat.isFile()) throw new Error('safety.html must be a regular file.');
+    await fs.mkdir(path.join(building, 'safety'), { recursive: true });
+    await fs.copyFile(safetySource, path.join(building, 'safety', 'index.html'));
+    extraPages.push({ path: '/safety/', lastmod: '2026-12-22' });
+  } catch (error) {
+    if (error && error.code !== 'ENOENT') throw error;
+  }
+
+  await writeAnswerLibrary({ root, outDir: building, extraPages });
 
   const collected = [];
   const collect = async (directory, prefix = '') => {

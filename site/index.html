@@ -7,13 +7,13 @@
   <meta name="description" content="Nerdvark is the live AI agent that digs deeper and shows its work. Ask a question from any page — no sign-up. Research, code and messy questions welcome.">
   <meta name="theme-color" content="#f3eee2">
   <meta name="color-scheme" content="light">
-  <link rel="canonical" href="https://nerdvark-zh4cle.freebuff.site/">
+  <link rel="canonical" href="https://nerdvark.com/">
   <meta property="og:site_name" content="Nerdvark">
   <meta property="og:title" content="Nerdvark — Digs deeper. Shows its work.">
   <meta property="og:description" content="Curiosity in. Clarity out. Ask Nerdvark a live question and get an answer that shows its work.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://nerdvark-zh4cle.freebuff.site/">
-  <meta property="og:image" content="https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png">
+  <meta property="og:url" content="https://nerdvark.com/">
+  <meta property="og:image" content="https://nerdvark.com/assets/share/nerdvark-share.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -21,7 +21,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Nerdvark — Digs deeper. Shows its work.">
   <meta name="twitter:description" content="Curiosity in. Clarity out. Ask Nerdvark a live question and get an answer that shows its work.">
-  <meta name="twitter:image" content="https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png">
+  <meta name="twitter:image" content="https://nerdvark.com/assets/share/nerdvark-share.png">
   <meta name="twitter:image:alt" content="Nerdvark — Digs deeper. Shows its work.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -102,6 +102,8 @@
         <nav class="nav-links" aria-label="Primary">
           <a href="#method">Method</a>
           <a href="#rules">Your rules</a>
+          <a href="/answers/">Answers</a>
+          <a href="/safety/">Safety</a>
           <a href="#faq">Questions</a>
         </nav>
         <button class="nav-cta" type="button" data-chat-open>
@@ -330,23 +332,23 @@
         <div class="faq-list" data-reveal>
           <details class="faq-item" open>
             <summary><span>Is the chat a real AI?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>Yes. Press any “Ask Nerdvark” button and a live chat opens. A real AI model writes the reply — nothing is scripted. Live answers can still be wrong, so check anything important. You do not need an account. If the site has its own key ready, you can ask right away. Otherwise open Settings / Keys in the chat (the key icon in the chat header), or press the key icon beside the message box for a provider picker and step-by-step setup guides, then paste your own AI key — Gemini, Groq, OpenRouter, Anthropic or OpenAI — and add Exa, Tavily or Serper if you want extra web search. You can also press Test in Settings / Keys to check a key before you save it. Your keys stay in your browser only and are sent with each question for that one answer.</p></div>
+            <div class="faq-answer"><p>Yes. A live AI model writes each reply, and you can check the source and cost. <a href="/answers/faq-ai-real/">Read the full answer</a>.</p></div>
           </details>
           <details class="faq-item">
             <summary><span>What makes Nerdvark different from a chatbot?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>A chatbot answers. Nerdvark works in a loop: it digs into the context, makes a plan, uses tools, checks the result and only then reports back. You see the steps and the proof, not just a confident paragraph.</p></div>
+            <div class="faq-answer"><p>It follows a visible method: read, plan, act and check. <a href="/answers/faq-different/">Read the full answer</a>.</p></div>
           </details>
           <details class="faq-item">
             <summary><span>What stops Nerdvark from going off-script?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>A short tool list, a sandbox and your permission slip. Nerdvark can read files, run tests and work in a scratch copy. Editing your files, sending messages, spending money or touching live systems needs your say-so. You can stop, steer or rewind file edits at any point.</p></div>
+            <div class="faq-answer"><p>It works in a scratch copy and asks before edits, spending or sending. <a href="/answers/faq-rules/">Read the full answer</a>.</p></div>
           </details>
           <details class="faq-item">
             <summary><span>What does “checked” actually mean?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>It depends on the job. For code: tests and a run in real browsers. For research: sources with dates and page numbers. For plans: dates that trace back to the original messages. If proof is missing, it goes under “Left open for you”. The web chat on this site can search the web and list its sources, but it cannot open your files or run tests.</p></div>
+            <div class="faq-answer"><p>It means tests for code, sources for research and dates for plans. <a href="/answers/faq-checked/">Read the full answer</a>.</p></div>
           </details>
           <details class="faq-item">
             <summary><span>What is Nerdvark not good for?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>Anything that needs a license, a final signature or a real-world leap of faith. Nerdvark is a careful assistant, not your lawyer, doctor or accountant. It shows its work so a human can make the call.</p></div>
+            <div class="faq-answer"><p>Jobs that need a licence, a signature or a real-world risk. <a href="/answers/faq-not-good-for/">Read the full answer</a>.</p></div>
           </details>
         </div>
       </div>
@@ -392,6 +394,8 @@
         <nav class="footer-links" aria-label="Footer">
           <a href="#method">Method</a>
           <a href="#rules">Your rules</a>
+          <a href="/answers/">Answers</a>
+          <a href="/safety/">Safety</a>
           <a href="#faq">Questions</a>
           <button class="footer-link-btn" type="button" data-chat-open>Ask Nerdvark</button>
         </nav>

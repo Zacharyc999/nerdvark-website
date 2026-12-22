@@ -73,6 +73,8 @@ Environment variables can be placed in `hub/server/.env` (`npm start` loads it w
 | `SITE_GITHUB_API_URL` | `https://api.github.com` | GitHub API base URL for Site Updates. |
 | `SITE_GITHUB_TOKEN` | unset | Fine-grained GitHub token for Site Updates, passed only to the Hub child process by Hub desktop. The Hub never stores it. |
 | `SITE_UPDATES_PREVIEW_TTL_MS` | `600000` | How long an upload preview stays in memory (10 minutes). |
+| `SITE_MISSES_URL` | `https://nerdvark.com` | Public site base URL that stores anonymous missed questions. |
+| `MISSES_ADMIN_TOKEN` | unset | Shared secret for the site's missed-question admin routes. Must match `MISSES_ADMIN_TOKEN` on the Cloudflare Pages project. Leave unset to show “Not connected”. |
 
 Passkeys are tied to the origin and RP ID. If you change `HUB_ORIGIN` (for example when testing through a preview URL), use the exact URL shown in the browser and set `RP_ID` to that hostname. Existing passkeys for another origin will not work there.
 
@@ -87,8 +89,9 @@ Every new account is a normal `user` account. The first signup does **not** beco
 Passkey-only sign-in stays the same for owners (no password, no email). A recovery code still works as the account recovery path.
 
 - **Admin page:** `GET /admin` serves `admin.html` only to an owner session. Logged-out visitors are sent to `/?next=%2Fadmin`; normal accounts get `403` with no admin data. The response sends `X-Robots-Tag: noindex, nofollow, noarchive` and `Cache-Control: no-store`, and the page has a `robots` noindex meta tag. No public page links to `/admin`; the **Owner admin** button is added on the account page by JavaScript only when `/api/me` returns `role: "owner"`.
-- **Admin API (owner only):** `GET /api/admin/overview`; `POST /api/admin/recheck/options` and `/api/admin/recheck/verify`; `PATCH /api/admin/settings`; `DELETE /api/admin/users/:id`; `DELETE /api/admin/devices/:id`; `POST /api/admin/data/delete` with `scope` `login_events` or `revoked_devices`.
+- **Admin API (owner only):** `GET /api/admin/overview`; `POST /api/admin/recheck/options` and `/api/admin/recheck/verify`; `PATCH /api/admin/settings`; `DELETE /api/admin/users/:id`; `DELETE /api/admin/devices/:id`; `POST /api/admin/data/delete` with `scope` `login_events` or `revoked_devices`; `GET /api/admin/misses` and `DELETE /api/admin/misses` (proxied to the public site's anonymous missed-question store with `SITE_MISSES_URL` + Bearer `MISSES_ADMIN_TOKEN`).
 - **Passkey re-check:** changing settings, removing a user or device, and deleting data need a recent passkey check. Confirm with a passkey on the admin page; the check is tied to the current session and expires after `ADMIN_RECHECK_TTL_MS` (default 5 minutes). Without a fresh check these routes return `403 recheck_required`. Signing out or ending the session clears it.
+- **Missed questions:** the admin page has a “Missed questions — last 7 days” card showing anonymous questions the site's free answers could not match (count and last-asked time, no names, accounts or IP addresses). The site stores them in Cloudflare D1 (variable `MISSES_DB`, schema `site/migrations/0001_missed_questions.sql`). If `SITE_MISSES_URL` or `MISSES_ADMIN_TOKEN` is missing, the card says “Not connected” and the rest of the Hub keeps working. Clearing needs a fresh passkey re-check and is written to the admin action log as `admin.misses_cleared` with the deleted count.
 - **Settings:** the owner can close new signups (`registrationOpen`), close new computer connections (`pairingOpen`), and set `maxDevicesPerUser` (1–20, default 10). These limits are enforced on signup options/verify and on pairing start/approve/token.
 - **Logs:** every admin action is stored in `admin_actions` with time, admin username, action, target, device label and IP. Each sign-in is stored in `login_events`; the first sign-in for an account on a browser/device key is marked `newDevice` in the admin page. The browser keeps a random device key in `localStorage` and sends a readable device label; API clients without these fall back to the User-Agent. The admin page shows the user list, device list, settings, recent sign-ins (new devices flagged) and the admin action log.
 - **Rate limits:** login keeps its IP and per-username limits; admin requests are limited per IP and per owner, passkey re-check prompts are limited per owner, and mutating admin actions have their own per-owner limit.
@@ -115,7 +118,7 @@ Only run one Hub process per SQLite file. Sessions, pairing codes, device tokens
 - `/` — create an account with a passkey, sign in, use a recovery code, see connected computers, manage passkeys, regenerate recovery codes, read the audit log, delete the account.
 - `/connect?code=XXXX-XXXX` — sign in and approve one connector pairing. The user code expires after 10 minutes and can be approved once.
 - `/computer` — save up to 8 keys (Gemini, Groq, OpenRouter, Anthropic, OpenAI plus Exa, Tavily and Serper search keys) in Settings / Keys, test them, choose optional models, see a server-key readiness note, and use guided setup plus a free-plan table. Ask a connected computer, or switch to **A folder in this browser** to read a local folder in the tab, review the snippets, and press Allow once. Answers show provider, model, tokens and a rough cost estimate.
-- `/admin` — owner-only admin page (noindex, no public links): user list, device list, Hub settings, new-device sign-ins, data deletion, and the admin action log. Normal accounts get `403`.
+- `/admin` — owner-only admin page (noindex, no public links): user list, device list, missed questions (last 7 days), Hub settings, new-device sign-ins, data deletion, and the admin action log. Normal accounts get `403`.
 
 Pages use only same-origin scripts and styles (strict CSP, no inline scripts), render all server data with `textContent`, and use `HttpOnly; SameSite=Lax` session cookies (`Secure` on HTTPS).
 
@@ -143,7 +146,9 @@ All `/api` POST bodies are JSON (max 64 KB). Browser state changes are rejected 
 | `DELETE /api/devices/:id` | cookie | Disconnect: wakes polls, cancels waiting questions, blocks future use. |
 | `POST /api/devices/heartbeat` | device | Updates folder label and last seen time. |
 | `POST /api/devices/poll` | device | Long-poll for a question. Returns `{request}` or `{request:null}`; 401 when revoked. |
-| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. Optional `aiKeys` (`{gemini?, groq?, openrouter?, anthropic?, openai?, exa?, tavily?, serper?}`) may ride with `allow_once`; not signed, not stored. Freebuff is server-only. |
+| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. Optional signed `localReply` (`{reply, model, usage?}`) may ride with `allow_once` when the Connector's opt-in local Ollama model answered; it is returned as provider `ollama` at `costUsd: 0.00` without calling a keyed AI. Otherwise optional `aiKeys` (`{gemini?, groq?, openrouter?, anthropic?, openai?, exa?, tavily?, serper?}`) may ride with `allow_once`; not signed, not stored. Freebuff is server-only. |
+| `GET /api/admin/misses` | owner cookie | Last 7 UTC days of anonymous missed questions from the site, or `{connected:false}` with a setup message when `MISSES_ADMIN_TOKEN` is not set on the Hub. |
+| `DELETE /api/admin/misses` | owner cookie + passkey re-check | Clears the site's missed questions, logs `admin.misses_cleared`, and returns `{ok:true, deleted}`. |
 | `POST /api/computer/ask` | cookie | Body: `deviceId`, `question` and optional `aiKeys` (`{gemini?, groq?, openrouter?, anthropic?, openai?, exa?, tavily?, serper?}`). Holds the HTTP request until the connector answers or the 120 s TTL expires. Freebuff is server-only. |
 | `GET /healthz` | none | `{ok:true, time, serverKeys}`; `serverKeys` lists names only. |
 
@@ -157,6 +162,8 @@ The connector holds an Ed25519 key pair. Its public key (SPKI DER, base64url) is
 JSON.stringify([requestId, deviceId, decision, expiresAt, sha256(JSON.stringify([file, text])), ...])
 ```
 
+When an `allow_once` result includes a local model answer, one extra element is appended inside the same JSON array: `sha256(JSON.stringify([localReply.reply, localReply.model, localReply.usage.inputTokens || 0, localReply.usage.outputTokens || 0]))`. Results without `localReply` keep the original signing string, so older results still verify.
+
 The Hub checks that:
 
 - the bearer token belongs to an active device;
@@ -164,8 +171,11 @@ The Hub checks that:
 - the payload respects the decision rules (approval needs 1–4 snippets; deny/no_matches must have none);
 - each snippet is 1–600 characters, no more than 4 snippets, 1,500 characters total; file labels are relative, at most 160 characters, no `..`, drive letter, backslash or control characters;
 - `expiresAt` is in the future and not more than 15 minutes away;
-- the Ed25519 signature verifies over the exact request ID, device ID, decision, expiry and snippet hashes;
+- `localReply`, when present, is an object with a non-empty reply up to 12,000 characters, a safe model name and optional integer usage, and only allowed with `allow_once`;
+- the Ed25519 signature verifies over the exact request ID, device ID, decision, expiry, snippet hashes and (when present) local reply digest;
 - the request is consumed once. A second result is rejected, and replaying a signed result after the answer does nothing.
+
+A valid signed `localReply` is used directly: the Hub returns `{status:"answered", reply, provider:"ollama", model, usage, costUsd:0, local:true}` and never calls a keyed AI (no AI key is needed for this path). If the connector's Ollama call fails, the connector sends the normal `allow_once` without `localReply` and with its AI key, so the keyed path answers as before. Keys are never sent when a local answer is used.
 
 The connector may include `aiKeys: { gemini, groq, openrouter, anthropic, openai, exa, tavily, serper }` in an `allow_once` result. Gemini keys may start with `AIza` or `AQ.` (new Google auth keys); Groq keys start with `gsk_`; OpenRouter keys are `sk-or-v1-` plus 64 lowercase hex characters; Anthropic keys start with `sk-ant-api` (admin keys starting with `sk-ant-admin` are rejected); OpenAI keys start with `sk-` (admin keys are rejected); Tavily keys start with `tvly-`; Exa keys use 16 or more letters, digits, `_` or `-`; Serper keys are 40 hex characters. Freebuff keys are server-only and are not accepted from a visitor. At least one answer key (Gemini, Groq, OpenRouter, Anthropic, OpenAI, or a Freebuff key on the server) is required; a search key alone is rejected and cannot enable Ask. Keys are validated for shape, are not part of the signature, and are used only for that answer. If both the browser and the connector send keys, the connector's key wins for the same provider and the other browser key is kept. If neither the devices nor the Hub environment provide a usable answer key, the Hub answers 400 `missing_ai_key` after clearing the snippets and audits `question.ai_failed`.
 
@@ -230,3 +240,4 @@ Node 24 prints `ExperimentalWarning` lines for `node:sqlite` and some Web Crypto
 - **Backups:** `npm run backup` runs `VACUUM INTO` and keeps the newest `BACKUP_KEEP` (default 7) files as `hub-YYYYMMDDTHHMMSSZ.sqlite` (0600). In Docker: `docker compose exec hub npm run backup`. Script: `src/backup-cli.js --db PATH --out DIR --keep N`.
 - **Container:** `.github/workflows/hub-image.yml` tests Hub tests, backup CLI, Docker build, `/healthz`, in-container backup, then pushes `ghcr.io/zacharyc999/nerdvark-hub:0.2.0`, `:latest` and a SHA tag on non-PR runs. `docker-compose.yml` uses the GHCR image with optional local `build`, adds a healthcheck and starts Caddy after the Hub is healthy. GHCR packages default to private; set the package visibility to public in GitHub package settings before others can pull it anonymously.
 - **Owner admin (December 22, 2026):** new `owner` role with no default first-user owner. Grant it with a one-time `NERDVARK_OWNER_SETUP_CODE` (consumed once, stored hashed), `NERDVARK_OWNER_IDS` or `NERDVARK_OWNER_PASSKEYS`. New owner-only `/admin` page (`admin.html` + `admin.js`, noindex, no public links) and `/api/admin/*` routes with user list, device list, settings, new-device sign-ins, data deletion and admin action log (time, device label, IP). Removing a user/device, changing settings or deleting data needs a passkey re-check (`ADMIN_RECHECK_TTL_MS`, default 5 minutes). Admin and re-check attempts are rate-limited. Tests: `hub/server/test/admin.test.js`. Docs and `.env.example` use placeholders only.
+- **Missed questions and local answers:** `GET/DELETE /api/admin/misses` (owner only; clear needs passkey re-check) reads/clears the site's anonymous missed-question store using `SITE_MISSES_URL` + Bearer `MISSES_ADMIN_TOKEN`; tests in `test/misses.test.js`. Signed `localReply` answers from the Connector's opt-in Ollama model are verified and returned as provider `ollama` at `$0.00` with keyed fallback still working; tests in `test/local-answer.test.js`. The `/admin` card shows “Not connected” when the site settings are missing. No real site, D1 database or Ollama server was used in tests.

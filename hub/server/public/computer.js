@@ -25,7 +25,7 @@
   const ANSWER_KEY_NAMES = [...LLM_KEY_NAMES, 'freebuff'];
   const PROVIDER_LABELS = {
     gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter', anthropic: 'Anthropic',
-    openai: 'OpenAI', freebuff: 'Freebuff', exa: 'Exa', tavily: 'Tavily', serper: 'Serper', fake: 'Test AI'
+    openai: 'OpenAI', freebuff: 'Freebuff', exa: 'Exa', tavily: 'Tavily', serper: 'Serper', fake: 'Test AI', ollama: 'Ollama (local)'
   };
   const GUIDE = {
     gemini: [
@@ -453,7 +453,7 @@
 
   function formatCost(value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) return 'cost not reported';
-    if (value === 0) return 'reported cost $0';
+    if (value === 0) return 'cost $0.00 (local model)';
     if (value < 0.01) return `about $${value.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} (rough estimate)`;
     return `about $${value.toFixed(2)} (rough estimate)`;
   }

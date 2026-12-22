@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSite, SITE_ROOT_FILES } from '../scripts/build-site.mjs';
+import { buildAnswerLibrary, loadLibraryContent } from '../scripts/generate-answers.mjs';
 
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(SITE_ROOT, '..');
@@ -19,9 +20,14 @@ test('build-site copies only the allowlisted site files, assets and worker as _w
   const result = await buildSite({ root: SITE_ROOT, outDir });
   assert.equal(result.outDir, path.resolve(outDir));
 
+  const library = buildAnswerLibrary(await loadLibraryContent(SITE_ROOT));
   const expected = [
     ...SITE_ROOT_FILES,
     '_worker.js',
+    'sitemap.xml',
+    'answers/index.html',
+    ...library.pages.map((page) => `answers/${page.slug}/index.html`),
+    ...(await fs.stat(path.join(SITE_ROOT, 'safety.html')).then(() => ['safety/index.html']).catch(() => [])),
     'assets/fonts/bricolage-grotesque-latin.woff2',
     'assets/fonts/instrument-serif-italic-latin.woff2',
     'assets/fonts/jetbrains-mono-latin.woff2',

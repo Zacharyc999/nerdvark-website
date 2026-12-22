@@ -209,7 +209,7 @@
       client_closed: 'the page was closed',
       server_closed: 'the Hub restarted'
     };
-    const providers = { gemini: 'Gemini', groq: 'Groq', fake: 'test provider' };
+    const providers = { gemini: 'Gemini', groq: 'Groq', fake: 'test provider', ollama: 'Ollama (local)' };
     switch (event.type) {
       case 'account.created':
         return 'Account created';

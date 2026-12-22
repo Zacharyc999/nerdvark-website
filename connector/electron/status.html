@@ -169,10 +169,39 @@
         <p class="hint">Rough cost per 1M tokens (input / output): Gemini 3.5 Flash-Lite $0.30 / $2.50, 2.5 Flash-Lite $0.10 / $0.40; Groq GPT-OSS 20B $0.10 / $0.50; Anthropic Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $1.50; OpenAI GPT-6.1 Terra $1 / $5, GPT-6.2 Sol $2 / $10. Estimates only.</p>
       </details>
 
+      <div class="local-box" id="local-model-box">
+        <h3>Local model on this computer (optional)</h3>
+        <p class="hint">Ollama at the fixed address <code>http://127.0.0.1:11434</code>. Nothing is checked until you press <strong>Check Ollama</strong>. When <strong>Use Ollama on this computer</strong> is on and you press <strong>Allow once</strong>, the connector sends only that question and its approved snippets to Ollama here. If Ollama fails, it falls back to your AI keys. The local model has no web search.</p>
+        <div class="row gap local-row">
+          <button id="local-ollama-check" type="button" class="secondary">Check Ollama</button>
+          <label class="check-line" for="local-ollama-enabled"><input id="local-ollama-enabled" type="checkbox" disabled> Use Ollama on this computer</label>
+        </div>
+        <label for="local-ollama-model">Ollama model</label>
+        <select id="local-ollama-model" disabled>
+          <option value="">Press Check Ollama first</option>
+        </select>
+        <div class="row gap local-row">
+          <button id="local-ollama-save" type="button" class="secondary">Save local model choice</button>
+        </div>
+        <p id="local-ollama-message" class="message info" role="status" hidden></p>
+      </div>
+
       <p id="key-message" class="message info" role="status" hidden></p>
 
       <button id="save-keys" type="button" class="primary">Save keys and models</button>
       <p class="hint center" id="ai-key-note">Saved on this device only, encrypted by the operating system. Keys are never logged or written to the state file. Add at least one AI key (Gemini, Groq, OpenRouter, Anthropic or OpenAI); Exa, Tavily or Serper add web search. Testing a key makes one small request to that provider.</p>
+    </section>
+
+    <section class="panel" id="receipt-log-panel">
+      <h2>Receipt log (this computer only)</h2>
+      <p class="lede">What this connector sent. It is saved in <code>activity-log.json</code> on this computer and is never sent to the Hub. AI keys, device tokens, private keys and signatures are never written here. Up to 200 rows or 256 KB; the oldest rows drop first.</p>
+      <div class="row gap log-actions">
+        <button id="activity-refresh" type="button" class="secondary">Refresh log</button>
+        <button id="activity-clear" type="button" class="secondary">Clear receipt log</button>
+      </div>
+      <p id="activity-message" class="message info" role="status" hidden></p>
+      <p id="activity-empty" class="empty-log" hidden>No receipts yet.</p>
+      <ul id="activity-list" class="log-list"></ul>
     </section>
 
     <section class="panel">

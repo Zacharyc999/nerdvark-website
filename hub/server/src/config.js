@@ -55,6 +55,17 @@ export function loadConfig(env = process.env) {
     sitePagesProject: env.SITE_PAGES_PROJECT || 'nerdvark-site',
     siteGithubApiUrl: env.SITE_GITHUB_API_URL || 'https://api.github.com',
     siteGithubToken: typeof env.SITE_GITHUB_TOKEN === 'string' ? env.SITE_GITHUB_TOKEN.trim() : '',
-    siteUpdatesPreviewTtlMs: toPositiveInt(env.SITE_UPDATES_PREVIEW_TTL_MS, 10 * 60 * 1000)
+    siteUpdatesPreviewTtlMs: toPositiveInt(env.SITE_UPDATES_PREVIEW_TTL_MS, 10 * 60 * 1000),
+    siteMissesUrl: (() => {
+      const raw = typeof env.SITE_MISSES_URL === 'string' && env.SITE_MISSES_URL.trim() ? env.SITE_MISSES_URL.trim() : 'https://nerdvark.com';
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('protocol');
+        return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+      } catch {
+        throw new Error('SITE_MISSES_URL must be a full URL, for example https://nerdvark.com');
+      }
+    })(),
+    missesAdminToken: typeof env.MISSES_ADMIN_TOKEN === 'string' ? env.MISSES_ADMIN_TOKEN.trim() : ''
   };
 }

@@ -19,7 +19,9 @@ import { createSiteUpdatesService } from './site-updates.js';
 import {
   AI_KEY_RULES,
   MODEL_KEY_NAMES,
+  MODEL_NAME_PATTERN,
   hasLlmKey,
+  normalizeUsage,
   sanitizeModels,
   testProviderKey
 } from './ai-keys.js';
@@ -47,6 +49,21 @@ const MAX_TOTAL_SNIPPET_CHARS = 1500;
 const RECOVERY_CODE_COUNT = 10;
 const MAX_PASSKEYS = 10;
 const MAX_QUESTION_CHARS = 1000;
+const MAX_LOCAL_REPLY_CHARS = 12000;
+
+const sanitizeLocalReply = (raw) => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (typeof raw.reply !== 'string' || typeof raw.model !== 'string') return null;
+  if (CONTROL_CHARS.test(raw.reply) || raw.reply.includes('\u0000')) return null;
+  const reply = raw.reply.trim();
+  const model = raw.model.trim();
+  if (!reply || reply.length > MAX_LOCAL_REPLY_CHARS) return null;
+  if (!MODEL_NAME_PATTERN.test(model)) return null;
+  const usage = raw.usage && typeof raw.usage === 'object' && !Array.isArray(raw.usage)
+    ? normalizeUsage(raw.usage.inputTokens, raw.usage.outputTokens)
+    : null;
+  return { reply, model, usage };
+};
 
 const CSP = [
   "default-src 'self'",
@@ -1249,6 +1266,84 @@ export function buildApp(options = {}) {
     reply.send({ ok: true, scope, deleted });
   });
 
+  // ---------- Owner missed questions (from the site Worker) ----------
+
+  const fetchSiteMisses = async (pathname = '', { method = 'GET' } = {}) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    const missesFetch = options.siteFetchImpl || options.fetchImpl || globalThis.fetch;
+    try {
+      const response = await missesFetch(`${config.siteMissesUrl}/api/admin/misses${pathname}`, {
+        method,
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${config.missesAdminToken}`
+        },
+        signal: controller.signal
+      });
+      let data = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+      if (!response.ok) {
+        const detail = data && typeof data.error === 'string' ? data.error : `The site answered with status ${response.status}.`;
+        if (response.status === 503) fail(503, 'misses_not_configured', 'Missed-question storage is not configured on nerdvark.com. Check MISSES_ADMIN_TOKEN and the MISSES_DB binding.');
+        if (response.status === 401) fail(502, 'misses_auth_failed', 'nerdvark.com rejected MISSES_ADMIN_TOKEN. Check that the same token is set on the site and on the Hub.');
+        fail(502, 'site_misses_failed', detail);
+      }
+      return data && typeof data === 'object' ? data : {};
+    } catch (error) {
+      if (error && error.statusCode) throw error;
+      if (error && error.name === 'AbortError') fail(504, 'site_misses_timeout', 'nerdvark.com did not answer in time. Try again in a moment.');
+      fail(502, 'site_misses_unreachable', 'Could not reach nerdvark.com for missed questions. Check SITE_MISSES_URL and the Hub connection.');
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  app.get('/api/admin/misses', async (request, reply) => {
+    adminUser(request);
+    reply.header('Cache-Control', 'no-store');
+    if (!config.missesAdminToken || config.missesAdminToken.length < 8) {
+      return {
+        connected: false,
+        days: 7,
+        fromDay: null,
+        toDay: null,
+        misses: [],
+        message: 'Missed-question storage is not connected. Set SITE_MISSES_URL and MISSES_ADMIN_TOKEN on the Hub, and MISSES_ADMIN_TOKEN plus the MISSES_DB binding on the site.'
+      };
+    }
+    const data = await fetchSiteMisses();
+    return {
+      connected: true,
+      days: Number(data.days) || 7,
+      fromDay: typeof data.fromDay === 'string' ? data.fromDay : null,
+      toDay: typeof data.toDay === 'string' ? data.toDay : null,
+      misses: Array.isArray(data.misses) ? data.misses.map((item) => ({
+        question: typeof item.question === 'string' ? item.question : '',
+        count: Number(item.count) || 0,
+        lastAskedAt: Number(item.lastAskedAt) || 0
+      })) : []
+    };
+  });
+
+  app.delete('/api/admin/misses', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    if (!config.missesAdminToken || config.missesAdminToken.length < 8) {
+      fail(503, 'misses_not_connected', 'Missed-question storage is not connected. Set MISSES_ADMIN_TOKEN on the site and on the Hub first.');
+    }
+    const data = await fetchSiteMisses('', { method: 'DELETE' });
+    const deleted = Number(data.deleted) || 0;
+    logAdminAction(user, request, 'admin.misses_cleared', { targetType: 'misses', meta: { deleted } });
+    reply.header('Cache-Control', 'no-store');
+    return { ok: true, deleted };
+  });
+
   // ---------- Owner site updates ----------
 
   app.get('/api/admin/site-updates', async (request, reply) => {
@@ -1557,27 +1652,40 @@ export function buildApp(options = {}) {
     if (decision !== 'allow_once' && snippets.length > 0) {
       fail(400, 'invalid_snippet', 'Only an approval can include snippets.');
     }
+    let localReply = null;
+    if (body.localReply !== undefined && body.localReply !== null) {
+      if (decision !== 'allow_once') fail(400, 'invalid_local_reply', 'Only an approval can include a local model answer.');
+      localReply = sanitizeLocalReply(body.localReply);
+      if (!localReply) fail(400, 'invalid_local_reply', 'The local model answer was not in the expected format.');
+    }
 
     const payload = { requestId, deviceId: device.id, decision, expiresAt, snippets };
+    if (localReply) payload.localReply = localReply;
     if (!verifyApprovalSignature({ publicKey: device.public_key, payload, signature })) {
       audit(device.user_id, device.id, 'question.result_rejected', { reason: 'bad_signature' });
       fail(403, 'bad_signature', 'The result signature was not valid for this computer and request.');
     }
 
     if (decision === 'allow_once') {
-      // The connector can send the user's AI key with its approved result. It is not signed, not
-      // stored and only kept in the in-memory outcome until the answer call finishes.
-      const connectorKeys = parseAiKeys(body.aiKeys);
-      const aiKeys = connectorKeys ? { ...(entry.aiKeys || {}), ...connectorKeys } : (entry.aiKeys || null);
-      // Model choices also ride along unsigned with an approved result, like keys.
-      let connectorModels = {};
-      if (body.models !== undefined && body.models !== null) {
-        const check = sanitizeModels(body.models);
-        if (check.error) fail(400, 'invalid_model', check.error);
-        connectorModels = check.models;
+      if (localReply) {
+        // The local model answer is covered by the device signature, so the Hub can use it
+        // without calling any keyed AI provider. No AI key is needed or accepted on this path.
+        settlePending(entry, { kind: 'allow', snippets, aiKeys: null, models: {}, localReply });
+      } else {
+        // The connector can send the user's AI key with its approved result. It is not signed, not
+        // stored and only kept in the in-memory outcome until the answer call finishes.
+        const connectorKeys = parseAiKeys(body.aiKeys);
+        const aiKeys = connectorKeys ? { ...(entry.aiKeys || {}), ...connectorKeys } : (entry.aiKeys || null);
+        // Model choices also ride along unsigned with an approved result, like keys.
+        let connectorModels = {};
+        if (body.models !== undefined && body.models !== null) {
+          const check = sanitizeModels(body.models);
+          if (check.error) fail(400, 'invalid_model', check.error);
+          connectorModels = check.models;
+        }
+        const answerModels = { ...(entry.models || {}), ...connectorModels };
+        settlePending(entry, { kind: 'allow', snippets, aiKeys, models: answerModels });
       }
-      const answerModels = { ...(entry.models || {}), ...connectorModels };
-      settlePending(entry, { kind: 'allow', snippets, aiKeys, models: answerModels });
     } else {
       settlePending(entry, { kind: decision });
     }
@@ -1728,6 +1836,24 @@ export function buildApp(options = {}) {
       let snippets = outcome.snippets;
       let aiKeys = outcome.aiKeys;
       try {
+        if (outcome.localReply) {
+          const local = outcome.localReply;
+          audit(user.id, device.id, 'question.answered', { provider: 'ollama', snippetCount: snippets.length, mode: 'local' });
+          if (!reply.raw.writableEnded) {
+            reply.send({
+              status: 'answered',
+              reply: local.reply,
+              snippetCount: snippets.length,
+              device: { id: device.id, name: device.name },
+              provider: 'ollama',
+              model: local.model,
+              usage: local.usage || null,
+              costUsd: 0,
+              local: true
+            });
+          }
+          return;
+        }
         const effectiveKeys = { ...(config.serverKeys || {}), ...(aiKeys || {}) };
         if (!hasLlmKey(effectiveKeys)) {
           audit(user.id, device.id, 'question.ai_failed');
@@ -1766,6 +1892,7 @@ export function buildApp(options = {}) {
         aiKeys = null;
         outcome.snippets = null;
         outcome.aiKeys = null;
+        outcome.localReply = null;
       }
       return;
     }

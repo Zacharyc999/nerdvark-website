@@ -43,13 +43,25 @@ export const isValidEd25519PublicKey = (value) => {
 
 export const snippetDigest = (snippet) => sha256Hex(JSON.stringify([snippet.file, snippet.text]));
 
-export const approvalSigningString = ({ requestId, deviceId, decision, expiresAt, snippets }) => JSON.stringify([
-  requestId,
-  deviceId,
-  decision,
-  expiresAt,
-  snippets.map(snippetDigest)
-]);
+export const localReplyDigest = (localReply) => sha256Hex(JSON.stringify([
+  localReply.reply,
+  localReply.model || '',
+  Number(localReply.usage?.inputTokens) || 0,
+  Number(localReply.usage?.outputTokens) || 0
+]));
+
+export const approvalSigningString = ({ requestId, deviceId, decision, expiresAt, snippets, localReply = null }) => {
+  const parts = [
+    requestId,
+    deviceId,
+    decision,
+    expiresAt,
+    snippets.map(snippetDigest)
+  ];
+  // A local model answer is covered by the signature only when it is present.
+  if (localReply) parts.push(localReplyDigest(localReply));
+  return JSON.stringify(parts);
+};
 
 export const verifyApprovalSignature = ({ publicKey, payload, signature }) => {
   if (typeof signature !== 'string' || signature.length < 40 || signature.length > 200) return false;

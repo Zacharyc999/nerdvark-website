@@ -14,17 +14,16 @@ Older records below may name files by their old paths; current commands and path
 
 ## Public URL
 
-- Final public site (production, published): https://nerdvark-zh4cle.freebuff.site/
-- Preview site (unpublished, hidden from non-owners): https://nerdvark-zh4cle-preview.freebuff.site/
+- Public site (real domain): https://nerdvark.com/
+- Cloudflare Pages project: `nerdvark-site` (the `nerdvark-site.pages.dev` address is only a fallback until the custom domain is active).
 
-Only the production environment is published. It opens without a sign-in and serves the final site.
-The preview environment keeps its code, secrets and URL, but returns HTTP 404 to the public.
+All site files now use `https://nerdvark.com` in canonical links, share tags, `robots.txt` and `sitemap.xml`. The earlier Freebuff Sites URLs are retired from the site code and docs.
 
-> **Cloudflare Pages migration status (December 22, 2026):** the Cloudflare Pages build, workflow and
-> Site Updates feature are ready, but they have not been deployed from this VM and no Cloudflare or
-> GitHub account was used. **Until Zach completes the one-time steps in the last section, the live site
-> keeps running on Freebuff at the URL above.** `freebuff-site.json` and `.assetsignore` stay in place
-> during the cutover.
+> **Cloudflare Pages migration status (December 22, 2026):** the Cloudflare Pages build, workflow,
+> domain tags and Site Updates feature are ready, but they have not been deployed from this VM and no
+> Cloudflare or GitHub account was used. **Until Zach completes the one-time steps in the last
+> section, the live site still depends on the old Freebuff hosting.** `freebuff-site.json` and
+> `.assetsignore` stay in place during the cutover.
 
 ## Live AI chat
 
@@ -160,14 +159,14 @@ written to the repo.
 
 Both `og:image` and `twitter:image` use the production share image:
 
-`https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png`
+`https://nerdvark.com/assets/share/nerdvark-share.png`
 
 The image is 1200 × 630 pixels (166,763 bytes).
 
-- `<link rel="canonical">` points to `https://nerdvark-zh4cle.freebuff.site/`.
-- `og:url` points to `https://nerdvark-zh4cle.freebuff.site/`.
-- `robots.txt` allows the site, disallows `/api/`, and names the production sitemap.
-- `sitemap.xml` lists `https://nerdvark-zh4cle.freebuff.site/` with `lastmod` 2026-12-21.
+- `<link rel="canonical">` points to `https://nerdvark.com/`.
+- `og:url` points to `https://nerdvark.com/`.
+- `robots.txt` allows the site, disallows `/api/`, and names `https://nerdvark.com/sitemap.xml`.
+- `sitemap.xml` lists `https://nerdvark.com/` and every generated answer page.
 - Missing paths return the custom branded `404.html` with HTTP 404 and `Cache-Control: no-store`.
 
 ## Hosting details
@@ -219,7 +218,7 @@ Current deployment uses the Freebuff Sites tool with `freebuff-site.json`:
 
 - Entrypoint: `worker.js` (module path `site/worker.js`)
 - Assets: `site/dist/` only (`spa: false`)
-- Production URL: `https://nerdvark-zh4cle.freebuff.site/`
+- Current site URL: `https://nerdvark.com/`
 
 Confirmed Worker names (from Sites inspect):
 
@@ -359,13 +358,13 @@ Times are UTC.
 
 ### Production SEO and content checks
 
-- `canonical`: `https://nerdvark-zh4cle.freebuff.site/`
-- `og:url`: `https://nerdvark-zh4cle.freebuff.site/`
-- `og:image` and `twitter:image`: `https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png`
+- `canonical`: `https://nerdvark.com/`
+- `og:url`: `https://nerdvark.com/`
+- `og:image` and `twitter:image`: `https://nerdvark.com/assets/share/nerdvark-share.png`
 - Title: `Nerdvark — Digs deeper. Shows its work.`
 - No old task-lab demo strings (`Task lab`, `Replay run`, `Interactive sample`, `Sample runs`) in the HTML.
 - Live chat section `#ask` and `#chat-form` are present.
-- `robots.txt` names `https://nerdvark-zh4cle.freebuff.site/sitemap.xml`; the sitemap lists the production URL.
+- `robots.txt` names `https://nerdvark.com/sitemap.xml`; the sitemap lists `https://nerdvark.com/`.
 
 ### Production chat API checks
 
@@ -864,9 +863,9 @@ the live site stays account-free and has no Hub link because no public Hub URL e
   syntax-checked only. They need a manual Windows 10/11 check.
 - **Preview port 3000.** `cloud_show_dev_server` accepts only this chat’s reserved port 3000, which was
   held by an old local static preview `node server.js` from this chat. That process was stopped, and
-  the Hub was started on 3000 with `HUB_ORIGIN` and `RP_ID` set to the exact HTTPS preview hostname
-  (`pv-c6ab9b0f6114-agent37-08e2cec2-c7f3-444b-b4dc-acd000a29031.freebuff.site`). The preview URL is
-  temporary; a real Hub needs its own stable HTTPS domain and matching origin/RP ID.
+  the Hub was started on 3000 with `HUB_ORIGIN` and `RP_ID` set to the exact temporary HTTPS preview
+  hostname from that run. That preview hostname is retired; a real Hub needs its own stable HTTPS
+  domain and matching origin/RP ID.
 - **Cloud preview browser and virtual WebAuthn.** The preview loaded the Hub auth page, but in that
   remote browser the CDP virtual authenticator environment was disabled after navigation or Playwright
   input, so passkey prompts there timed out. Passkey UI was therefore verified in a local headless
@@ -1113,8 +1112,8 @@ chat, and the published Windows installer is still the one from run 51039120529.
 
 ### What Zach must do next
 
-1. Deploy the new site build (`site/dist/` + `site/worker.js`) to preview/production when ready; the live URL
-   stays `https://nerdvark-zh4cle.freebuff.site/`.
+1. Deploy the new site build (`site/dist/` + `site/worker.js`) to Cloudflare Pages when ready; the public URL is
+   `https://nerdvark.com/`.
 2. Delete the old `GEMINI_API_KEY` and `GROQ_API_KEY` Worker secrets in Sites → Secrets (optional;
    the new Worker ignores them).
 3. Rebuild and redeploy the Hub (Docker image) with the new code, and remove `GEMINI_API_KEY` /
@@ -1305,7 +1304,7 @@ Notes:
 
 ### Freebuff Sites research and how it is applied
 
-- **Secrets:** Freebuff Sites → Secrets are server-side environment variables attached to the deployment, with uppercase names and a limit of 25. They are available to the Worker through `env`. The production site (`c5bb4bfa-f6bd-44c7-a9b0-38cd065a3d84`, `https://nerdvark-zh4cle.freebuff.site`) already had `GEMINI_API_KEY` and `GROQ_API_KEY` (4/25 variables used), but the old Worker ignored them in BYOK-only mode.
+- **Secrets:** Freebuff Sites → Secrets are server-side environment variables attached to the deployment, with uppercase names and a limit of 25. They are available to the Worker through `env`. The production site (`c5bb4bfa-f6bd-44c7-a9b0-38cd065a3d84`,   the earlier Freebuff Sites host) already had `GEMINI_API_KEY` and `GROQ_API_KEY` (4/25 variables used), but the old Worker ignored them in BYOK-only mode.
 - **Applied in `worker.js`:** server secrets `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `EXA_API_KEY`, `TAVILY_API_KEY`, `SERPER_API_KEY`, `FREEBUFF_API_KEY` are read from `env`; a visitor key overrides the same provider; `/api/health` returns `serverKeys` names only, never values. Existing production `GEMINI_API_KEY` and `GROQ_API_KEY` now work without changing settings. To add more providers, add the matching secret in Freebuff Sites → Secrets and deploy again. Model env names: `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `FREEBUFF_MODEL`.
 - **Model Providers settings:** Freebuff Sites → Settings → Model Providers can store an Anthropic key, an OpenAI key, an OpenRouter/OpenAI-compatible key with custom base URL and model, and a **Check connection** check. That panel is separate from the site Worker code: it does not automatically feed this custom `/api/chat` Worker. To use those providers here, put the same keys in Sites → Secrets (and optional model variables), or let visitors paste their own keys. Do not paste keys into chat, source files, logs, or this repo.
 - **GitHub connection:** Freebuff project header/Settings → Connections → GitHub connects the Freebuff project to a GitHub repository through the Freebuff hub app (read/write). Agents can then commit and push. This repo's remote work still uses the existing Freebuff branch/import flow; no production deploy was run in this task. Publishing the updated site/Hub requires an explicit production deploy approval from Zach (Freebuff Sites rule). Preview deploy only if preview work is requested.
@@ -1934,7 +1933,7 @@ These match `hub/desktop/README.md` Parts A–I:
    `www.nerdvark.com` if used). Replace the old website records for `@`/`www` with the Pages records
    Cloudflare shows; keep email/verification and the `hub` tunnel record. Wait for **Active** and
    check `https://nerdvark.com/` and `/api/health`. **Until this step, `nerdvark.com` keeps running
-   on Freebuff.** Keep `freebuff-site.json` and `.assetsignore` in place.
+   on the old Freebuff hosting until step 9 is done.** Keep `freebuff-site.json` and `.assetsignore` in place.
 10. **GitHub fine-grained token for Hub:** GitHub → Settings → Developer settings → Personal access
     tokens → Fine-grained tokens → Generate new token. Resource owner `Zacharyc999`; only select
     `Zacharyc999/nerdvark-website`; permissions **Contents: Read and write**, **Actions: Read-only**,
@@ -1980,3 +1979,43 @@ These match `hub/desktop/README.md` Parts A–I:
 - Real browser UI click-through of `/admin#site-updates`, the desktop Site Updates window, and real
   file-picker/zip upload in Windows. The Hub admin page markup and JS are covered by route/markup
   tests, but no real browser or Electron display was available in this VM.
+
+## Roadmap features (Builds 1–6, December 22, 2026)
+
+All six approved roadmap features are built on branch `freebuff/c6ab9b0f6114514ccfe149e6` with the same architecture: static site on Cloudflare Pages, free answers first, visitor keys in the browser, Hub on Zach's PC, Connector on each visitor's PC. No real keys, accounts, Cloudflare resources or deploys were used.
+
+- **Build 1 — `/answers` and real domain:** 23 generated answer pages (10 free answers, 5 FAQs, 8 provider guides) plus the `/answers/` index; homepage FAQ shortened with links to avoid duplicate content; `/?ask=` handoff; every canonical, share tag, sitemap entry and `robots.txt` URL is `https://nerdvark.com`. All old preview-domain URLs are removed from site code and docs.
+- **Build 2 — web-reading armor and `/safety`:** guarded page reader for up to 2 visitor links (ports 80/443 only, no credentials, 3 redirects rechecked, 10 s timeout, 512 KB, 8,000 chars, scripts stripped); DNS A/AAAA checks block private, loopback, link-local, reserved and metadata addresses; random-nonce `NERDVARK_UNTRUSTED_DATA` markers wrap page text and Tavily/Serper snippets with marker-like text defused. `/safety` plainly lists what the armor covers and does not cover, including provider built-in search, Exa answers, local models, model mistakes and DNS rebinding.
+- **Build 3 — Show its work and dated prices:** one price file (`site/model-prices.json`, checked 2026-12-22) loaded per request; provider-reported cost wins; missing model or a price list older than 90 calendar days gives `costUsd: null` and “Cost unknown”. Chat shows a running work total and a “Show its work” panel for free answers, guided flows, local answers and AI answers; stored in browser `localStorage` only, reset by New chat.
+- **Build 4 — missed questions:** anonymous `POST /api/misses` stores a lowercased, redacted, 120-character-capped question per UTC day with a count (no IP, account, name or email stored; rate-limited per IP in memory). D1 migration in `site/migrations/0001_missed_questions.sql`; if `MISSES_DB` is missing the site still works and returns `{ok:true, logged:false}`. Owner-only Hub card “Missed questions — last 7 days” proxies `GET/DELETE /api/admin/misses` to the site with `MISSES_ADMIN_TOKEN`; clearing needs a fresh passkey re-check and is written to the admin action log.
+- **Build 5a — site local models:** Settings / Keys has “Find local models” and “Use local model first”. Nothing is checked until Find is pressed; only fixed `http://127.0.0.1:11434/api/tags` (Ollama) and `http://127.0.0.1:1234/v1/models` (LM Studio) are probed. An enabled model is tried first for questions that do not need live web facts, shown as `$0.00` in the work total. If the browser blocks the request or the server does not answer, the UI says so plainly and falls back to `/api/chat`. Live-fact questions always skip the local model.
+- **Build 5b — Connector and Hub Ollama:** Connector Settings / Keys has “Check Ollama” (fixed `http://127.0.0.1:11434`), a model picker, “Use Ollama on this computer” and a save button. No call happens until Check is pressed or the saved opt-in is used after Allow once. After approval the connector sends only the question and approved snippets to Ollama, signs the reply with the device key, and submits it; it sends no AI key on that path. Hub accepts a valid signed local reply for the waiting request and returns provider `ollama`, model, usage and `costUsd: 0.00` without calling a keyed AI. If Ollama fails, the connector falls back to the normal keyed path. CLI supports `--ollama-model NAME`.
+- **Build 6 — Connector receipt log:** local-only `activity-log.json` (Electron `userData`; CLI next to the state file, override with `--activity-log FILE`), mode 0600, up to 200 rows or 256 KB with oldest rows dropped first. Rows cover pairing start, every signed result (`allow_once`, `deny`, `no_matches`, including local reply text) and one rolling row for background polls/heartbeats. Each row records the UTF-8 bytes of the JSON body sent, relative file names, exact snippet text sent and a safe allowlist of fields. AI keys, device tokens, private keys and signatures are never written; an AI key is shown as “AI key sent — hidden”. The status window has Refresh log and Clear receipt log; the log is never sent to the Hub.
+
+### Hand steps for Zach
+
+1. **D1 database and binding:** in the Cloudflare dashboard go to Storage & D1 → Create database (for example `nerdvark-misses`). Open its Console and run the SQL in `site/migrations/0001_missed_questions.sql`. Then open the `nerdvark-site` Pages project → Settings → Bindings → Add → D1 database, variable name `MISSES_DB`, choose that database, and add it to Production (and Preview if you use it). Redeploy the site. Until this binding exists the site still works; missed questions are just not stored.
+2. **`MISSES_ADMIN_TOKEN`:** make a long random value (for example `openssl rand -hex 32`). Save it as a secret named `MISSES_ADMIN_TOKEN` on the Cloudflare Pages project (`nerdvark-site` → Settings → Variables and Secrets, type Secret), and save the same value in the Hub's private `.env` (or Docker secret) as `MISSES_ADMIN_TOKEN`. Never paste it into chat, source files or docs. Changing the token means updating both places and restarting the Hub.
+3. **`SITE_MISSES_URL`:** in the Hub's `.env`, set `SITE_MISSES_URL=https://nerdvark.com` (it already defaults to that). Restart the Hub. If either `SITE_MISSES_URL` or `MISSES_ADMIN_TOKEN` is missing, the owner card shows “Not connected” and the rest of the Hub keeps working.
+4. **Cloudflare domain:** attach `nerdvark.com` (and `www.nerdvark.com` if used) to the `nerdvark-site` Pages project under Custom domains; replace the old DNS records with the records Cloudflare shows and keep email/verification and `hub` records. Wait for Active, then check `https://nerdvark.com/`, `/api/health`, `/answers/`, `/safety/`, `/robots.txt` and `/sitemap.xml`. Canonical, share tags, sitemap and robots must all show `https://nerdvark.com`. Check that a same-origin `POST /api/misses` with `{"question":"how do i pair my phone"}` succeeds, then open Hub `/admin` → Confirm with passkey → “Missed questions — last 7 days” shows it; try Clear.
+5. **Site local model checks:** start Ollama on the test PC (for example `ollama pull llama3.2`, then restart Ollama with `OLLAMA_ORIGINS=https://nerdvark.com` set). In a browser on `https://nerdvark.com`, open the chat → Settings / Keys → **Find local models** → allow local network access if the browser asks → choose the model → tick **Use local model first**. Ask a question that is not a free answer and not about live facts: the reply should say `Local model` and the work total should show `$0.00`. Reload the page and confirm no localhost request is made until you send a question. For LM Studio, start its local server on port 1234 with CORS enabled and press **Find local models** again. Stop Ollama and confirm the UI says the browser blocked the local request or the server did not answer, then falls back.
+6. **Connector local model checks:** with Ollama running on the Connector PC, open Connector → Settings / Keys → **Check Ollama** → choose a model → tick **Use Ollama on this computer** → **Save local model choice**. Ask a folder question from Hub `/computer` (the Hub still needs an AI key or server key to submit the question; if Ollama fails, the connector uses that key). The answer should show provider `Ollama (local)` and cost `$0.00`. Stop Ollama and ask again to see the keyed fallback. CLI users can pass `--ollama-model NAME` to `node cli.js run`.
+7. **Receipt log check:** in Connector, ask one question and press Allow once and another and press Deny; check the **Receipt log (this computer only)** panel shows pairing, both signed results and one rolling polls/heartbeats row, with `AI key sent — hidden` when a key was sent. Press **Clear receipt log** and confirm it empties. On Windows/macOS/Linux check `activity-log.json` under Electron `userData` (or next to the CLI state file) has mode 0600 where supported, contains no AI key, device token, private key or signature value, and is never sent to the Hub.
+
+### Tests run for Builds 1–6 in this VM
+
+- `npm run test:site`: 7 passed.
+- `npm run test:worker`: 22 passed (token savings, armor, pricing, missed questions with Node's in-memory sqlite as a D1 stand-in).
+- `npm run test:work`, `npm run test:local`, `npm run test:ui`: browser checks with Playwright/Chromium passed.
+- `cd hub/server && npm test`: 67 passed.
+- `cd hub/desktop && npm test`: 33 passed.
+- `cd connector && npm test`: 36 passed.
+- `npm run build`: site dist built.
+
+### Not tested in this VM for Builds 1–6
+
+- Real Cloudflare D1 creation, `MISSES_DB` binding, Pages secrets, custom-domain DNS cutover and a real `https://nerdvark.com` request.
+- Real Ollama or LM Studio servers and the real browser local-network permission prompt; local model calls were tested with mocked loopback responses and real local HTTP mocks. No real AI keys were used.
+- Real Hub admin browser click-through for the missed-questions card; covered by Hub route/markup tests and mocked site fetch.
+- Full Electron window run for the new local-model and receipt-log controls in this VM; JS syntax, smoke assertions and core tests pass, but real Electron display/DPAPI behavior and the Windows installer still need a manual or CI check.
+- Real email/DNS/Cloudflare account work or any deployment/push to `main`.

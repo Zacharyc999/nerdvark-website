@@ -47,6 +47,23 @@
         <button type="button" class="primary" id="recheck-button">Confirm with passkey</button>
       </section>
 
+      <section class="card" id="misses-card" aria-labelledby="misses-heading">
+        <div class="card-head">
+          <div>
+            <h2 id="misses-heading">Missed questions — last 7 days</h2>
+            <p class="muted">Anonymous questions the free answers could not match. No names, accounts or IP addresses are stored.</p>
+          </div>
+          <button type="button" class="secondary" id="misses-refresh-button">Refresh</button>
+        </div>
+        <p id="misses-message" class="message" role="status" hidden></p>
+        <ul id="misses-list" class="list"></ul>
+        <p id="misses-empty" class="empty" hidden>No missed questions in the last 7 days.</p>
+        <div class="admin-actions">
+          <button type="button" class="danger-button" id="clear-misses" disabled>Clear missed questions</button>
+        </div>
+        <p class="hint">Clearing asks for your passkey again and is written to the admin action log.</p>
+      </section>
+
       <section class="card site-updates-card" id="site-updates" aria-labelledby="site-updates-heading">
         <div class="card-head">
           <div>

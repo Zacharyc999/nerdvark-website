@@ -13,6 +13,7 @@
     'admin.user_removed': 'Removed user',
     'admin.device_removed': 'Removed device',
     'admin.data_deleted': 'Deleted data',
+    'admin.misses_cleared': 'Cleared missed questions',
     'site.update_committed': 'Updated site',
     'site.update_commit_failed': 'Site update failed',
     'site.update_rolled_back': 'Rolled back site update',
@@ -321,6 +322,67 @@
       // Signing out locally still leaves the page; the server session will expire on its own.
     }
     window.location.assign('/');
+  }
+
+  // ---------- Missed questions (last 7 days, anonymous) ----------
+
+  function renderMisses(data) {
+    const list = $('misses-list');
+    const empty = $('misses-empty');
+    const clear = $('clear-misses');
+    const box = $('misses-message');
+    list.textContent = '';
+    const misses = Array.isArray(data && data.misses) ? data.misses : [];
+    if (!data || data.connected === false) {
+      empty.hidden = true;
+      clear.disabled = true;
+      setMessage(box, (data && data.message) || 'Missed-question storage is not connected. Set SITE_MISSES_URL and MISSES_ADMIN_TOKEN on the Hub.', 'info');
+      return;
+    }
+    if (box.dataset.keep !== '1') box.hidden = true;
+    box.dataset.keep = '';
+    for (const miss of misses) {
+      const item = document.createElement('li');
+      const question = document.createElement('span');
+      question.className = 'miss-question';
+      question.textContent = miss.question;
+      const meta = document.createElement('span');
+      meta.className = 'muted';
+      const when = miss.lastAskedAt ? formatDateTime(miss.lastAskedAt) : 'time unknown';
+      meta.textContent = `${miss.count} ${miss.count === 1 ? 'time' : 'times'} · last asked ${when}`;
+      item.append(question, meta);
+      list.appendChild(item);
+    }
+    empty.hidden = misses.length > 0;
+    clear.disabled = misses.length === 0;
+  }
+
+  async function loadMisses() {
+    const box = $('misses-message');
+    try {
+      const data = await api('/api/admin/misses');
+      renderMisses(data);
+    } catch (error) {
+      if (error && error.status === 401) {
+        window.location.assign('/?next=%2Fadmin');
+        return;
+      }
+      renderMisses({ connected: false, misses: [], message: (error && error.message) || 'Could not load missed questions.' });
+    }
+  }
+
+  async function clearMisses(button) {
+    const box = $('misses-message');
+    const ok = window.confirm('Clear all missed questions? This cannot be undone. It needs your passkey and is written to the admin action log.');
+    if (!ok) return;
+    setBusy(button, true, 'Clearing…');
+    await runProtected(async () => {
+      const result = await api('/api/admin/misses', { method: 'DELETE', body: withDevice({}) });
+      await loadMisses();
+      setMessage(box, `Cleared ${result.deleted} ${result.deleted === 1 ? 'missed question' : 'missed questions'}.`, 'ok');
+      await loadOverview();
+    });
+    setBusy(button, false);
   }
 
   // ---------- Site updates ----------
@@ -721,6 +783,18 @@
     }
   });
   $('logout-button').addEventListener('click', handleLogout);
+  $('misses-refresh-button').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    setBusy(button, true, 'Refreshing…');
+    try {
+      await loadMisses();
+    } finally {
+      setBusy(button, false);
+    }
+  });
+  $('clear-misses').addEventListener('click', (event) => {
+    clearMisses(event.currentTarget);
+  });
 
   $('site-file').addEventListener('change', (event) => {
     const file = event.target.files && event.target.files[0];
@@ -750,6 +824,7 @@
       updateRecheckUi();
       window.setInterval(updateRecheckUi, 1000);
       await loadSiteState();
+      await loadMisses();
       if (window.location.hash === '#site-updates') {
         const section = $('site-updates');
         if (section) section.scrollIntoView();

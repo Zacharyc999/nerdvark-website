@@ -161,10 +161,12 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
     keyButtons: Boolean(document.getElementById('save-keys') && ${JSON.stringify(KEY_NAMES)}.every((name) => document.getElementById('remove-' + name) && document.getElementById('test-' + name))),
     modelsPresent: ${JSON.stringify(MODEL_IDS)}.every((id) => document.getElementById(id)),
     extrasPresent: Boolean(document.getElementById('sample-folder') && document.getElementById('check-updates') && document.getElementById('open-update') && document.getElementById('open-update').hidden),
+    localPresent: Boolean(document.getElementById('local-ollama-check') && document.getElementById('local-ollama-enabled') && document.getElementById('local-ollama-model') && document.getElementById('local-ollama-save') && document.getElementById('local-ollama-message')?.hidden),
+    activityPresent: Boolean(document.getElementById('activity-list') && document.getElementById('activity-refresh') && document.getElementById('activity-clear') && document.getElementById('activity-empty')?.hidden === false),
     guidePresent: Boolean(document.querySelector('.guide-box .guide-table')),
     keyNote: (document.getElementById('ai-key-note')?.textContent || '').includes('Saved on this device only'),
     keyMessageHidden: Boolean(document.getElementById('key-message')?.hidden),
-    bridgeOk: ['getState', 'chooseFolder', 'createSampleFolder', 'startPairing', 'saveAiKeys', 'saveModels', 'removeAiKey', 'testAiKey', 'checkUpdates', 'openUpdate', 'openExternal', 'onState', 'onApproval', 'respondApproval']
+    bridgeOk: ['getState', 'chooseFolder', 'createSampleFolder', 'startPairing', 'saveAiKeys', 'saveModels', 'checkOllama', 'saveLocalModel', 'getActivityLog', 'clearActivityLog', 'removeAiKey', 'testAiKey', 'checkUpdates', 'openUpdate', 'openExternal', 'onState', 'onApproval', 'respondApproval']
       .every((key) => typeof window.connectorBridge?.[key] === 'function'),
     noNodeGlobals: typeof require === 'undefined' && typeof process === 'undefined' && typeof Buffer === 'undefined'
   }))()`);
@@ -176,11 +178,18 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
   assert(statusUi.keyInputsPassword && statusUi.keyButtons, 'Settings / Keys controls are missing from the status window.');
   assert(statusUi.modelsPresent, 'Model choice inputs are missing from the status window.');
   assert(statusUi.extrasPresent && statusUi.guidePresent, 'Sample folder, updates or guide controls are missing from the status window.');
+  assert(statusUi.localPresent, 'Local Ollama controls are missing from the status window.');
+  assert(statusUi.activityPresent, 'Receipt log controls are missing from the status window.');
   assert(statusUi.keyNote, 'Settings / Keys is missing the saved-on-this-device note.');
   assert(statusUi.keyMessageHidden, 'Settings / Keys showed a message before any key was entered.');
   assert(statusUi.bridgeOk, 'Status preload bridge is incomplete.');
   assert(statusUi.noNodeGlobals, 'Status renderer exposes Node globals.');
   console.log('[electron-smoke] status window rendered with sandboxed preload bridge');
+
+  const emptyLog = await execute(statusWin, `window.connectorBridge.getActivityLog()`);
+  assert(emptyLog && emptyLog.ok && Array.isArray(emptyLog.rows) && emptyLog.rows.length === 0, 'Receipt log should start empty in the smoke profile.');
+  const clearedLog = await execute(statusWin, `window.connectorBridge.clearActivityLog()`);
+  assert(clearedLog && clearedLog.ok && Array.isArray(clearedLog.rows) && clearedLog.rows.length === 0, 'Clearing the receipt log through the status bridge failed.');
 
   const sampleDir = await createSampleFolder(userDataDir);
   const sampleFiles = (await fs.readdir(sampleDir)).sort();

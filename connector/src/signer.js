@@ -20,14 +20,29 @@ export const snippetDigest = (snippet) => crypto
   .update(JSON.stringify([snippet.file, snippet.text]))
   .digest('hex');
 
-export const approvalSigningString = ({ requestId, deviceId, decision, expiresAt, snippets }) => JSON.stringify([
-  requestId,
-  deviceId,
-  decision,
-  expiresAt,
-  snippets.map(snippetDigest)
-]);
+export const localReplyDigest = (localReply) => crypto
+  .createHash('sha256')
+  .update(JSON.stringify([
+    localReply.reply,
+    localReply.model || '',
+    Number(localReply.usage?.inputTokens) || 0,
+    Number(localReply.usage?.outputTokens) || 0
+  ]))
+  .digest('hex');
 
-export const signApproval = ({ privateKeyPem, requestId, deviceId, decision, expiresAt, snippets }) => crypto
-  .sign(null, Buffer.from(approvalSigningString({ requestId, deviceId, decision, expiresAt, snippets })), loadPrivateKey(privateKeyPem))
+export const approvalSigningString = ({ requestId, deviceId, decision, expiresAt, snippets, localReply = null }) => {
+  const parts = [
+    requestId,
+    deviceId,
+    decision,
+    expiresAt,
+    snippets.map(snippetDigest)
+  ];
+  // A local answer rides with an approval only when it is signed too.
+  if (localReply) parts.push(localReplyDigest(localReply));
+  return JSON.stringify(parts);
+};
+
+export const signApproval = ({ privateKeyPem, requestId, deviceId, decision, expiresAt, snippets, localReply = null }) => crypto
+  .sign(null, Buffer.from(approvalSigningString({ requestId, deviceId, decision, expiresAt, snippets, localReply })), loadPrivateKey(privateKeyPem))
   .toString('base64url');

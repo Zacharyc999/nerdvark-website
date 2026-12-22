@@ -7,8 +7,10 @@
     "start": "node site/server.js",
     "build": "node site/scripts/build-site.mjs",
     "test:ui": "node site/test/byok-ui.mjs",
-    "test:worker": "node --test site/test/token-savings.test.mjs",
-    "test:site": "node --test site/test/site-build.test.mjs"
+    "test:local": "node site/test/local-ui.mjs",
+    "test:work": "node site/test/work-ui.mjs",
+    "test:worker": "node --test site/test/token-savings.test.mjs site/test/armor.test.mjs site/test/pricing.test.mjs site/test/misses.test.mjs",
+    "test:site": "node --test site/test/site-build.test.mjs site/test/answers.test.mjs"
   },
   "dependencies": {
     "playwright": "^1.66.1"

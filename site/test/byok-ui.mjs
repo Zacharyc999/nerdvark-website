@@ -236,6 +236,10 @@ async function runSiteCheck(browser, baseUrl) {
       await openAiMock(route, entry.body?.provider, entry.body?.key, entry.body?.model);
       return true;
     }
+    if (entry.method === 'POST' && entry.path === '/api/misses') {
+      await jsonRoute(route, 200, { ok: true, logged: false });
+      return true;
+    }
     if (entry.method === 'POST' && entry.path === '/api/chat') {
       await jsonRoute(route, 200, {
         reply: SITE_REPLY,
@@ -650,6 +654,10 @@ async function runSiteServerKeyCheck(browser, baseUrl) {
   const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
     if (entry.method === 'GET' && entry.path === '/api/health') {
       await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: ['groq', 'tavily', 'freebuff'] });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/misses') {
+      await jsonRoute(route, 200, { ok: true, logged: false });
       return true;
     }
     if (entry.method === 'POST' && entry.path === '/api/chat') {
@@ -1168,6 +1176,10 @@ async function runFreePathCheck(browser, baseUrl) {
         await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: [] });
         return true;
       }
+      if (entry.method === 'POST' && entry.path === '/api/misses') {
+        await jsonRoute(route, 200, { ok: true, logged: false });
+        return true;
+      }
       return false;
     }, {
       handleExternal: async (route, url) => {
@@ -1355,6 +1367,10 @@ async function runFreeHandoffCheck(browser, baseUrl) {
   const mock = await newMockedPage(browser, baseUrl, async (route, entry) => {
     if (entry.method === 'GET' && entry.path === '/api/health') {
       await jsonRoute(route, 200, { ok: true, chat: true, serverKeys: [] });
+      return true;
+    }
+    if (entry.method === 'POST' && entry.path === '/api/misses') {
+      await jsonRoute(route, 200, { ok: true, logged: false });
       return true;
     }
     if (entry.method === 'POST' && entry.path === '/api/chat') {

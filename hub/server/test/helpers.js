@@ -300,16 +300,17 @@ export async function pairDevice(app, { cookie, keys = generateDeviceKeys(), dev
 
 export const deviceHeaders = (deviceToken) => ({ authorization: `Bearer ${deviceToken}` });
 
-export function signedResult(keys, deviceId, { requestId, decision, snippets = [], expiresAt = Date.now() + 60_000 }) {
+export function signedResult(keys, deviceId, { requestId, decision, snippets = [], localReply = null, expiresAt = Date.now() + 60_000 }) {
   const signature = signApproval({
     privateKeyPem: keys.privateKeyPem,
     deviceId,
     requestId,
     decision,
     expiresAt,
-    snippets
+    snippets,
+    ...(localReply ? { localReply } : {})
   });
-  return { requestId, decision, expiresAt, snippets, signature };
+  return { requestId, decision, expiresAt, snippets, ...(localReply ? { localReply } : {}), signature };
 }
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

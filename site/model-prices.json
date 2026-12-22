@@ -1,0 +1,28 @@
+{
+  "checkedOn": "2026-12-22",
+  "source": "Public provider list prices, rounded to US dollars per million tokens. Estimates only; check your provider dashboard for real billing.",
+  "maxAgeDays": 90,
+  "models": {
+    "gemini": {
+      "gemini-3.5-flash-lite": [0.30, 2.50],
+      "gemini-3.1-flash-lite": [0.25, 1.50],
+      "gemini-2.5-flash-lite": [0.10, 0.40]
+    },
+    "groq": {
+      "openai/gpt-oss-20b": [0.10, 0.50],
+      "openai/gpt-oss-120b": [0.15, 0.75]
+    },
+    "anthropic": {
+      "claude-sonnet-5-5": [2, 10],
+      "claude-haiku-5-5": [0.10, 0.50],
+      "claude-opus-5-5": [4, 20],
+      "claude-fable-5-2": [8, 40]
+    },
+    "openai": {
+      "gpt-6.3-astra": [8, 40],
+      "gpt-6.2-sol": [2, 10],
+      "gpt-6.1-terra": [1, 5],
+      "gpt-6-luna": [0.10, 0.50]
+    }
+  }
+}

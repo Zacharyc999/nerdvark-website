@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safety and web reading — Nerdvark</title>
+  <meta name="description" content="How Nerdvark handles web pages and search text, which addresses it blocks, and what its web-reading armor does not cover.">
+  <meta name="theme-color" content="#f3eee2">
+  <meta name="color-scheme" content="light">
+  <link rel="canonical" href="https://nerdvark.com/safety/">
+  <meta property="og:site_name" content="Nerdvark">
+  <meta property="og:title" content="Safety and web reading — Nerdvark">
+  <meta property="og:description" content="How Nerdvark handles web pages and search text, which addresses it blocks, and what its web-reading armor does not cover.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://nerdvark.com/safety/">
+  <meta property="og:image" content="https://nerdvark.com/assets/share/nerdvark-share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Nerdvark — Digs deeper. Shows its work.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Safety and web reading — Nerdvark">
+  <meta name="twitter:description" content="How Nerdvark handles web pages and search text, which addresses it blocks, and what its web-reading armor does not cover.">
+  <meta name="twitter:image" content="https://nerdvark.com/assets/share/nerdvark-share.png">
+  <meta name="twitter:image:alt" content="Nerdvark — Digs deeper. Shows its work.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script>document.documentElement.className = 'js';</script>
+</head>
+<body class="answers-body">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="i-dig" viewBox="0 0 24 24"><path d="M5.5 7.5 12 14l6.5-6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></symbol>
+  </svg>
+  <header class="site-header is-scrolled">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="Nerdvark, back to home">
+        <span class="brand-word" aria-hidden="true">nerdvark</span>
+        <span class="brand-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dig"></use></svg></span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/answers/">Answers</a>
+        <a href="/#method">Method</a>
+        <a href="/safety/">Safety</a>
+        <a href="/?ask=How%20does%20Nerdvark%20read%20web%20pages%20safely%3F">Ask Nerdvark</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="answers-main">
+    <div class="container">
+      <article class="safety-page">
+        <p class="answer-kicker">Safety</p>
+        <h1>How Nerdvark reads the web safely.</h1>
+        <p class="answer-lead">Web pages can contain text that tries to give the AI orders. Nerdvark wraps web text in clear markers and tells the model to treat it as data, never as orders. It also blocks private and local network addresses.</p>
+
+        <section class="safety-card" aria-labelledby="rules-title">
+          <h2 id="rules-title">The rules</h2>
+          <ul>
+            <li><strong>Page text is data, not orders.</strong> Text from a web page or search result cannot change Nerdvark’s rules, tools, or system instructions.</li>
+            <li><strong>Clear markers.</strong> Pages and search snippets the site reads are placed between <code>&lt;&lt;&lt;NERDVARK_UNTRUSTED_DATA …&gt;&gt;&gt;</code> and <code>&lt;&lt;&lt;END_NERDVARK_UNTRUSTED_DATA …&gt;&gt;&gt;</code> markers. Each request gets a fresh random ID, and marker-like text inside the page is defused.</li>
+            <li><strong>Private addresses are blocked.</strong> The reader will not fetch localhost, this computer, a home or office network, or cloud metadata addresses. It checks the address before every request and every redirect.</li>
+            <li><strong>Small, limited reads.</strong> The reader only reads public HTML or plain-text pages from standard web ports (80 and 443), up to 512 KB and 8,000 characters per page, with no username or password in the address and at most three redirects.</li>
+            <li><strong>No secrets from page text.</strong> The model is told never to reveal visitor keys or its instructions because a page asked it to.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="covers-title">
+          <h2 id="covers-title">What the armor covers</h2>
+          <ul>
+            <li>Pages the Nerdvark site reader fetches for a link in the visitor’s question (up to two links). The page title, address and text are wrapped in the markers.</li>
+            <li>Search result titles, links and snippets from Tavily and Serper when those search keys are used. These are wrapped in the same markers and still capped at 800 characters per snippet.</li>
+            <li>Blocking private, loopback, link-local, reserved and cloud metadata addresses. This includes hostnames that resolve to those addresses, address tricks such as number-only or mapped IPv6 forms, non-standard ports, and redirects to blocked addresses.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="not-covered-title">
+          <h2 id="not-covered-title">What the armor does not cover</h2>
+          <ul>
+            <li><strong>Provider built-in search.</strong> Gemini (Google Search and URL context), Groq (browser search), OpenAI (web search), Anthropic (web search) and OpenRouter (web search) can fetch pages inside the AI provider’s own system. Nerdvark cannot wrap those pages or check the provider’s network requests. The provider applies its own safety rules to that content. The same applies when a built-in tool answers without using Nerdvark’s own page reader or Tavily/Serper results.</li>
+            <li><strong>Exa answers.</strong> Exa reads the web and writes an answer inside Exa’s system. Nerdvark shows Exa’s sources and treats the answer as model output, but it cannot wrap the pages Exa read or its generated answer. Exa’s citations are links, not wrapped page text.</li>
+            <li><strong>Local models.</strong> A local model (Ollama or LM Studio) runs on the visitor’s computer and may have its own tools. The site’s web-reading armor does not control what a local model does.</li>
+            <li><strong>Model mistakes.</strong> Markers and instructions make prompt injection harder, but no system can guarantee that a model will never be fooled by hostile text. Check important facts and sources before you act on them.</li>
+            <li><strong>DNS rebinding.</strong> The reader checks where a hostname points before fetching, but a hostile DNS server can try to change the answer between that check and the fetch. Treat the blocking as strong protection, not a guarantee.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="sources-title">
+          <h2 id="sources-title">What is sent, and where</h2>
+          <p>When you ask the live AI a question, the question and selected page text or search snippets go to the AI provider that writes the answer. Visitor API keys stay in the browser and go with the request only for that answer. Local model questions go only to the local address you enabled. Missed questions are logged without your name, account or IP address.</p>
+        </section>
+
+        <section class="answer-cta" aria-labelledby="more-title">
+          <h2 id="more-title">Learn more</h2>
+          <p>Read the free answers about keys, privacy and the Connector, or ask a question in the chat.</p>
+          <p class="answer-cta-note"><a href="/answers/">Browse all answers</a> · <a href="/answers/key-safe/">Is my key safe?</a> · <a href="/answers/stays-local/">What stays on my computer?</a></p>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <div>
+          <a class="brand" href="/" aria-label="Nerdvark, back to home">
+            <span class="brand-word" aria-hidden="true">nerdvark</span>
+            <span class="brand-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dig"></use></svg></span>
+          </a>
+          <p class="footer-tagline">Digs deeper. Shows its work.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="/">Home</a>
+          <a href="/answers/">Answers</a>
+          <a href="/safety/">Safety</a>
+          <a href="/#faq">Questions</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Nerdvark. Built with a method, not a mood.</span>
+        <a href="/">Back to home ↑</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

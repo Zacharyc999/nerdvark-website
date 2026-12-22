@@ -29,6 +29,8 @@ import {
   validateAiKey
 } from '../src/ai-keys.js';
 import { testAiKey } from '../src/key-test.js';
+import { checkOllamaModels, mergeLocalModelInput, normalizeLocalModel } from '../src/local-model.js';
+import { ActivityLog } from '../src/activity-log.js';
 import { checkForUpdates, isAllowedReleaseUrl } from '../src/updates.js';
 import { createSampleFolder } from '../src/sample-folder.js';
 import { resolveAllowedFolder } from '../src/search.js';
@@ -55,6 +57,7 @@ let connector = null;
 let runController = null;
 let runPromise = null;
 let store = null;
+let activityLog = null;
 let state = {};
 let quitting = false;
 let updateState = null;
@@ -96,6 +99,7 @@ const snapshot = () => ({
   paired: Boolean(state.deviceId && state.deviceToken && state.privateKeyPem),
   aiKeyStatus: aiKeyStatusFor(state.aiKeys),
   models: modelsForRequest(state.models) || {},
+  localModel: normalizeLocalModel(state.localModel),
   autoStart: autoStartEnabled(),
   update: updateState ? {
     ok: Boolean(updateState.ok),
@@ -107,6 +111,7 @@ const snapshot = () => ({
     releaseUrl: updateState.releaseUrl || '',
     message: updateState.ok ? updateState.message : updateState.error
   } : null,
+  activityLog: activityLog ? activityLog.list() : [],
   pairing: uiState.pairing,
   running: uiState.running,
   busy: uiState.busy,
@@ -376,7 +381,9 @@ function handleStatus(event) {
       break;
     case 'result':
       if (event.decision === 'allow_once') {
-        uiState.lastEvent = `You chose Allow once. Sent ${event.snippetCount || 0} short snippet${event.snippetCount === 1 ? '' : 's'} and cleared them from memory.`;
+        uiState.lastEvent = event.local
+          ? `You chose Allow once. The local Ollama model answered from the approved snippets on this computer. Nothing was sent to a cloud AI.`
+          : `You chose Allow once. Sent ${event.snippetCount || 0} short snippet${event.snippetCount === 1 ? '' : 's'} and cleared them from memory.`;
       } else if (event.decision === 'deny') {
         uiState.lastEvent = 'You chose Deny. Nothing was sent.';
       } else {
@@ -388,6 +395,9 @@ function handleStatus(event) {
       break;
     case 'approval_error':
       uiState.lastEvent = 'The approval window did not finish. That request was denied.';
+      break;
+    case 'local_fallback':
+      uiState.lastEvent = 'Ollama did not answer, so the connector fell back to your AI key path for that request.';
       break;
     case 'expired':
       uiState.lastEvent = 'A request had already expired and was ignored.';
@@ -415,6 +425,8 @@ function buildConnector() {
       folder: state.folder || '',
       deviceName: state.deviceName || '',
       state: { ...state },
+      localModel: normalizeLocalModel(state.localModel),
+      activityLog,
       persist: async (nextState) => {
         state = { ...nextState };
         await store.save(state);
@@ -658,6 +670,51 @@ ipcMain.handle('connector:save-models', async (_event, input) => {
   return { ok: true, models: nextModels };
 });
 
+ipcMain.handle('connector:get-activity-log', async () => {
+  if (!activityLog) return { ok: true, rows: [] };
+  try {
+    const rows = await activityLog.reload();
+    return { ok: true, rows };
+  } catch (error) {
+    return { ok: false, error: readableError(error), rows: activityLog.list() };
+  }
+});
+
+ipcMain.handle('connector:clear-activity-log', async () => {
+  if (!activityLog) return { ok: true, cleared: 0, rows: [] };
+  try {
+    const result = await activityLog.clear();
+    uiState.lastEvent = 'Receipt log cleared on this computer.';
+    broadcast();
+    return { ok: true, cleared: result.cleared, rows: [] };
+  } catch (error) {
+    return { ok: false, error: readableError(error) };
+  }
+});
+
+ipcMain.handle('connector:local-check', async () => checkOllamaModels());
+
+ipcMain.handle('connector:save-local-model', async (_event, input) => {
+  const merged = mergeLocalModelInput(input, state.localModel || {});
+  if (merged.error) return { ok: false, error: merged.error };
+  const nextLocal = merged.localModel;
+  const nextState = { ...state };
+  if (nextLocal.model) nextState.localModel = nextLocal;
+  else delete nextState.localModel;
+  try {
+    await store.save(nextState);
+  } catch (error) {
+    return { ok: false, error: readableError(error) };
+  }
+  state = nextState;
+  if (connector) connector.setLocalModel(nextLocal);
+  uiState.lastEvent = nextLocal.enabled
+    ? 'Ollama on this computer is on. After you press Allow once, the connector asks Ollama before using a cloud AI key.'
+    : 'Ollama on this computer is off. Answers use your AI keys.';
+  broadcast();
+  return { ok: true, localModel: nextLocal };
+});
+
 ipcMain.handle('connector:remove-ai-key', async (_event, provider) => {
   if (![...AI_KEY_PROVIDERS, 'all'].includes(provider)) return { ok: false, error: 'Unknown key.' };
   const nextKeys = normalizeStoredAiKeys(state.aiKeys || {});
@@ -738,6 +795,12 @@ if (!app.requestSingleInstanceLock()) {
       }
     };
     store = new SecureStore({ directory: app.getPath('userData'), backend: encryptionBackend });
+    activityLog = new ActivityLog({ filePath: path.join(app.getPath('userData'), 'activity-log.json') });
+    try {
+      await activityLog.reload();
+    } catch {
+      // A damaged local receipt log starts empty and never blocks the connector.
+    }
     try {
       state = (await store.load()) || {};
     } catch {
@@ -749,6 +812,9 @@ if (!app.requestSingleInstanceLock()) {
     const storedModels = normalizeStoredModels(state.models);
     if (Object.keys(storedModels).length) state.models = storedModels;
     else delete state.models;
+    const storedLocalModel = normalizeLocalModel(state.localModel);
+    if (storedLocalModel.model) state.localModel = storedLocalModel;
+    else delete state.localModel;
     try {
       buildConnector();
     } catch (error) {

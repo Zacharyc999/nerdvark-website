@@ -3,6 +3,7 @@ import { HubApi } from './api.js';
 import { aiKeysForRequest, modelsForRequest } from './ai-keys.js';
 import { resolveAllowedFolder, searchFolder } from './search.js';
 import { derivePublicKey, generateDeviceKeys, signApproval } from './signer.js';
+import { askOllama, normalizeLocalModel, sanitizeLocalReply } from './local-model.js';
 
 export class ConnectorError extends Error {
   constructor(message, code = 'connector_error') {
@@ -48,6 +49,10 @@ export class Connector {
     heartbeatMs = 20000,
     pairPollMs = 1500,
     resultTtlMs = 120000,
+    localModel = null,
+    localTimeoutMs = 120000,
+    localFetchImpl = undefined,
+    activityLog = null,
     fetchImpl = undefined,
     onStatus = () => {}
   } = {}) {
@@ -64,6 +69,11 @@ export class Connector {
     this.heartbeatMs = heartbeatMs;
     this.pairPollMs = pairPollMs;
     this.resultTtlMs = resultTtlMs;
+    this.localModel = normalizeLocalModel(localModel || this.state.localModel || {});
+    this.localTimeoutMs = localTimeoutMs;
+    this.localFetchImpl = localFetchImpl;
+    this.activityLog = activityLog;
+    this.fetchImpl = fetchImpl;
     this.onStatus = onStatus;
     this.running = false;
     this.heartbeatFailures = 0;
@@ -82,6 +92,15 @@ export class Connector {
     await this.persistCallback({ ...this.state });
   }
 
+  async logActivity(method, payload) {
+    if (!this.activityLog || typeof this.activityLog[method] !== 'function') return;
+    try {
+      await this.activityLog[method](payload);
+    } catch {
+      // The local receipt log is a convenience. A disk problem must never block pairing or answers.
+    }
+  }
+
   setAiKeys(aiKeys) {
     const safe = aiKeysForRequest(aiKeys);
     if (safe) this.state.aiKeys = safe;
@@ -92,6 +111,12 @@ export class Connector {
     const safe = modelsForRequest(models);
     if (safe) this.state.models = safe;
     else delete this.state.models;
+  }
+
+  setLocalModel(localModel) {
+    this.localModel = normalizeLocalModel(localModel);
+    if (this.localModel.model) this.state.localModel = { ...this.localModel };
+    else delete this.state.localModel;
   }
 
   async pair({ onCode = null, signal = null } = {}) {
@@ -115,11 +140,13 @@ export class Connector {
     this.state.publicKey = publicKey;
     this.state.privateKeyPem = privateKeyPem;
 
-    const started = await this.api.pairStart({
+    const pairBody = {
       deviceName: this.state.deviceName,
       publicKey,
       folderLabel: this.folderLabel()
-    });
+    };
+    await this.logActivity('recordPairing', pairBody);
+    const started = await this.api.pairStart(pairBody);
     this.state.pendingPairing = {
       userCode: started.userCode,
       verificationUrl: started.verificationUrl,
@@ -174,7 +201,7 @@ export class Connector {
     return Date.now() + this.resultTtlMs;
   }
 
-  async submitSigned({ requestId, decision, snippets, aiKeys = null, models = null, signal = null }) {
+  async submitSigned({ requestId, decision, snippets, aiKeys = null, models = null, localReply = null, signal = null }) {
     const expiresAt = this.freshExpiry();
     const payload = {
       requestId,
@@ -182,13 +209,19 @@ export class Connector {
       expiresAt,
       snippets: decision === 'allow_once' ? snippets : []
     };
-    // The user's AI key rides along only with an approved result, for that one answer. It is not
-    // signed, persisted, logged or written to status events. Model choices ride along the same way.
+    const safeLocalReply = decision === 'allow_once' ? sanitizeLocalReply(localReply) : null;
+    // A local model answer is signed with the approval. When it is present, no AI key is sent.
+    // Otherwise the user's AI key rides along only with an approved result, for that one answer.
+    // It is not signed, persisted, logged or written to status events. Model choices ride the same way.
     if (decision === 'allow_once') {
-      const safeKeys = aiKeysForRequest(aiKeys);
-      if (safeKeys) payload.aiKeys = safeKeys;
-      const safeModels = modelsForRequest(models);
-      if (safeModels) payload.models = safeModels;
+      if (safeLocalReply) {
+        payload.localReply = safeLocalReply;
+      } else {
+        const safeKeys = aiKeysForRequest(aiKeys);
+        if (safeKeys) payload.aiKeys = safeKeys;
+        const safeModels = modelsForRequest(models);
+        if (safeModels) payload.models = safeModels;
+      }
     }
     const signature = signApproval({
       privateKeyPem: this.state.privateKeyPem,
@@ -196,10 +229,14 @@ export class Connector {
       requestId,
       decision,
       expiresAt,
-      snippets: payload.snippets
+      snippets: payload.snippets,
+      localReply: payload.localReply || null
     });
+    const sentBody = { ...payload, signature };
+    // Log only to the local receipt file before sending. Secrets are replaced by the logger.
+    await this.logActivity('recordResult', sentBody);
     try {
-      await this.api.submitResult({ ...payload, signature }, { signal });
+      await this.api.submitResult(sentBody, { signal });
     } catch (error) {
       if (error && error.status === 401) error.code = error.code || 'device_revoked';
       throw error;
@@ -259,8 +296,29 @@ export class Connector {
       }
 
       if (choice === 'allow_once') {
+        let localReply = null;
+        if (this.localModel.enabled && this.localModel.model) {
+          try {
+            localReply = await askOllama({
+              model: this.localModel.model,
+              question,
+              snippets: snippets.map((snippet) => ({ file: snippet.file, text: snippet.text })),
+              fetchImpl: this.localFetchImpl,
+              timeoutMs: this.localTimeoutMs
+            });
+          } catch {
+            // The local model is optional. Fall back to the keyed answer path below.
+            this.onStatus({ type: 'local_fallback', requestId });
+            localReply = null;
+          }
+        }
+        if (localReply) {
+          await this.submitSigned({ requestId, decision: 'allow_once', snippets, localReply, signal });
+          this.onStatus({ type: 'result', requestId, decision: 'allow_once', snippetCount: snippets.length, stats, local: true, model: localReply.model });
+          return { decision: 'allow_once', snippetCount: snippets.length, local: true };
+        }
         await this.submitSigned({ requestId, decision: 'allow_once', snippets, aiKeys: this.state.aiKeys, models: this.state.models, signal });
-        this.onStatus({ type: 'result', requestId, decision: 'allow_once', snippetCount: snippets.length, stats });
+        this.onStatus({ type: 'result', requestId, decision: 'allow_once', snippetCount: snippets.length, stats, local: false });
         return { decision: 'allow_once', snippetCount: snippets.length };
       }
       await this.submitSigned({ requestId, decision: 'deny', snippets: [], signal });
@@ -285,9 +343,12 @@ export class Connector {
       while (this.running && !signal?.aborted) {
         try {
           if (Date.now() - lastHeartbeat >= this.heartbeatMs) {
+            const heartbeatBody = { folderLabel: this.folderLabel() };
+            await this.logActivity('recordBackground', { endpoint: 'heartbeat', body: heartbeatBody });
             await this.api.heartbeat({ folderLabel: this.folderLabel() }, { signal });
             lastHeartbeat = Date.now();
           }
+          await this.logActivity('recordBackground', { endpoint: 'poll', body: {} });
           const polled = await this.api.poll({ signal });
           failures = 0;
           if (polled?.request) {
