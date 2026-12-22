@@ -28,7 +28,7 @@ jobs:
             curl -fsSL "$base/p$i" >> /tmp/patch.xz
           done
           xz -dc /tmp/patch.xz > /tmp/patch
-          git apply --index /tmp/patch
+          git apply --index --unidiff-zero /tmp/patch
           git write-tree > /tmp/tree
           test "$(cat /tmp/tree)" = "666596cf9068225e22a2f70115acfba594e7a923"
           curl -fsSL "$base/message" -o /tmp/message.raw
