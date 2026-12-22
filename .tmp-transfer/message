@@ -1,0 +1,8 @@
+Add owner admin account and passkey re-check to Hub
+
+Add an owner role with one-time setup codes or env account/passkey IDs, an owner-only noindex /admin page, passkey re-checks for owner actions, rate limits, and admin/new-device logs.
+
+🤖 Generated with Freebuff
+
+Co-Authored-By: Freebuff <noreply@freebuff.com>
+
