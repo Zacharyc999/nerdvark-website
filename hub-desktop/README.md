@@ -233,12 +233,9 @@ during the cutover, and the live Freebuff site is not changed. **Until the custo
    - `CLOUDFLARE_API_TOKEN` = the token from step 2.
    - `CLOUDFLARE_ACCOUNT_ID` = the account ID from step 3.
    Do not put either value in a file or chat.
-5. Optional AI keys for the Pages project: open `nerdvark-site` → **Settings** → **Variables and
-   Secrets** (Production) and add `GEMINI_API_KEY` and `GROQ_API_KEY` (and any other provider keys
-   you want, such as `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `EXA_API_KEY`,
-   `TAVILY_API_KEY`, `SERPER_API_KEY`, `FREEBUFF_API_KEY`). The site works without them because each
-   visitor can save their own keys in Settings / Keys; add these only if you want server-side
-   fallback keys. Never put keys in the repository.
+5. Do not add AI keys to the Pages project. The Worker ignores server keys and uses only the key
+   each visitor saves in the site's **Settings / Keys** panel. Leave `nerdvark-site` → **Settings**
+   → **Variables and Secrets** empty for AI providers. Never put keys in the repository.
 6. In GitHub open **Actions** → **Site (Cloudflare Pages)** → **Run workflow** → branch `main` →
    **Run workflow**. It runs `npm run test:worker`, `npm run test:site`, `npm run build`, checks both
    Cloudflare secrets, then runs `wrangler pages deploy dist --project-name=nerdvark-site
