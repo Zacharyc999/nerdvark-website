@@ -821,7 +821,7 @@ the live site stays account-free and has no Hub link because no public Hub URL e
 Added `.github/workflows/connector-windows.yml`, `connector/electron/smoke.js`, a `--smoke-test` mode in
 `connector/electron/main.js`, `electron-builder` with a connector `package-lock.json`, and updated
 `connector/electron-builder.yml`. This supersedes the earlier MVP notes that the Electron app was only
-scaffolded and packaging was untouched; the Windows workflow still needs its first run on GitHub.
+scaffolded and packaging was untouched; the Windows workflow is now verified on GitHub (see the last section).
 
 ### Bugs found and fixed while making the smoke test run
 
@@ -865,7 +865,28 @@ scaffolded and packaging was untouched; the Windows workflow still needs its fir
   QA libraries and Xvfb were temporary under `/tmp` and were removed.
 - Connector tests: **20 passed, 0 failed**. `node --check`: pass.
 
-### Windows workflow (not run yet)
+### Windows workflow run (verified on GitHub)
+
+First GitHub run (December 22, 2026, branch `freebuff/c6ab9b0f6114514ccfe149e6`, run 51038638535):
+connector tests passed (20/20) on the Windows runner, and the unpackaged Electron smoke test rendered
+the status window and passed the real Windows DPAPI `safeStorage` round-trip. The smoke test then
+failed with `Render frame was disposed before the request completed`: on Windows the approval window
+closed before the `executeJavaScript` reply for Escape or a button click arrived. `smoke.js` now
+catches that rejection for the Escape key and button clicks; the decision promise and the
+closed-window check still verify each result.
+
+Second run (run 51039120529, commit `bc6eee8`, `windows-latest` / Windows Server 2025) passed every
+step:
+
+- Connector tests: 20 passed, 0 failed.
+- Unpackaged Electron smoke test (`npm run test:electron`): passed, including the DPAPI `safeStorage`
+  encryption check, sandboxed renderer checks, and the Escape / concurrent / Deny / Allow once flows.
+- `npm run dist:win`: built the NSIS installer.
+- Silent install (`/S`), installed executable under `%LOCALAPPDATA%\Programs`, and installed-app
+  `--smoke-test`: passed.
+- Artifact `nerdvark-connector-windows-setup` uploaded (121,514,454 bytes, about 116 MB; SHA-256
+  `a14484c3b6effc7a935413edd1e8cc28f01f147cae1ac445dc976141b2e1ba49`).
+- Run URL: https://github.com/Zacharyc999/nerdvark-website/actions/runs/51039120529
 
 `.github/workflows/connector-windows.yml` runs on `windows-latest` for connector/Hub changes, pull
 requests and manual dispatch. It sets up Node 24, runs `npm ci` in `hub/` and `connector/`, runs
@@ -873,6 +894,5 @@ connector tests, launches the unpackaged Electron smoke test, builds the NSIS in
 installs it (`/S`), launches the installed executable with `--smoke-test`, and uploads
 `Nerdvark-Connector-Setup-*.exe` as an artifact.
 
-Still unverified until that workflow runs on GitHub: connector tests and the Electron smoke test on
-Windows, real DPAPI `safeStorage`, the NSIS build, silent install, installed-app smoke, and artifact
-upload. The installer is unsigned; code signing is not set up.
+Still not covered: a manual interactive install, and the tray menu, keyboard and DPI behavior on a
+real Windows 10/11 desktop. The installer is unsigned; code signing is not set up.

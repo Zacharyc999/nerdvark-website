@@ -16,7 +16,7 @@ The build environment is Linux with no display, no Wine and no Windows runner. T
 
 - **Connector core and CLI are complete and tested** headlessly against a live local Hub HTTP server.
 - **The Electron app has a built-in smoke mode** (`npm run test:electron`). It launches the real app with a temporary profile and checks the status window, encrypted state store, and approval window (`Escape`, `Deny`, `Allow once`, concurrent request denial). It passes on Linux with a virtual display; on Windows it also requires DPAPI-backed `safeStorage` to be available.
-- **Windows verification is automated by GitHub Actions** (`.github/workflows/connector-windows.yml`). It runs the connector tests on `windows-latest`, launches the Electron smoke test, builds the NSIS installer with `electron-builder`, silently installs it, launches the installed-app smoke test, and uploads the installer. That workflow has not run yet from this workspace; check its first run on GitHub.
+- **Windows verification is automated by GitHub Actions** (`.github/workflows/connector-windows.yml`). It runs the connector tests on `windows-latest`, launches the Electron smoke test, builds the NSIS installer with `electron-builder`, silently installs it, launches the installed-app smoke test, and uploads the installer. The workflow is verified on a `windows-latest` runner (run 51039120529): all steps passed, including the installed-app smoke test and installer upload.
 
 ## Files
 
@@ -106,7 +106,7 @@ The workflow in `.github/workflows/connector-windows.yml` runs on `windows-lates
 4. Installs the installer silently (`/S`) and runs `--smoke-test` on the installed executable.
 5. Uploads the installer as the `nerdvark-connector-windows-setup` artifact.
 
-The installer is not code signed, so Windows may show a SmartScreen warning. It uses the 256×256 PNG icon; a multi-size `.ico` is not included yet. The workflow has not run yet in this workspace. The first GitHub run must pass before Windows 10/11 packaging is fully verified.
+The installer is not code signed, so Windows may show a SmartScreen warning. It uses the 256×256 PNG icon; a multi-size `.ico` is not included yet. The workflow is verified on a `windows-latest` runner: connector checks, unpackaged Electron smoke, NSIS build, silent install, installed-app smoke and installer upload all pass.
 
 ## Local search rules
 
@@ -154,9 +154,9 @@ Tests need no install in `connector/` (Node built-ins only) but they import the 
 
 ## Not verified here
 
-- The Windows GitHub Actions workflow has not run yet from this workspace. It covers connector tests on Windows, unpackaged Electron smoke, NSIS build, silent install and installed-app smoke.
+- The Windows GitHub Actions workflow passes on `windows-latest` (connector tests, unpackaged Electron smoke, NSIS build, silent install, installed-app smoke and installer upload); the run is recorded in `DEPLOYMENT.md`.
 - A real interactive Windows 10/11 install, tray menu, keyboard/DPI behavior, upgrade/uninstall, sleep/resume and network-change behavior were not manually exercised.
-- Real Windows DPAPI `safeStorage` is checked by the workflow's Electron smoke test, not by a local run here (the Linux smoke uses the Linux `safeStorage` backend).
+- Real Windows DPAPI `safeStorage` is covered by the workflow's Electron smoke test, which passed on the Windows runner; the local Linux smoke uses the Linux `safeStorage` backend.
 - A real Windows folder picker and Windows junction handling (folder containment is tested on Linux; the search test creates a junction on Windows when permitted).
 - Code signing (the installer is unsigned) and auto-update (not implemented).
 - Windows Firewall/proxy behavior for outbound HTTPS (the connector only makes outbound requests; it opens no listening port).
