@@ -170,7 +170,7 @@ export const makeFakeAi = ({ fail = false, reply = null } = {}) => {
   };
 };
 
-export async function createTestHub({ env = {}, ai = undefined, rateLimits = null, configOverrides = {}, logger = false, fetchImpl = undefined } = {}) {
+export async function createTestHub({ env = {}, ai = undefined, rateLimits = null, configOverrides = {}, logger = false, fetchImpl = undefined, siteFetchImpl = undefined } = {}) {
   const config = loadConfig({
     HUB_ORIGIN: TEST_ORIGIN,
     DB_PATH: ':memory:',
@@ -181,6 +181,7 @@ export async function createTestHub({ env = {}, ai = undefined, rateLimits = nul
     config,
     ai: ai || makeFakeAi(),
     ...(fetchImpl ? { fetchImpl } : {}),
+    ...(siteFetchImpl ? { siteFetchImpl } : {}),
     rateLimits: rateLimits ? { ...HIGH_LIMITS, ...rateLimits } : HIGH_LIMITS,
     logger
   });

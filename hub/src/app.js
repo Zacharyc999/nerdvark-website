@@ -11,6 +11,12 @@ import { loadConfig } from './config.js';
 import { openDb, transaction } from './db.js';
 import { createAnswerer } from './ai.js';
 import {
+  SITE_UPLOAD_BODY_LIMIT,
+  decodeUploadBase64,
+  parseSiteUpload
+} from './site-files.js';
+import { createSiteUpdatesService } from './site-updates.js';
+import {
   AI_KEY_RULES,
   MODEL_KEY_NAMES,
   hasLlmKey,
@@ -311,6 +317,13 @@ export function buildApp(options = {}) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(user.id, user.username, action, targetType, targetId, JSON.stringify(meta), context.deviceLabel, context.ip, Date.now());
   };
+
+  const siteUpdates = createSiteUpdatesService({
+    db,
+    config,
+    fetchImpl: options.siteFetchImpl || options.fetchImpl || globalThis.fetch,
+    logAdminAction
+  });
 
   const setSessionCookie = (reply, token) => {
     const maxAge = Math.floor(config.sessionTtlMs / 1000);
@@ -1235,6 +1248,76 @@ export function buildApp(options = {}) {
     logAdminAction(user, request, 'admin.data_deleted', { targetType: 'data', meta: { scope, deleted } });
     reply.header('Cache-Control', 'no-store');
     reply.send({ ok: true, scope, deleted });
+  });
+
+  // ---------- Owner site updates ----------
+
+  app.get('/api/admin/site-updates', async (request, reply) => {
+    adminUser(request);
+    const state = await siteUpdates.getState();
+    reply.header('Cache-Control', 'no-store');
+    return state;
+  });
+
+  app.post('/api/admin/site-updates/preview', { bodyLimit: SITE_UPLOAD_BODY_LIMIT }, async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const body = asObject(request.body);
+    const filename = typeof body.filename === 'string' ? body.filename : '';
+    const buffer = decodeUploadBase64(body.contentBase64);
+    const upload = parseSiteUpload({ filename, buffer });
+    const preview = await siteUpdates.createPreview(user, upload);
+    reply.header('Cache-Control', 'no-store');
+    return preview;
+  });
+
+  app.post('/api/admin/site-updates/commit', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const body = asObject(request.body);
+    try {
+      const result = await siteUpdates.commitPreview(user, body.previewId, body.commitMessage, { request });
+      reply.header('Cache-Control', 'no-store');
+      return result;
+    } catch (error) {
+      logAdminAction(user, request, 'site.update_commit_failed', {
+        targetType: 'site_update',
+        meta: { code: (error && error.errorCode) || 'error' }
+      });
+      throw error;
+    }
+  });
+
+  app.post('/api/admin/site-updates/rollback', async (request, reply) => {
+    const user = adminUser(request);
+    limiter.take('admin_action', `user:${user.id}`);
+    requireRecheck(user);
+    const body = asObject(request.body);
+    try {
+      const result = await siteUpdates.rollbackLastUpdate(user, {
+        confirm: body.confirm === true,
+        updateId: typeof body.updateId === 'string' ? body.updateId : '',
+        request
+      });
+      reply.header('Cache-Control', 'no-store');
+      return result;
+    } catch (error) {
+      logAdminAction(user, request, 'site.update_rollback_failed', {
+        targetType: 'site_update',
+        meta: { code: (error && error.errorCode) || 'error' }
+      });
+      throw error;
+    }
+  });
+
+  app.get('/api/admin/site-updates/build', async (request, reply) => {
+    adminUser(request);
+    const sha = typeof request.query?.sha === 'string' ? request.query.sha.toLowerCase() : '';
+    const build = await siteUpdates.getBuildStatus(sha);
+    reply.header('Cache-Control', 'no-store');
+    return build;
   });
 
   // ---------- Device pairing and management ----------

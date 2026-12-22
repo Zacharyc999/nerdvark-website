@@ -1,5 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /api/
-
-Sitemap: https://nerdvark-zh4cle.freebuff.site/sitemap.xml

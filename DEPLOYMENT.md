@@ -10,6 +10,12 @@ Last updated: December 22, 2026
 Only the production environment is published. It opens without a sign-in and serves the final site.
 The preview environment keeps its code, secrets and URL, but returns HTTP 404 to the public.
 
+> **Cloudflare Pages migration status (December 22, 2026):** the Cloudflare Pages build, workflow and
+> Site Updates feature are ready, but they have not been deployed from this VM and no Cloudflare or
+> GitHub account was used. **Until Zach completes the one-time steps in the last section, the live site
+> keeps running on Freebuff at the URL above.** `freebuff-site.json` and `.assetsignore` stay in place
+> during the cutover.
+
 ## Live AI chat
 
 The site has a real live chat in a custom pop-up panel. The home page has no inline chat section. Any
@@ -158,7 +164,7 @@ The image is 1200 × 630 pixels (166,763 bytes).
 
 - Site name: Nerdvark
 - Site ID: `c5bb4bfa-f6bd-44c7-a9b0-38cd065a3d84`
-- Host: Freebuff Sites (Cloudflare Workers)
+- Host: Freebuff Sites (Cloudflare Workers) — current live host until the Pages cutover
 - Preview environment ID: `fc14a37d-96c2-4c72-944a-e58c7eedb7ab`
 - Production environment ID: `af73e7af-597d-42a4-bf67-8635f8b8d17e`
 - Preview Worker (confirmed by Sites inspect): `site-fc14a37d96c24c72944ae58c7eedb7ab`
@@ -170,21 +176,27 @@ The image is 1200 × 630 pixels (166,763 bytes).
   to `env.ASSETS.fetch(request)`, and serves `404.html` with status 404 for missing assets.
 - `freebuff-site.json` is the manifest used by the current Freebuff Sites deploy. It sets
   `entrypoint` to `worker.js`, `assetsDirectory` to `dist`, and `spa` to `false`. Sites uploads only
-  public files from `dist/` and does not upload the root source files.
-- `dist/` is the public upload folder. It contains `index.html`, `app.js`, `styles.css`, `favicon.svg`,
-  `404.html`, `robots.txt`, `sitemap.xml`, `quick-answers.js`, `guided-flows.js`, `key-guides.js`,
-  `assets/fonts/`, and `assets/share/`. It must not contain hidden files.
+  public files from `dist/` and does not upload the root source files. It stays in place during the
+  Cloudflare Pages cutover; the live Freebuff site is untouched until the Pages custom-domain/DNS
+  cutover. Do not edit it for Pages.
+- `scripts/build-site.mjs` and `npm run build` generate `dist/` from the allowlisted root site files
+  (`index.html`, `app.js`, `quick-answers.js`, `guided-flows.js`, `key-guides.js`, `styles.css`,
+  `favicon.svg`, `404.html`, `robots.txt`, `sitemap.xml`), everything under `assets/`, and
+  `worker.js` copied unchanged to `dist/_worker.js`. `dist/` is gitignored and no longer tracked. It
+  must not contain hidden files; the build rejects symlinks and replaces any stale output.
 - `dist/.assetsignore` was removed in commit `c03a04f` because Freebuff Sites rejects hidden files in
-  the public upload folder. The root `.assetsignore` stays as a safety net, and `wrangler.jsonc` limits
-  Cloudflare assets to `./dist`.
-- `wrangler.jsonc` sets the Cloudflare Worker name to `site-af73e7af597d42a4bf678635f8b8d17e` (the
-  confirmed production Worker), with `main` `worker.js` and `assets.directory` `./dist`. A local
-  `wrangler deploy --dry-run` read only `dist/` assets. Wrangler CLI was not signed in, so deploys use
-  the Freebuff Sites manifest, not `wrangler deploy`.
-- Root copies of `index.html`, `app.js`, `styles.css`, `404.html`, `robots.txt`, and `sitemap.xml` must
-  stay in sync with `dist/`. `server.js` serves the root files locally and uses `404.html` for misses. It
-  does not run the chat API; the live chat needs the Worker and keys saved in the visitor’s browser.
-- `site-id.txt` stores the site ID used for deploy operations.
+  the public upload folder. The root `.assetsignore` stays as a safety net.
+- `wrangler.jsonc` now targets Cloudflare Pages: `name` `nerdvark-site`, `compatibility_date`
+  `2026-12-21`, and `pages_build_output_dir` `./dist`. The earlier Worker configuration used
+  `site-af73e7af597d42a4bf678635f8b8d17e`; that name and Worker details remain in the historical
+  deploy records below. `.github/workflows/site-pages.yml` Direct Uploads `dist/` to the `nerdvark-site`
+  Pages project with `wrangler pages deploy dist --project-name=nerdvark-site --branch=main` after
+  Worker and site-build tests pass. Wrangler was not signed in here, so no Pages deploy or custom
+  domain was run from this VM.
+- Root copies of the site files are the sources for the build. `server.js` serves the root files
+  locally and uses `404.html` for misses. It does not run the chat API; the live chat needs the Worker
+  and the visitor’s browser keys.
+- `site-id.txt` stores the Freebuff site ID used for the historical deploy operations.
 
 ## Sites deployment (December 22, 2026)
 
@@ -200,8 +212,9 @@ Confirmed Worker names (from Sites inspect):
   `site-af73e7af597d42a4bf678635f8b8d17e`.
 - Preview environment `fc14a37d-96c2-4c72-944a-e58c7eedb7ab` uses Worker
   `site-fc14a37d96c24c72944ae58c7eedb7ab`.
-- `wrangler.jsonc` now uses the confirmed production Worker name. Wrangler CLI was not signed in, so
-  the deploy ran through Sites, not `wrangler deploy`.
+- `wrangler.jsonc` used the confirmed production Worker name for the historical Worker configuration.
+  It is now the Pages config described above. Wrangler CLI was not signed in, so the Freebuff deploy
+  ran through Sites, not `wrangler deploy`.
 - `dist/.assetsignore` was removed in commit `c03a04f` because Sites rejects hidden files in `dist/`.
   The root `.assetsignore` remains.
 
@@ -1755,31 +1768,178 @@ inaccessible private repository or insufficient token → `Private release repos
 
 `.github/workflows/hub-desktop-windows.yml` runs on `windows-latest` for pushes/PRs touching
 `hub-desktop/**`, `hub/**`, or the workflow, and on manual dispatch. It runs: desktop Node tests and
-syntax checks; staging `runtime/hub`; downloading and SHA-256/version checking Node
+syntax checks; Site Updates Hub tests (`node --test hub/test/site-updates.test.js`) and syntax checks
+for the new Hub site modules; staging `runtime/hub`; downloading and SHA-256/version checking Node
 24.24.0 and cloudflared 2026.12.2; starting the staged Hub with bundled `node.exe` on 127.0.0.1:8787
 and checking `/healthz`; LAN-unreachable checks on every non-loopback IPv4 address; unpackaged
 Electron smoke; NSIS build; silent install plus resource/shortcut checks; installed-app
-`--smoke-test --smoke-report`; upgrade over the installed app; silent uninstall with shortcut removal
-and kept `%APPDATA%\Nerdvark Hub`; then the non-PR private-release publish step. It never uses
-`actions/upload-artifact`. The existing Hub tests (53) were run in the Linux VM, not in this
-Windows job.
+`--smoke-test --smoke-report` (now including GitHub token save/clear through the preload bridge);
+upgrade over the installed app; silent uninstall with shortcut removal and kept `%APPDATA%\Nerdvark
+Hub`; then the non-PR private-release publish step. It never uses `actions/upload-artifact`. The full
+existing Hub suite (60 tests including the new Site Updates tests) was run in the Linux VM, not in
+this Windows job.
 
-Local VM results (December 22, 2026): desktop tests pass (31 tests: settings, secure store, owner
-code, environment, health, supervisor, real Hub backup CLI with 7 kept, real Hub child on loopback
-with LAN refusal); existing Hub tests pass (53); `node --check` syntax checks pass; pinned Node and
+Local VM results (December 22, 2026): desktop tests pass (33 tests: settings including GitHub token
+validation, secure store including GitHub token encryption, owner code, environment including token
+isolation, health, supervisor, real Hub backup CLI with 7 kept, real Hub child on loopback with LAN
+refusal); Hub tests pass (60 including 7 Site Updates tests); site build tests pass (3); Worker tests
+pass (5); `npm run build` produces the 15 expected files with `worker.js` copied to `_worker.js`;
+YAML parsing passes for both workflows; `node --check` syntax checks pass; pinned Node and
 cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and GitHub API asset digest.
 
-Windows GitHub Actions run `51137145063` (December 22, 2026, commit `3a5ce35`) passed: desktop Node
-tests and syntax checks; bundled Node and cloudflared staging, SHA-256 and version checks; loopback
-`/healthz` on `127.0.0.1:8787` and LAN-unreachable on both non-loopback IPv4 addresses; unpackaged
-Electron smoke; NSIS installer build (156.1 MB); silent install with resource and shortcut checks;
-installed-app smoke; upgrade over the installed app; silent uninstall with `%APPDATA%\Nerdvark Hub`
-kept. The publish step then failed as designed because `HUB_DESKTOP_RELEASE_TOKEN` is not set,
-naming the missing secret; no installer artifact or release was published to the public repository.
-The existing Hub tests (53) are not run on Windows because two pre-existing `admin.test.js` checks
-fail there; they pass in the Linux VM and Hub code was not changed.
+Windows GitHub Actions run `51137145063` (December 22, 2026, commit `3a5ce35`) passed the earlier
+desktop checks: desktop Node tests and syntax checks; bundled Node and cloudflared staging, SHA-256
+and version checks; loopback `/healthz` on `127.0.0.1:8787` and LAN-unreachable on both non-loopback
+IPv4 addresses; unpackaged Electron smoke; NSIS installer build (156.1 MB); silent install with
+resource and shortcut checks; installed-app smoke; upgrade over the installed app; silent uninstall
+with `%APPDATA%\Nerdvark Hub` kept. The publish step then failed as designed because
+`HUB_DESKTOP_RELEASE_TOKEN` is not set, naming the missing secret; no installer artifact or release
+was published to the public repository. The existing full Hub suite is not run on Windows because
+two pre-existing `admin.test.js` checks fail there; they pass in the Linux VM. The updated Windows
+workflow (Site Updates Hub tests and the GitHub-token smoke save/clear steps) has not run on GitHub
+yet.
 
 **Still untested:** real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS and
 Public Hostname, public HTTPS `/healthz`, real browser passkey signup and `/admin` views, Start with
-Windows login-item registration, and the actual private-release publish once the private repository
-and secret exist. Those need Zach's PC and the real Cloudflare setup.
+Windows login-item registration, the actual private-release publish once the private repository and
+secret exist, and the Site Updates feature against real GitHub and Cloudflare Pages. Those need
+Zach's PC and the real Cloudflare/GitHub setup.
+
+## Nerdvark Site Updates and Cloudflare Pages (December 22, 2026)
+
+### What was built
+
+- **Site build:** `scripts/build-site.mjs` and `npm run build`. The build cleans `dist/`, copies the
+  allowlisted root site files and safe `assets/**` files, copies `worker.js` unchanged to
+  `dist/_worker.js`, rejects symlinks, and never copies hidden files or repo files. `dist/` is now in
+  `.gitignore` and removed from git tracking. Site pages and `worker.js` logic were not changed.
+- **Pages workflow:** `.github/workflows/site-pages.yml` runs on pushes to `main` and manual
+  `workflow_dispatch`. It installs the root package (including the `wrangler` devDependency), runs
+  `npm run test:worker`, `npm run test:site`, and `npm run build`, checks the Cloudflare secrets, then
+  Direct Uploads `dist/` with `wrangler pages deploy dist --project-name=nerdvark-site --branch=main`.
+  Missing `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` fails with a plain error naming the secret.
+- **Pages config:** `wrangler.jsonc` is now `{ "name": "nerdvark-site", "compatibility_date":
+  "2026-12-21", "pages_build_output_dir": "./dist" }`. `freebuff-site.json` and `.assetsignore` remain
+  in place; the live Freebuff site is untouched.
+- **Hub Site Updates:** owner-only section at `/admin#site-updates` with a file/zip picker, preview
+  table, commit message, **Update site**, build status, update log, and **Roll back last update**.
+  Hub API routes are under `/api/admin/site-updates/*`; all use the existing owner gate
+  (`requireOwner`), and upload/commit/rollback also use the fresh passkey re-check
+  (`requireRecheck`). Normal accounts get `owner_only`; a missing re-check gets `recheck_required`.
+- **Token handling:** the desktop app stores the GitHub fine-grained token in `secrets.json` with
+  Electron `safeStorage` (DPAPI), shows only a saved flag, passes it only to the Hub child process as
+  `SITE_GITHUB_TOKEN`, strips inherited values from other children (including cloudflared), redacts it
+  from logs, and never sends it to a renderer. The Hub takes it only from its environment and never
+  returns or logs it.
+- **GitHub safety:** preview reads the current branch head, commit, and recursive tree; compares Git
+  blob SHAs; shows New/Changed/Unchanged. Commit re-checks that the branch head matches the preview
+  (branch moved → no commit), creates blobs and a tree with only changed files, creates one commit
+  whose parent is the preview head, and updates the ref with `force: false`. Rollback only works when
+  the last unrolled update is still the branch head, creates a new commit whose tree is the update's
+  parent tree with the current head as parent, and updates the ref with `force: false`. It never
+  force-pushes. Every commit and rollback is recorded in the new `site_updates` SQLite table and in
+  `admin_actions`; failures are logged with codes only.
+- **Build status and errors:** build status reads the `site-pages.yml` workflow runs for the commit
+  SHA through GitHub Actions and maps queued/in-progress/success/failure/cancelled to plain messages
+  and a workflow link. Missing token (`site_token_missing`), GitHub unreachable
+  (`github_unavailable`), bad or insufficient token (`github_auth_failed` / `github_forbidden`), rate
+  limiting, branch moves, and Pages/Cloudflare workflow failures all show plain messages and preserve
+  any committed work.
+- **Limits and file rules:** upload 25 MB, unpacked total 25 MB, 200 files, 10 MB per file. Allowed
+  root site files: `404.html`, `app.js`, `favicon.svg`, `guided-flows.js`, `index.html`,
+  `key-guides.js`, `quick-answers.js`, `robots.txt`, `sitemap.xml`, `styles.css`, `worker.js`, plus
+  safe files under `assets/`. Blocked: `..`, `.` segments, absolute paths, backslashes, drive letters,
+  hidden files/folders, symlinks, `.github/**`, `hub/**`, `hub-desktop/**`, `connector/**`,
+  `package*.json`, `wrangler*`, `freebuff-site.json`, and anything else outside the allowlist. Zips:
+  stored/deflated entries, one common wrapping folder stripped, UTF-8 names, CRC check, encrypted /
+  password-protected zips rejected, malformed/truncated/ZIP64/multi-part zips rejected, unsupported
+  compression rejected, duplicate paths rejected.
+- **Desktop UI:** status window has **Site Updates** and **Open in browser** buttons plus a **GitHub
+  token for site updates** panel with **Save token** and **Remove token**. Tray has **Site Updates**
+  and **Open Site Updates in browser**. The app window opens
+  `https://hub.nerdvark.com/admin#site-updates`; external links open in the default browser. Saving or
+  removing the token restarts only the Hub. The Windows workflow runs the Site Updates Hub tests and
+  the Electron smoke test saves and clears a fake GitHub token to check DPAPI storage, redaction,
+  snapshot isolation, and Hub restart.
+
+### One-time steps for Zach (in order)
+
+These match `hub-desktop/README.md` Parts A–I:
+
+1. **GitHub private release:** create private repository `Zacharyc999/nerdvark-hub-desktop-releases`;
+   create a fine-grained token for that repository with **Contents: Read and write** (Metadata
+   read-only automatic); add it as the `HUB_DESKTOP_RELEASE_TOKEN` Actions secret in
+   `Zacharyc999/nerdvark-website`; run **Actions** → **Hub Desktop (Windows)** → **Run workflow**;
+   download `Nerdvark-Hub-Setup-0.1.0.exe` from the private repo's **Releases**.
+2. **Cloudflare zone:** add `nerdvark.com` to Cloudflare (Free plan); compare and add any missing
+   website/email/verification DNS records at Porkbun; at Porkbun replace nameservers with the exact
+   Cloudflare pair; wait for **Active**; confirm `https://nerdvark.com` still loads.
+3. **Cloudflare Tunnel:** Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflare connector →
+   name `nerdvark-hub`; copy only the token; add Public Hostname `hub.nerdvark.com` → HTTP →
+   `127.0.0.1:8787`; leave Access/bot challenges off for `hub`.
+4. **Install desktop and create owner:** run the installer, enter `https://hub.nerdvark.com` and the
+   tunnel token, Save settings; copy the pending Owner setup code; create the owner account at
+   `https://hub.nerdvark.com` with that code and a passkey; save the 10 recovery codes. Confirm
+   `/admin` shows users, devices, settings, sign-ins, action log, and Site updates.
+5. **Cloudflare Pages project:** Workers & Pages → Create → Pages → Upload assets (Direct Upload) →
+   project name `nerdvark-site`, production branch `main`; create it (upload any placeholder if asked,
+   or run `npx wrangler pages project create nerdvark-site --production-branch=main` from the repo).
+6. **Cloudflare API token and ID:** My Profile → API Tokens → Create Token → Create Custom Token;
+   permission **Account → Cloudflare Pages → Edit**; copy the token and the account ID.
+7. **GitHub Actions secrets:** in `Zacharyc999/nerdvark-website` → Settings → Secrets and variables →
+   Actions, add `CLOUDFLARE_API_TOKEN` (token from step 6) and `CLOUDFLARE_ACCOUNT_ID` (account ID
+   from step 6). Optional: in the `nerdvark-site` Pages project → Settings → Variables and Secrets
+   (Production), add `GEMINI_API_KEY`, `GROQ_API_KEY`, and any other provider keys you want as
+   server-side fallback keys; visitors' own keys work without them.
+8. **First Pages deploy:** Actions → **Site (Cloudflare Pages)** → Run workflow → `main`. Wait for
+   green, then check `https://nerdvark-site.pages.dev/` and `/api/health`. The workflow runs Worker
+   tests and site build tests before deploying.
+9. **Site cutover:** `nerdvark-site` → Custom domains → Set up a custom domain → `nerdvark.com` (and
+   `www.nerdvark.com` if used). Replace the old website records for `@`/`www` with the Pages records
+   Cloudflare shows; keep email/verification and the `hub` tunnel record. Wait for **Active** and
+   check `https://nerdvark.com/` and `/api/health`. **Until this step, `nerdvark.com` keeps running
+   on Freebuff.** Keep `freebuff-site.json` and `.assetsignore` in place.
+10. **GitHub fine-grained token for Hub:** GitHub → Settings → Developer settings → Personal access
+    tokens → Fine-grained tokens → Generate new token. Resource owner `Zacharyc999`; only select
+    `Zacharyc999/nerdvark-website`; permissions **Contents: Read and write**, **Actions: Read-only**,
+    **Metadata: Read-only**; no Workflows or Pages permission. Copy it once.
+11. **Save GitHub token in desktop:** status window → **GitHub token for site updates** → paste the
+    token → **Save token**. The Hub restarts and the window shows only the saved placeholder.
+12. **First Site Update and rollback test:** status window or tray → **Site Updates** → sign in as
+    owner → **Confirm with passkey** if locked → choose an allowed file or plain zip → review preview
+    → **Update site** → confirm → wait for **Deployed** → check `https://nerdvark.com/`. Then, while
+    the update is still latest on `main`, click **Roll back last update** → confirm → wait for
+    **Deployed** → confirm the previous files are back. Rollback creates a new commit and never
+    force-pushes.
+
+### Tests run in this VM (December 22, 2026)
+
+- `cd hub && npm test`: **60 passed, 0 failed** (53 earlier tests + 7 Site Updates tests: owner gate,
+  fresh passkey re-check, allowlist/blocked paths, single-file limits, zip handling including
+  stored/deflated/wrapped/encrypted/symlink/CRC/limit cases, GitHub mock preview/commit/build status/
+  branch-move/missing-token/auth errors, rollback latest-only and no force push, log and token
+  redaction).
+- `cd hub-desktop && npm test`: **33 passed, 0 failed** (existing tests plus GitHub token validation,
+  DPAPI storage encryption, inherited environment stripping, site token forwarding only to Hub, and
+  cloudflared isolation).
+- `npm run test:site`: **3 passed, 0 failed** (build contents/allowlist, stale dist cleanup, Pages
+  config/workflow assertions).
+- `npm run test:worker`: **5 passed, 0 failed**.
+- `npm run build`: **15 files** in `dist/` (`worker.js` copied to `_worker.js`, no hidden or blocked
+  files); `dist/` untracked and ignored.
+- YAML parse: `.github/workflows/site-pages.yml` and `.github/workflows/hub-desktop-windows.yml` parse
+  with `js-yaml` and have jobs.
+- Syntax checks: `node --check` passed for new Hub modules and all desktop JS/CJS files.
+
+### Not tested here
+
+- Real Cloudflare Pages project creation, Direct Upload, custom domain/DNS cutover, Cloudflare API
+  token permissions, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and live Pages project secrets.
+- Real GitHub fine-grained token, real commit/ref update, real Actions run status, branch-move race
+  against live GitHub, and rollback against live GitHub.
+- Windows DPAPI smoke for the new GitHub token steps and the updated Windows workflow (the new Hub
+  tests and Electron smoke save/clear checks need a fresh Windows run). The previously verified
+  Windows run `51137145063` predates these changes.
+- Real browser UI click-through of `/admin#site-updates`, the desktop Site Updates window, and real
+  file-picker/zip upload in Windows. The Hub admin page markup and JS are covered by route/markup
+  tests, but no real browser or Electron display was available in this VM.

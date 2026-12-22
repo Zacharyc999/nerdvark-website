@@ -35,6 +35,8 @@
     addressBox.classList.toggle('empty', !snapshot.publicUrl);
     $('open-hub').disabled = !snapshot.publicUrl;
     $('copy-address').disabled = !snapshot.publicUrl;
+    $('open-site-updates').disabled = !snapshot.publicUrl;
+    $('open-site-updates-browser').disabled = !snapshot.publicUrl;
 
     $('hub-status').textContent = snapshot.hub.label;
     $('tunnel-status').textContent = snapshot.tunnel.label;
@@ -61,6 +63,15 @@
     $('token-hint').textContent = snapshot.tunnelTokenSaved
       ? 'A tunnel token is saved encrypted on this PC. Leave this box blank to keep it, or paste a new token to replace it.'
       : 'The token is stored encrypted on this PC with Windows protection. The app starts cloudflared with the named tunnel token. No router port forward is needed.';
+
+    const siteTokenInput = $('site-github-token');
+    siteTokenInput.placeholder = snapshot.siteGithubTokenSaved
+      ? 'Saved on this device only — paste a new token to replace'
+      : 'Paste the fine-grained GitHub token';
+    $('site-token-hint').textContent = snapshot.siteGithubTokenSaved
+      ? 'A GitHub token is saved encrypted on this PC. The Hub uses it only from its child process. Leave this box blank to keep it, or paste a new token to replace it.'
+      : 'The token is stored encrypted on this PC with Windows protection. It is passed only to the local Hub child process and is never sent to this page.';
+    $('clear-site-token').disabled = !snapshot.siteGithubTokenSaved;
 
     const ownerPanel = $('owner-panel');
     const showOwner = Boolean(snapshot.ownerSetupCode);
@@ -111,6 +122,63 @@
   });
 
   $('open-hub').addEventListener('click', () => { bridge.openHub(); });
+
+  $('open-site-updates').addEventListener('click', async () => {
+    const result = await bridge.openSiteUpdates();
+    if (!result || !result.ok) {
+      showMessage('site-updates-message', 'Set the Hub address first, then try Site Updates again.', true);
+    }
+  });
+
+  $('open-site-updates-browser').addEventListener('click', async () => {
+    const result = await bridge.openSiteUpdatesInBrowser();
+    if (!result || !result.ok) {
+      showMessage('site-updates-message', 'Set the Hub address first, then try Open in browser again.', true);
+    }
+  });
+
+  $('save-site-token').addEventListener('click', async () => {
+    showMessage('site-token-message', '', false);
+    const input = $('site-github-token');
+    const button = $('save-site-token');
+    button.disabled = true;
+    try {
+      const result = await bridge.saveSiteToken({ token: input.value.trim() });
+      if (!result || !result.ok) {
+        showMessage('site-token-message', (result && result.error) || 'Could not save the GitHub token.', true);
+        input.focus();
+        return;
+      }
+      input.value = '';
+      await refresh();
+      showMessage('site-token-message', 'GitHub token saved encrypted. The Hub is restarting with it.', false);
+    } catch (error) {
+      showMessage('site-token-message', 'Could not save the GitHub token. Try again.', true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $('clear-site-token').addEventListener('click', async () => {
+    showMessage('site-token-message', '', false);
+    const input = $('site-github-token');
+    const button = $('clear-site-token');
+    button.disabled = true;
+    try {
+      const result = await bridge.clearSiteToken();
+      if (!result || !result.ok) {
+        showMessage('site-token-message', (result && result.error) || 'Could not remove the GitHub token.', true);
+        return;
+      }
+      input.value = '';
+      await refresh();
+      showMessage('site-token-message', 'GitHub token removed. The Hub is restarting without it.', false);
+    } catch (error) {
+      showMessage('site-token-message', 'Could not remove the GitHub token. Try again.', true);
+    } finally {
+      button.disabled = Boolean(snapshot && !snapshot.siteGithubTokenSaved);
+    }
+  });
 
   $('copy-address').addEventListener('click', async () => {
     const result = await bridge.copyAddress();

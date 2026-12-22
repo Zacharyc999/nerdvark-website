@@ -1,4 +1,5 @@
 node_modules/
+dist/
 hub/data/
 hub/.env
 connector/dist/

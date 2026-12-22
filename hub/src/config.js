@@ -47,6 +47,13 @@ export function loadConfig(env = process.env) {
     adminRecheckTtlMs: toPositiveInt(env.ADMIN_RECHECK_TTL_MS, 5 * 60 * 1000),
     ownerSetupCodes: toList(env.NERDVARK_OWNER_SETUP_CODE || env.NERDVARK_OWNER_SETUP_CODES).filter((code) => code.length >= 8),
     ownerIds: toList(env.NERDVARK_OWNER_IDS || env.NERDVARK_OWNER_ACCOUNT_IDS),
-    ownerPasskeys: toList(env.NERDVARK_OWNER_PASSKEYS || env.NERDVARK_OWNER_CREDENTIALS)
+    ownerPasskeys: toList(env.NERDVARK_OWNER_PASSKEYS || env.NERDVARK_OWNER_CREDENTIALS),
+    siteRepo: env.SITE_GITHUB_REPO || 'Zacharyc999/nerdvark-website',
+    siteBranch: env.SITE_GITHUB_BRANCH || 'main',
+    siteWorkflow: env.SITE_GITHUB_WORKFLOW || 'site-pages.yml',
+    sitePagesProject: env.SITE_PAGES_PROJECT || 'nerdvark-site',
+    siteGithubApiUrl: env.SITE_GITHUB_API_URL || 'https://api.github.com',
+    siteGithubToken: typeof env.SITE_GITHUB_TOKEN === 'string' ? env.SITE_GITHUB_TOKEN.trim() : '',
+    siteUpdatesPreviewTtlMs: toPositiveInt(env.SITE_UPDATES_PREVIEW_TTL_MS, 10 * 60 * 1000)
   };
 }

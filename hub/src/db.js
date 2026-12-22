@@ -135,6 +135,23 @@ CREATE TABLE IF NOT EXISTS hub_settings (
   updated_at INTEGER NOT NULL,
   updated_by TEXT
 );
+
+CREATE TABLE IF NOT EXISTS site_updates (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  commit_sha TEXT NOT NULL,
+  parent_sha TEXT NOT NULL,
+  message TEXT NOT NULL,
+  files_json TEXT NOT NULL DEFAULT '[]',
+  file_count INTEGER NOT NULL DEFAULT 0,
+  total_bytes INTEGER NOT NULL DEFAULT 0,
+  actor_user_id TEXT NOT NULL,
+  actor_username TEXT NOT NULL,
+  rolled_back_at INTEGER,
+  rollback_commit_sha TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_site_updates_created ON site_updates(created_at DESC, id DESC);
 `;
 
 const ensureColumn = (db, table, column, definition) => {

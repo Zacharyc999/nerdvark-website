@@ -12,10 +12,20 @@
     'admin.settings_changed': 'Changed settings',
     'admin.user_removed': 'Removed user',
     'admin.device_removed': 'Removed device',
-    'admin.data_deleted': 'Deleted data'
+    'admin.data_deleted': 'Deleted data',
+    'site.update_committed': 'Updated site',
+    'site.update_commit_failed': 'Site update failed',
+    'site.update_rolled_back': 'Rolled back site update',
+    'site.update_rollback_failed': 'Site rollback failed'
   };
 
   let recheckExpiresAt = 0;
+  let siteState = null;
+  let sitePreview = null;
+  let siteBusy = false;
+  let buildPollTimer = null;
+  let buildPollCount = 0;
+  let buildPollSha = '';
 
   // Owner-action logs read the device label; the random key marks new sign-in devices.
   function withDevice(body) {
@@ -204,6 +214,10 @@
     if (entry.action === 'admin.data_deleted') {
       return `${base}: ${meta.scope || 'data'} (${meta.deleted === undefined ? 0 : meta.deleted} rows)`;
     }
+    if (entry.action === 'site.update_committed' || entry.action === 'site.update_rolled_back') {
+      const shortSha = typeof meta.commitSha === 'string' ? meta.commitSha.slice(0, 7) : '';
+      return shortSha ? `${base}: ${shortSha}` : base;
+    }
     return base;
   }
 
@@ -309,6 +323,379 @@
     window.location.assign('/');
   }
 
+  // ---------- Site updates ----------
+
+  const SITE_PREVIEW_LIMIT_BYTES = 25 * 1024 * 1024;
+  const GITHUB_URL_PATTERN = /^https:\/\/github\.com\//;
+
+  function siteMessageBox() {
+    return $('site-message');
+  }
+
+  function handleSiteError(error) {
+    if (error && error.status === 401) {
+      window.location.assign('/?next=%2Fadmin');
+      return;
+    }
+    if (error && error.status === 403 && error.code === 'owner_only') {
+      window.location.replace('/');
+      return;
+    }
+    setMessage(siteMessageBox(), (error && error.message) || 'The site update action failed. Try again.', 'error');
+  }
+
+  async function runSiteProtected(work) {
+    if (!(await ensureRecheck(false))) return false;
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      if (error && error.code === 'recheck_required') {
+        recheckExpiresAt = 0;
+        updateRecheckUi();
+        setMessage(message, 'The passkey check expired. Confirm with your passkey again.', 'info');
+        if (!(await ensureRecheck(true))) return false;
+        try {
+          await work();
+          return true;
+        } catch (retryError) {
+          handleSiteError(retryError);
+          return false;
+        }
+      }
+      handleSiteError(error);
+      return false;
+    }
+  }
+
+  function formatBytes(value) {
+    if (!Number.isFinite(value)) return 'Unknown';
+    if (value < 1024) return `${value} B`;
+    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+    return `${(value / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function bytesToBase64(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  function setSiteLink(anchor, url, text) {
+    if (!anchor) return;
+    if (url && GITHUB_URL_PATTERN.test(url)) {
+      anchor.href = url;
+      anchor.textContent = text;
+      anchor.hidden = false;
+    } else {
+      anchor.removeAttribute('href');
+      anchor.hidden = true;
+    }
+  }
+
+  function updateSiteControls() {
+    const tokenReady = Boolean(siteState && siteState.tokenSaved);
+    const hasChanges = Boolean(sitePreview && sitePreview.summary && (sitePreview.summary.added + sitePreview.summary.changed) > 0);
+    $('site-file').disabled = siteBusy || !tokenReady;
+    $('site-commit-message').disabled = siteBusy || !hasChanges;
+    $('site-update-button').disabled = siteBusy || !hasChanges;
+    $('site-update-button').textContent = siteBusy ? 'Working…' : 'Update site';
+    $('site-rollback-button').disabled = siteBusy || !(siteState && siteState.rollback && siteState.rollback.available);
+    $('site-refresh-button').disabled = siteBusy;
+  }
+
+  function renderSitePreview() {
+    const container = $('site-preview-result');
+    const body = $('site-preview-body');
+    body.replaceChildren();
+    if (!sitePreview) {
+      container.hidden = true;
+      $('site-preview-summary').textContent = '';
+      updateSiteControls();
+      return;
+    }
+    const summary = sitePreview.summary || { added: 0, changed: 0, unchanged: 0, totalBytes: 0 };
+    const labels = { added: 'New', changed: 'Changed', unchanged: 'Unchanged' };
+    for (const file of sitePreview.files || []) {
+      const row = el('tr');
+      row.append(
+        el('td', 'site-path', file.path),
+        el('td', '', labels[file.change] || file.change),
+        el('td', '', file.change === 'unchanged' ? formatBytes(file.newSize) : `${file.oldSize === null ? '—' : formatBytes(file.oldSize)} → ${formatBytes(file.newSize)}`)
+      );
+      body.append(row);
+    }
+    $('site-preview-summary').textContent = `${summary.added} new, ${summary.changed} changed, ${summary.unchanged} unchanged · ${sitePreview.files.length} ${sitePreview.files.length === 1 ? 'file' : 'files'} · ${formatBytes(summary.totalBytes)} total`;
+    container.hidden = false;
+    updateSiteControls();
+  }
+
+  function clearSitePreview() {
+    sitePreview = null;
+    $('site-commit-message').value = '';
+    renderSitePreview();
+  }
+
+  function buildBadge(build) {
+    if (!build) return { text: 'Unknown', className: 'badge offline' };
+    if (build.status === 'completed' && build.conclusion === 'success') return { text: 'Deployed', className: 'badge online' };
+    if (build.status === 'completed' && build.conclusion === 'failure') return { text: 'Failed', className: 'badge failed' };
+    if (build.status === 'completed') return { text: build.conclusion === 'cancelled' ? 'Cancelled' : 'Finished', className: 'badge offline' };
+    if (build.status === 'in_progress') return { text: 'Deploying', className: 'badge new' };
+    if (build.status === 'queued' || build.status === 'waiting') return { text: 'Queued', className: 'badge new' };
+    return { text: 'Unavailable', className: 'badge offline' };
+  }
+
+  function renderSiteBuild() {
+    const box = $('site-build-box');
+    const entry = siteState && siteState.latestEntry;
+    if (!entry) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const kind = entry.kind === 'rollback' ? 'Rollback' : 'Update';
+    const bits = [
+      `${kind} ${entry.commitSha.slice(0, 7)}`,
+      formatDateTime(entry.createdAt),
+      `${entry.fileCount} ${entry.fileCount === 1 ? 'file' : 'files'}`,
+      entry.actorUsername
+    ];
+    if (entry.rolledBackAt) bits.push('Rolled back');
+    $('site-build-summary').textContent = bits.join(' · ');
+    const build = siteState.latestBuild || null;
+    const badge = buildBadge(build);
+    const badgeEl = $('site-build-badge');
+    badgeEl.textContent = badge.text;
+    badgeEl.className = badge.className;
+    $('site-build-message').textContent = build ? build.message : 'No build status yet.';
+    setSiteLink($('site-commit-link'), entry.commitUrl, `View commit ${entry.commitSha.slice(0, 7)} on GitHub`);
+    setSiteLink($('site-build-link'), build && build.runUrl, 'Open workflow run in GitHub');
+  }
+
+  function renderSiteLog(updates) {
+    const list = $('site-update-log');
+    list.replaceChildren();
+    $('site-log-empty').hidden = updates.length > 0;
+    for (const entry of updates) {
+      const item = el('li', 'item');
+      const main = el('div', 'item-main');
+      const title = el('div', 'item-title');
+      title.append(el('span', `badge ${entry.kind === 'rollback' ? 'new' : 'owner'}`, entry.kind === 'rollback' ? 'Rollback' : 'Update'));
+      const link = el('a', 'site-log-link', `${entry.commitSha.slice(0, 7)} ${entry.message}`);
+      if (entry.commitUrl && GITHUB_URL_PATTERN.test(entry.commitUrl)) link.href = entry.commitUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      title.append(link);
+      if (entry.rolledBackAt) title.append(el('span', 'badge removed', 'Rolled back'));
+      main.append(title);
+      main.append(el('div', 'item-meta', `${formatDateTime(entry.createdAt)} · ${entry.actorUsername} · ${entry.fileCount} ${entry.fileCount === 1 ? 'file' : 'files'} · ${formatBytes(entry.totalBytes)}`));
+      if (Array.isArray(entry.files) && entry.files.length) {
+        main.append(el('div', 'item-meta', entry.files.map((file) => `${file.path} (${file.change})`).join(', ')));
+      }
+      if (entry.rollbackCommitSha) {
+        const line = el('div', 'item-meta', `Rolled back by commit ${entry.rollbackCommitSha.slice(0, 7)}`);
+        main.append(line);
+      }
+      item.append(main);
+      list.append(item);
+    }
+  }
+
+  function renderSiteState() {
+    if (!siteState) {
+      updateSiteControls();
+      return;
+    }
+    const tokenStatus = $('site-token-status');
+    tokenStatus.textContent = siteState.tokenSaved
+      ? `GitHub token saved in the desktop app. Repository: ${siteState.repo} · branch ${siteState.branch} · Pages project ${siteState.pagesProject}.`
+      : 'No GitHub token is saved. Open the Nerdvark Hub desktop app, paste a fine-grained token in the GitHub token panel, and click Save token.';
+    tokenStatus.className = `message ${siteState.tokenSaved ? 'ok' : 'error'}`;
+    if (siteState.github && siteState.github.error) {
+      setMessage(siteMessageBox(), siteState.github.error, 'error');
+    }
+    renderSiteBuild();
+    renderSiteLog(siteState.updates || []);
+    const rollback = siteState.rollback || {};
+    $('site-rollback-reason').textContent = rollback.available
+      ? 'Roll back restores the files from before the last update with a new commit. It never force-pushes.'
+      : (rollback.reason || 'Only the latest update on main can be rolled back.');
+    updateSiteControls();
+  }
+
+  async function loadSiteState() {
+    try {
+      const data = await api('/api/admin/site-updates');
+      siteState = data;
+      renderSiteState();
+      if (data.latestEntry && data.latestBuild && ['waiting', 'queued', 'in_progress'].includes(data.latestBuild.status)) {
+        startBuildPolling(data.latestEntry.commitSha);
+      } else if (buildPollSha && data.latestEntry && buildPollSha === data.latestEntry.commitSha && data.latestBuild && data.latestBuild.status === 'completed') {
+        stopBuildPolling();
+      }
+      return data;
+    } catch (error) {
+      if (error && error.status === 401) {
+        window.location.assign('/?next=%2Fadmin');
+        return null;
+      }
+      if (error && error.status === 403 && error.code === 'owner_only') {
+        window.location.replace('/');
+        return null;
+      }
+      setMessage(siteMessageBox(), (error && error.message) || 'Could not load site update status. Try again.', 'error');
+      return null;
+    }
+  }
+
+  function stopBuildPolling() {
+    if (buildPollTimer) {
+      window.clearTimeout(buildPollTimer);
+      buildPollTimer = null;
+    }
+    buildPollSha = '';
+    buildPollCount = 0;
+  }
+
+  function startBuildPolling(sha) {
+    if (!sha) return;
+    stopBuildPolling();
+    buildPollSha = sha;
+    buildPollCount = 0;
+    scheduleBuildPoll();
+  }
+
+  function scheduleBuildPoll() {
+    if (!buildPollSha || buildPollCount >= 24) return;
+    buildPollCount += 1;
+    buildPollTimer = window.setTimeout(async () => {
+      const sha = buildPollSha;
+      if (!sha) return;
+      try {
+        const build = await api(`/api/admin/site-updates/build?sha=${encodeURIComponent(sha)}`);
+        if (!siteState || buildPollSha !== sha) return;
+        if (siteState.latestEntry && siteState.latestEntry.commitSha === sha) {
+          siteState.latestBuild = build;
+          renderSiteState();
+        }
+        if (build.status === 'completed' || build.status === 'unavailable') {
+          buildPollSha = '';
+          buildPollTimer = null;
+        } else {
+          scheduleBuildPoll();
+        }
+      } catch (error) {
+        if (error && error.status === 401) window.location.assign('/?next=%2Fadmin');
+        else if (error && error.status === 403 && error.code === 'owner_only') window.location.replace('/');
+        else {
+          buildPollSha = '';
+          buildPollTimer = null;
+        }
+      }
+    }, 8000);
+  }
+
+  async function previewSiteFile(file) {
+    if (!file) return;
+    if (file.size > SITE_PREVIEW_LIMIT_BYTES) {
+      setMessage(siteMessageBox(), 'The upload must be 25 MB or smaller.', 'error');
+      return;
+    }
+    siteBusy = true;
+    clearSitePreview();
+    updateSiteControls();
+    setMessage(siteMessageBox(), `Reading ${file.name} and comparing it with main…`, 'info');
+    try {
+      let contentBase64;
+      try {
+        contentBase64 = bytesToBase64(await file.arrayBuffer());
+      } catch (readError) {
+        setMessage(siteMessageBox(), 'Could not read that file. Choose it again.', 'error');
+        return;
+      }
+      await runSiteProtected(async () => {
+        const result = await api('/api/admin/site-updates/preview', {
+          method: 'POST',
+          body: withDevice({ filename: file.name, contentBase64 })
+        });
+        sitePreview = result;
+        $('site-commit-message').value = result.defaultMessage || 'Update site files from Nerdvark Hub';
+        renderSitePreview();
+        const summary = result.summary || { added: 0, changed: 0, unchanged: 0 };
+        setMessage(siteMessageBox(), `Preview ready: ${summary.added} new, ${summary.changed} changed, ${summary.unchanged} unchanged. Review the table, then press Update site.`, 'ok');
+      });
+    } finally {
+      siteBusy = false;
+      updateSiteControls();
+    }
+  }
+
+  async function updateSite() {
+    if (!sitePreview) return;
+    const summary = sitePreview.summary || { added: 0, changed: 0 };
+    const changedCount = (summary.added || 0) + (summary.changed || 0);
+    if (!changedCount) return;
+    const ok = window.confirm(`Update nerdvark.com now?\n\nThis commits ${changedCount} changed ${changedCount === 1 ? 'file' : 'files'} to main and starts the Cloudflare Pages deploy.`);
+    if (!ok) return;
+    siteBusy = true;
+    updateSiteControls();
+    setMessage(siteMessageBox(), 'Committing to main…', 'info');
+    let result = null;
+    await runSiteProtected(async () => {
+      result = await api('/api/admin/site-updates/commit', {
+        method: 'POST',
+        body: withDevice({ previewId: sitePreview.previewId, commitMessage: $('site-commit-message').value.trim() })
+      });
+      clearSitePreview();
+      if (siteState) {
+        siteState.latestEntry = result.update;
+        siteState.latestBuild = result.build;
+        siteState.updates = [result.update, ...(siteState.updates || []).filter((entry) => entry.id !== result.update.id)];
+      }
+      const failed = result.build && result.build.conclusion && result.build.conclusion !== 'success';
+      setMessage(siteMessageBox(), `Committed ${result.update.commitSha.slice(0, 7)} to main. ${result.build ? result.build.message : 'Build status is not available yet.'}`, failed ? 'error' : 'ok');
+      renderSiteState();
+      startBuildPolling(result.update.commitSha);
+    });
+    siteBusy = false;
+    updateSiteControls();
+    if (result) {
+      const loaded = await loadSiteState();
+      if (loaded && result.build) {
+        siteState.latestBuild = result.build;
+        renderSiteState();
+      }
+    }
+  }
+
+  async function rollbackLastUpdate() {
+    if (!siteState || !siteState.rollback || !siteState.rollback.available) return;
+    const target = siteState.rollback;
+    const ok = window.confirm(`Roll back the last site update (${target.commitSha.slice(0, 7)})?\n\nThis creates a new commit that restores the files from before that update. It does not force-push.`);
+    if (!ok) return;
+    siteBusy = true;
+    updateSiteControls();
+    setMessage(siteMessageBox(), 'Creating the rollback commit…', 'info');
+    let result = null;
+    await runSiteProtected(async () => {
+      result = await api('/api/admin/site-updates/rollback', {
+        method: 'POST',
+        body: withDevice({ confirm: true, updateId: target.updateId })
+      });
+      clearSitePreview();
+      setMessage(siteMessageBox(), `Rolled back with commit ${result.update.commitSha.slice(0, 7)}. ${result.build ? result.build.message : 'Build status is not available yet.'}`, 'ok');
+      startBuildPolling(result.update.commitSha);
+    });
+    siteBusy = false;
+    updateSiteControls();
+    if (result) await loadSiteState();
+  }
+
   // ---------- Wiring ----------
 
   $('recheck-button').addEventListener('click', () => {
@@ -335,6 +722,25 @@
   });
   $('logout-button').addEventListener('click', handleLogout);
 
+  $('site-file').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    previewSiteFile(file);
+  });
+  $('site-update-button').addEventListener('click', () => { updateSite(); });
+  $('site-rollback-button').addEventListener('click', () => { rollbackLastUpdate(); });
+  $('site-refresh-button').addEventListener('click', async () => {
+    siteBusy = true;
+    updateSiteControls();
+    try {
+      const state = await loadSiteState();
+      if (state) setMessage(siteMessageBox(), 'Site update status refreshed.', 'ok');
+    } finally {
+      siteBusy = false;
+      updateSiteControls();
+    }
+  });
+
   async function init() {
     try {
       const data = await api('/api/admin/overview');
@@ -343,6 +749,11 @@
       $('admin-view').hidden = false;
       updateRecheckUi();
       window.setInterval(updateRecheckUi, 1000);
+      await loadSiteState();
+      if (window.location.hash === '#site-updates') {
+        const section = $('site-updates');
+        if (section) section.scrollIntoView();
+      }
     } catch (error) {
       if (error && error.status === 401) {
         window.location.assign('/?next=%2Fadmin');
