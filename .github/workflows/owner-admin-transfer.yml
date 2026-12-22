@@ -3,8 +3,29 @@ name: Owner admin transfer
 on:
   workflow_dispatch:
     inputs:
-      patch_b64:
-        description: Gzipped patch in base64
+      p1:
+        description: Patch chunk 1
+        required: true
+      p2:
+        description: Patch chunk 2
+        required: true
+      p3:
+        description: Patch chunk 3
+        required: true
+      p4:
+        description: Patch chunk 4
+        required: true
+      p5:
+        description: Patch chunk 5
+        required: true
+      p6:
+        description: Patch chunk 6
+        required: true
+      p7:
+        description: Patch chunk 7
+        required: true
+      p8:
+        description: Patch chunk 8
         required: true
       message_b64:
         description: Commit message in base64
@@ -28,11 +49,18 @@ jobs:
           fetch-depth: 0
       - name: Apply patch and push commit
         env:
-          PATCH_B64: ${{ inputs.patch_b64 }}
+          P1: ${{ inputs.p1 }}
+          P2: ${{ inputs.p2 }}
+          P3: ${{ inputs.p3 }}
+          P4: ${{ inputs.p4 }}
+          P5: ${{ inputs.p5 }}
+          P6: ${{ inputs.p6 }}
+          P7: ${{ inputs.p7 }}
+          P8: ${{ inputs.p8 }}
           MESSAGE_B64: ${{ inputs.message_b64 }}
           TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
-          printf '%s' "$PATCH_B64" | base64 -d | gunzip | git apply --index -
+          printf '%s%s%s%s%s%s%s%s' "$P1" "$P2" "$P3" "$P4" "$P5" "$P6" "$P7" "$P8" | base64 -d | gunzip | git apply --index -
           git write-tree > /tmp/tree
           printf '%s' "$MESSAGE_B64" | base64 -d > /tmp/message
           export GIT_AUTHOR_NAME=Zachary
