@@ -121,13 +121,79 @@
         </div>
       </header>
 
+      <section class="chat-key-picker" id="chat-key-picker" aria-labelledby="chat-key-picker-title" hidden>
+        <div class="chat-key-picker-head">
+          <div>
+            <p class="chat-key-picker-kicker">Keys</p>
+            <h3 id="chat-key-picker-title">Choose a key to set up</h3>
+          </div>
+          <button class="chat-keys-done" id="chat-key-picker-close" type="button">Done</button>
+        </div>
+        <div id="chat-key-picker-list">
+          <p class="chat-key-picker-summary" id="chat-key-picker-summary" role="status"></p>
+          <div class="chat-key-group" data-key-group="answers">
+            <p class="chat-key-group-title" id="chat-key-group-answers"></p>
+            <p class="chat-key-group-note" id="chat-key-group-note-answers"></p>
+            <div class="chat-key-list" id="chat-key-list-answers" role="group" aria-labelledby="chat-key-group-answers"></div>
+          </div>
+          <div class="chat-key-group" data-key-group="search">
+            <p class="chat-key-group-title" id="chat-key-group-search"></p>
+            <p class="chat-key-group-note" id="chat-key-group-note-search"></p>
+            <div class="chat-key-list" id="chat-key-list-search" role="group" aria-labelledby="chat-key-group-search"></div>
+          </div>
+          <p class="chat-key-picker-foot">These guides are built into this page. Nothing is sent to a provider until you press Test in Settings / Keys.</p>
+        </div>
+        <div class="chat-key-guide-view" id="chat-key-guide" hidden>
+          <button class="chat-key-guide-back" id="chat-key-guide-back" type="button">← All providers</button>
+          <div class="chat-key-guide-head">
+            <div>
+              <p class="chat-key-guide-kicker" id="chat-key-guide-kicker"></p>
+              <h4 class="chat-key-guide-title" id="chat-key-guide-title" tabindex="-1"></h4>
+            </div>
+            <span class="chat-key-status" id="chat-key-guide-status"></span>
+          </div>
+          <p class="chat-key-guide-purpose" id="chat-key-guide-purpose"></p>
+          <div class="chat-key-guide-block">
+            <p class="chat-key-guide-label">1. Sign up</p>
+            <p class="chat-key-guide-text" id="chat-key-guide-signup"></p>
+            <p class="chat-key-guide-links" id="chat-key-guide-signup-links"></p>
+          </div>
+          <div class="chat-key-guide-block">
+            <p class="chat-key-guide-label">2. Create the key</p>
+            <p class="chat-key-guide-text" id="chat-key-guide-create"></p>
+            <p class="chat-key-guide-links" id="chat-key-guide-create-links"></p>
+          </div>
+          <div class="chat-key-guide-block">
+            <p class="chat-key-guide-label">3. What the key looks like</p>
+            <p class="chat-key-guide-example" id="chat-key-guide-example"></p>
+            <p class="chat-key-guide-text" id="chat-key-guide-looks"></p>
+          </div>
+          <div class="chat-key-guide-block">
+            <p class="chat-key-guide-label">4. Is it free, and what is the limit?</p>
+            <p class="chat-key-guide-plan"><span class="chat-key-plan-badge" id="chat-key-guide-badge"></span><span id="chat-key-guide-free"></span></p>
+            <p class="chat-key-guide-text" id="chat-key-guide-limit"></p>
+          </div>
+          <div class="chat-key-guide-block">
+            <p class="chat-key-guide-label">5. Where to paste it</p>
+            <p class="chat-key-guide-text" id="chat-key-guide-paste-text"></p>
+          </div>
+          <div class="chat-key-guide-actions">
+            <button class="btn btn-primary chat-key-guide-paste" id="chat-key-guide-paste" type="button">Open Settings and paste it</button>
+            <span class="chat-key-guide-saved" id="chat-key-guide-saved"></span>
+          </div>
+          <p class="chat-key-guide-foot">Plans checked December 2026. Limits can change. Opening this guide sends no request.</p>
+        </div>
+      </section>
+
       <section class="chat-keys" id="chat-keys" aria-labelledby="chat-keys-title" hidden>
         <div class="chat-keys-head">
           <h3 id="chat-keys-title">Settings / Keys</h3>
           <button class="chat-keys-done" id="chat-keys-done" type="button">Done</button>
         </div>
         <p class="chat-keys-intro">Use your own AI keys, or the keys this site already has ready. Add Gemini, Groq, OpenRouter, Anthropic or OpenAI to chat, and Exa, Tavily or Serper for web search. Your keys stay in this browser only and go with each question to make that one answer. The server does not save or log them.</p>
+        <p class="chat-keys-saved" id="chat-keys-saved" role="status"></p>
         <p class="chat-server-keys" id="chat-server-keys" role="status" hidden></p>
+        <p class="chat-key-freebuff" id="chat-key-freebuff-row" tabindex="-1"></p>
         <div class="chat-guide" id="chat-guide">
           <p class="chat-guide-title">New here? Set up in 3 steps.</p>
           <ol class="chat-guide-steps">
@@ -289,6 +355,10 @@
           </div>
           <p class="chat-note" id="chat-note" role="alert" hidden></p>
           <form class="chat-form" id="chat-form" novalidate>
+            <button class="chat-compose-key" id="chat-key-picker-toggle" type="button" aria-label="Key providers and setup guides" title="Key providers and setup guides" aria-expanded="false" aria-controls="chat-key-picker">
+              <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>
+              <span class="chat-compose-key-badge" id="chat-key-picker-badge" hidden></span>
+            </button>
             <label class="sr-only" for="chat-input">Ask Nerdvark a question</label>
             <textarea class="chat-input" id="chat-input" name="message" rows="1" maxlength="1500" placeholder="Ask anything…" autocomplete="off" enterkeyhint="send" aria-describedby="chat-footnote"></textarea>
             <button class="btn btn-primary chat-send" id="chat-send" type="submit">
@@ -336,7 +406,24 @@
     guideLink: $('#chat-guide-link'),
     keyMessage: $('#chat-key-message'),
     setup: $('#chat-setup'),
-    setupKeys: $('#chat-setup-keys')
+    setupKeys: $('#chat-setup-keys'),
+    keyPickerToggle: $('#chat-key-picker-toggle'),
+    keyPickerBadge: $('#chat-key-picker-badge'),
+    keyPicker: $('#chat-key-picker'),
+    keyPickerClose: $('#chat-key-picker-close'),
+    keyPickerList: $('#chat-key-picker-list'),
+    keyPickerSummary: $('#chat-key-picker-summary'),
+    keyLists: { answers: $('#chat-key-list-answers'), search: $('#chat-key-list-search') },
+    keyGuide: $('#chat-key-guide'),
+    keyGuideBack: $('#chat-key-guide-back'),
+    keyGuideTitle: $('#chat-key-guide-title'),
+    keyGuideStatus: $('#chat-key-guide-status'),
+    keyGuideSaved: $('#chat-key-guide-saved'),
+    keyGuidePaste: $('#chat-key-guide-paste'),
+    keyGuideSignupLinks: $('#chat-key-guide-signup-links'),
+    keyGuideCreateLinks: $('#chat-key-guide-create-links'),
+    keysSaved: $('#chat-keys-saved'),
+    keyFreebuffRow: $('#chat-key-freebuff-row')
   };
 
   chatEls.triggers.forEach((trigger) => {
@@ -1299,6 +1386,219 @@
         ? `This site already has a key ready: ${serverNames.join(', ')}. You can chat now, or add your own key below.`
         : '';
     }
+    refreshKeyPickerUi();
+  };
+
+  /* ---------- Key icon: provider picker and static setup guides ---------- */
+  const KEY_GUIDE_DATA = window.NERDVARK_KEY_GUIDES && typeof window.NERDVARK_KEY_GUIDES === 'object' ? window.NERDVARK_KEY_GUIDES : null;
+  const KEY_GUIDE_GROUPS = ['answers', 'search'];
+  const keyGuideButtons = new Map();
+  let keyGuideActive = null;
+  const keyGuideProviders = () => (KEY_GUIDE_DATA && KEY_GUIDE_DATA.providers) || {};
+  const keyGuideGroupInfo = (group) => ((KEY_GUIDE_DATA && KEY_GUIDE_DATA.groups && KEY_GUIDE_DATA.groups[group]) || { title: '', note: '' });
+  const keyGuideOrder = (group) => {
+    const order = KEY_GUIDE_DATA && KEY_GUIDE_DATA.order && KEY_GUIDE_DATA.order[group];
+    return Array.isArray(order) ? order : [];
+  };
+
+  const keyStatusInfo = (name) => {
+    const guide = keyGuideProviders()[name] || {};
+    const serverOnly = guide.serverOnly === true || !guide.field;
+    if (serverOnly) {
+      const ready = chat.serverKeys.includes(name);
+      return { saved: ready, serverOnly: true, label: ready ? 'Site key ready' : 'Site key not set' };
+    }
+    const saved = Boolean(storedKeys[name]);
+    return { saved, serverOnly: false, label: saved ? 'Saved on this device' : 'Not saved on this device' };
+  };
+
+  const setKeyGuideText = (id, value) => {
+    const node = document.getElementById(id);
+    if (node) node.textContent = value || '';
+  };
+
+  const buildKeyPicker = () => {
+    if (!KEY_GUIDE_DATA) return;
+    for (const group of KEY_GUIDE_GROUPS) {
+      const list = chatEls.keyLists[group];
+      const info = keyGuideGroupInfo(group);
+      const title = document.getElementById(`chat-key-group-${group}`);
+      const note = document.getElementById(`chat-key-group-note-${group}`);
+      if (title) title.textContent = info.title || (group === 'answers' ? 'For answers' : 'For web search');
+      if (note) note.textContent = info.note || '';
+      if (!list) continue;
+      list.textContent = '';
+      for (const name of keyGuideOrder(group)) {
+        const guide = keyGuideProviders()[name];
+        if (!guide) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'chat-key-provider';
+        button.dataset.keyProvider = name;
+        const copy = document.createElement('span');
+        copy.className = 'chat-key-provider-copy';
+        const nameNode = document.createElement('span');
+        nameNode.className = 'chat-key-provider-name';
+        nameNode.textContent = guide.name || PROVIDER_LABELS[name] || name;
+        const purposeNode = document.createElement('span');
+        purposeNode.className = 'chat-key-provider-purpose';
+        purposeNode.textContent = guide.purpose || '';
+        copy.append(nameNode, purposeNode);
+        const status = document.createElement('span');
+        status.className = 'chat-key-status';
+        status.dataset.keyStatus = name;
+        button.append(copy, status);
+        button.addEventListener('click', () => openKeyGuide(name));
+        list.appendChild(button);
+        keyGuideButtons.set(name, button);
+      }
+    }
+  };
+
+  const refreshKeyPickerUi = () => {
+    const savedNames = KEY_NAMES.filter((name) => Boolean(storedKeys[name])).map((name) => KEY_RULES[name].label);
+    const summaryText = savedNames.length
+      ? `Saved on this device: ${savedNames.join(', ')}.`
+      : 'No keys saved on this device yet.';
+    if (chatEls.keyPickerSummary) chatEls.keyPickerSummary.textContent = summaryText;
+    if (chatEls.keysSaved) chatEls.keysSaved.textContent = summaryText;
+    if (chatEls.keyPickerBadge) {
+      chatEls.keyPickerBadge.hidden = savedNames.length === 0;
+      chatEls.keyPickerBadge.textContent = String(savedNames.length);
+    }
+    if (chatEls.keyPickerToggle) {
+      chatEls.keyPickerToggle.setAttribute('aria-label', savedNames.length
+        ? `Key providers and setup guides. ${savedNames.length} ${savedNames.length === 1 ? 'key' : 'keys'} saved on this device.`
+        : 'Key providers and setup guides');
+    }
+    if (chatEls.keyPicker) {
+      for (const node of $$('[data-key-status]', chatEls.keyPicker)) {
+        const info = keyStatusInfo(node.dataset.keyStatus);
+        node.textContent = info.label;
+        node.classList.toggle('is-saved', info.saved);
+        node.classList.toggle('is-server', info.serverOnly);
+      }
+    }
+    const freebuffReady = chat.serverKeys.includes('freebuff');
+    if (chatEls.keyFreebuffRow) {
+      chatEls.keyFreebuffRow.textContent = freebuffReady
+        ? 'Freebuff API (site key only): ready on this site. Visitors cannot paste or save it here.'
+        : 'Freebuff API (site key only): not set on this site. The site owner adds FREEBUFF_API_KEY in Freebuff Sites → Secrets.';
+      chatEls.keyFreebuffRow.classList.toggle('is-ready', freebuffReady);
+    }
+    if (keyGuideActive && keyGuideProviders()[keyGuideActive]) {
+      const info = keyStatusInfo(keyGuideActive);
+      if (chatEls.keyGuideStatus) {
+        chatEls.keyGuideStatus.textContent = info.label;
+        chatEls.keyGuideStatus.classList.toggle('is-saved', info.saved);
+        chatEls.keyGuideStatus.classList.toggle('is-server', info.serverOnly);
+      }
+      if (chatEls.keyGuideSaved) {
+        chatEls.keyGuideSaved.textContent = info.serverOnly
+          ? `Site key: ${info.saved ? 'ready on this site' : 'not set on this site'} (server only)`
+          : `Saved on this device: ${info.saved ? 'yes' : 'no'}`;
+      }
+    }
+  };
+
+  const setGuideLinks = (host, links) => {
+    if (!host) return;
+    host.textContent = '';
+    const items = Array.isArray(links) ? links : [];
+    for (const item of items) {
+      if (!item || typeof item.label !== 'string' || typeof item.url !== 'string' || !/^https:\/\//.test(item.url)) continue;
+      const link = document.createElement('a');
+      link.className = 'chat-key-get';
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = item.label;
+      host.appendChild(link);
+    }
+    host.hidden = host.childElementCount === 0;
+  };
+
+  const openKeyGuide = (name) => {
+    const guide = keyGuideProviders()[name];
+    if (!guide) return;
+    keyGuideActive = name;
+    chatEls.keyPickerList.hidden = true;
+    chatEls.keyGuide.hidden = false;
+    const group = keyGuideGroupInfo(guide.group);
+    setKeyGuideText('chat-key-guide-kicker', group.title || '');
+    setKeyGuideText('chat-key-guide-title', guide.name || PROVIDER_LABELS[name] || name);
+    setKeyGuideText('chat-key-guide-purpose', guide.purpose || '');
+    setKeyGuideText('chat-key-guide-signup', guide.signup && guide.signup.text);
+    setGuideLinks(chatEls.keyGuideSignupLinks, guide.signup && guide.signup.links);
+    setKeyGuideText('chat-key-guide-create', guide.create && guide.create.text);
+    setGuideLinks(chatEls.keyGuideCreateLinks, guide.create && guide.create.links);
+    setKeyGuideText('chat-key-guide-example', guide.keyLooks && guide.keyLooks.example);
+    setKeyGuideText('chat-key-guide-looks', guide.keyLooks && guide.keyLooks.text);
+    setKeyGuideText('chat-key-guide-badge', guide.plan && guide.plan.badge);
+    setKeyGuideText('chat-key-guide-free', guide.plan && guide.plan.free);
+    setKeyGuideText('chat-key-guide-limit', guide.plan && guide.plan.limit);
+    setKeyGuideText('chat-key-guide-paste-text', guide.paste && guide.paste.text);
+    chatEls.keyGuidePaste.textContent = guide.actionLabel || 'Open Settings and paste it';
+    refreshKeyPickerUi();
+    chatEls.keyPicker.scrollTop = 0;
+    if (chatEls.keyGuideTitle) chatEls.keyGuideTitle.focus({ preventScroll: true });
+  };
+
+  const showKeyPickerList = () => {
+    const previous = keyGuideActive;
+    keyGuideActive = null;
+    chatEls.keyPickerList.hidden = false;
+    chatEls.keyGuide.hidden = true;
+    refreshKeyPickerUi();
+    chatEls.keyPicker.scrollTop = 0;
+    const target = previous ? keyGuideButtons.get(previous) : null;
+    if (target) target.focus({ preventScroll: true });
+  };
+
+  const closeKeyPicker = (focusToggle = true) => {
+    if (!chatEls.keyPicker || chatEls.keyPicker.hidden) return;
+    chatEls.keyPicker.hidden = true;
+    chatEls.keyPickerToggle.setAttribute('aria-expanded', 'false');
+    chatEls.keyPickerList.hidden = false;
+    chatEls.keyGuide.hidden = true;
+    keyGuideActive = null;
+    if (focusToggle) chatEls.keyPickerToggle.focus({ preventScroll: true });
+  };
+
+  const openKeyPicker = () => {
+    setKeysOpen(false);
+    chatEls.keyPicker.hidden = false;
+    chatEls.keyPickerToggle.setAttribute('aria-expanded', 'true');
+    chatEls.keyPickerList.hidden = false;
+    chatEls.keyGuide.hidden = true;
+    keyGuideActive = null;
+    refreshKeyPickerUi();
+    chatEls.keyPicker.scrollTop = 0;
+    const first = chatEls.keyPicker.querySelector('[data-key-provider]');
+    if (first) first.focus({ preventScroll: true });
+  };
+
+  const openSettingsForKey = (name) => {
+    const guide = keyGuideProviders()[name];
+    if (!guide) return;
+    const serverOnly = guide.serverOnly === true || !guide.field;
+    setKeysOpen(true, { focus: false });
+    const target = serverOnly
+      ? chatEls.keyFreebuffRow
+      : chatEls.keyInputs.find((input) => input.dataset.keyInput === guide.field);
+    if (target) {
+      if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+      target.focus({ preventScroll: true });
+    }
+    if (serverOnly) {
+      const ready = chat.serverKeys.includes(name);
+      setKeyMessage(ready
+        ? 'Freebuff is a site key only and is ready on this site. Visitors cannot paste it here.'
+        : 'Freebuff is a site key only. The site owner adds FREEBUFF_API_KEY in Freebuff Sites → Secrets. There is no field to paste it in here.', false);
+    } else {
+      const label = (KEY_RULES[guide.field] && KEY_RULES[guide.field].label) || guide.name || name;
+      setKeyMessage(`Paste your ${label} key into the ${label} key field, then press Test and Save keys.`, false);
+    }
   };
 
   let guideProvider = 'gemini';
@@ -1318,13 +1618,17 @@
     if (input) input.focus({ preventScroll: true });
   };
 
-  const setKeysOpen = (open) => {
+  const setKeysOpen = (open, options = {}) => {
     chatEls.keysPanel.hidden = !open;
     chatEls.keysToggle.setAttribute('aria-expanded', String(open));
     if (open) {
+      if (chatEls.keyPicker && !chatEls.keyPicker.hidden) closeKeyPicker(false);
       setKeyMessage('');
-      const first = chatEls.keyInputs.find((input) => !storedKeys[input.dataset.keyInput]) || chatEls.keysDone;
-      if (first) first.focus({ preventScroll: true });
+      refreshKeyPickerUi();
+      if (options.focus !== false) {
+        const first = chatEls.keyInputs.find((input) => !storedKeys[input.dataset.keyInput]) || chatEls.keysDone;
+        if (first) first.focus({ preventScroll: true });
+      }
     }
   };
 
@@ -1366,6 +1670,7 @@
   };
 
   const handleDialogClose = () => {
+    if (chatEls.keyPicker && !chatEls.keyPicker.hidden) closeKeyPicker(false);
     document.documentElement.classList.remove('chat-open');
     const target = isVisible(lastTrigger) ? lastTrigger : chatEls.launcher;
     target.focus({ preventScroll: true });
@@ -1386,6 +1691,12 @@
   chatEls.dialog.addEventListener('close', handleDialogClose);
   chatEls.dialog.addEventListener('click', (event) => {
     if (event.target === chatEls.dialog) closeChat();
+  });
+  chatEls.dialog.addEventListener('cancel', (event) => {
+    if (chatEls.keyPicker && !chatEls.keyPicker.hidden) {
+      event.preventDefault();
+      closeKeyPicker(true);
+    }
   });
   chatEls.close.addEventListener('click', closeChat);
   chatEls.triggers.forEach((trigger) => {
@@ -1628,6 +1939,17 @@
 
   chatEls.setupKeys.addEventListener('click', () => setKeysOpen(true));
 
+  chatEls.keyPickerToggle.addEventListener('click', () => {
+    if (chatEls.keyPicker.hidden) openKeyPicker();
+    else closeKeyPicker(true);
+  });
+
+  chatEls.keyPickerClose.addEventListener('click', () => closeKeyPicker(true));
+  chatEls.keyGuideBack.addEventListener('click', showKeyPickerList);
+  chatEls.keyGuidePaste.addEventListener('click', () => {
+    if (keyGuideActive) openSettingsForKey(keyGuideActive);
+  });
+
   chatEls.keysForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const next = { ...storedKeys };
@@ -1784,6 +2106,7 @@
     }
   };
 
+  buildKeyPicker();
   buildStarters();
   addGreeting();
   autoGrow();

@@ -1248,3 +1248,141 @@ Notes:
 - **Connector (macOS and Linux)** run `51067673817` on commit `37965bb`: **Linux job succeeded** — connector tests 27/27, unpackaged Electron smoke under `xvfb-run`, AppImage and DEB build, packaged AppImage smoke through `AppRun`, `dpkg-deb --info`, and artifact upload. Artifact `nerdvark-connector-linux` (zip, 227,251,499 bytes, digest `sha256:87d54fbd3dc134e5294a649474cf1fe28f6851855469efc3c9d85d9b237841c8`) contains `Nerdvark-Connector-0.2.0-x86_64.AppImage` and `Nerdvark-Connector-0.2.0-amd64.deb`. The **macOS job was still queued** when this note was written, so the DMG/ZIP build and macOS smoke test are **not verified yet**; rerun or dispatch `connector-desktop.yml` when a `macos-latest` runner is free.
 - Fixes found by CI: (1) the DEB target needed `homepage` (and `author`) in `connector/package.json` (commit `642d70f`); local `npm run dist:linux` then built the AppImage (about 121 MB) and DEB (about 97 MB), and `dpkg-deb --info` passed. (2) The first Linux workflow picked `chrome-sandbox` instead of the app binary after AppImage extraction; the workflow now launches `squashfs-root/AppRun` (commit `37965bb`).
 - **Running macOS workflow:** `.github/workflows/connector-desktop.yml`, job "macOS checks, smoke test and DMG/ZIP". Expect `nerdvark-connector-macos` artifact with two DMGs and two ZIPs (x64 and arm64).
+
+---
+
+## Key icon, provider picker and static setup guides (December 22, 2026)
+
+### What changed
+
+- **Composer key icon:** the site chat now has a lime key icon button (`#chat-key-picker-toggle`) beside the message box, inside the composer form. It is always visible in the chat, including when Settings / Keys is open or chat has no key. A badge shows how many keys are saved on this device. The header key icon still opens Settings / Keys.
+- **Provider picker (`#chat-key-picker`):** opens in the chat above the log. It lists every provider the site accepts in two groups with a one-line purpose each:
+  - **For answers:** Gemini, Groq, OpenRouter, Anthropic, OpenAI, Freebuff. Note: “One answer key turns chat on. More keys add fallbacks.”
+  - **For web search:** Tavily, Serper, Exa. Note: “Search keys add web results to answers. They do not turn chat on by themselves.”
+  - A summary line lists the names of keys saved on this device (for example “Saved on this device: Gemini, Groq.”), or says none are saved yet. Each provider row also shows “Saved on this device” or “Not saved on this device”; Freebuff shows “Site key ready” or “Site key not set”. Key values are never shown.
+- **In-depth guides:** picking a provider replaces the list with a guide with five numbered sections: 1. Sign up, 2. Create the key, 3. What the key looks like (with a short example, never a real key), 4. Is it free, and what is the limit?, and 5. Where to paste it. Each guide has official https links for signup and key creation, a status chip, a “Saved on this device: yes/no” line, and a Back button (“← All providers”).
+- **End-of-guide button:** each guide ends with a primary button (“Open Settings and paste it”). It opens Settings / Keys, closes the picker, scrolls to that provider’s field, places the cursor in it (`#key-gemini`, `#key-groq`, `#key-openrouter`, `#key-anthropic`, `#key-openai`, `#key-tavily`, `#key-serper`, `#key-exa`), and shows a short paste hint above Save keys.
+- **Freebuff is server-only:** it stays in the answers group, but it has no visitor key field and is never saved in `localStorage`. Its guide explains that the site owner adds `FREEBUFF_API_KEY` in Freebuff Sites → Secrets. Its end button (“Open Settings and check Freebuff”) opens Settings / Keys and focuses the new Freebuff site-key row (`#chat-key-freebuff-row`) instead of an input. `worker.js` and the keys storage are unchanged.
+- **Editable content file:** all guide text, purposes, links, plan notes and limits are in the new plain file `key-guides.js` (`window.NERDVARK_KEY_GUIDES`). `index.html` and `404.html` load it before `app.js`. Edit that file to change any guide; no app logic needs to change.
+- **Static-only:** opening the icon, the picker, any guide, Back, the picker’s Done button or the end button makes no fetch/XHR, no `/api/health` call, no `/api/chat` call, no AI call and no API request. The only live call in this flow is still the existing **Test** button (`POST /api/test-key`), and only on a click. `app.js` reads saved status from `localStorage` (`nerdvark.chat.keys`) and server key names already loaded once from `/api/health`.
+- **Settings / Keys additions:** a saved-keys summary (`#chat-keys-saved`), the Freebuff site-key status row (`#chat-key-freebuff-row`), and pointer to the new icon in the home-page FAQ.
+- **Behaviour details:** the picker and guides close on Done, the key icon, or Escape (Escape closes the picker first instead of the whole chat); opening Settings / Keys closes the picker and opening the picker closes Settings / Keys. While the picker or a guide is open, the chat starters and setup prompt hide to give the panel room. `styles.css` keeps the existing paper/ink/lime design and adds responsive rules for 640 px and below.
+- **Layout fix found by visual review:** the chat header, keys panel, picker and composer now use a flex layout that does not shrink the header or scroll `.chat-shell` when a panel opens (`overflow: clip` on `.chat-shell`; `.chat-head` and `.chat-body` min-height fixes; `.chat-keys` and `.chat-key-picker` can shrink inside the dialog). Before this, opening the picker could scroll the header out of view.
+
+### Files changed
+
+- `key-guides.js` (new): all guide content for 9 providers, groups, order and purposes. Plans checked December 2026.
+- `app.js`: composer key icon, picker/guide markup and rendering, saved status, focus action, Escape/close handling, Freebuff status row, saved-keys summary.
+- `styles.css`: key button, badge, picker, groups, status chips, guide blocks, actions, responsive rules and flex layout fix.
+- `index.html`, `404.html`: load `key-guides.js` before `app.js`; home FAQ mentions the chat-header key icon and the new composer icon with guides.
+- `test/byok-ui.mjs`: covers the icon, two groups, 9 providers and order, one-line purposes, empty and saved status, all 9 guides (5 sections, links, example, free/limit, paste text, status), Back, end button focus for all 8 fields plus Freebuff’s site-key row, saved-key summary and badge after save and after removal, server-key ready status, and zero API requests for all static picker/guide steps.
+- `dist/`: synced `404.html`, `app.js`, `index.html`, `key-guides.js`, `styles.css` (byte-identical to root).
+- `nerdvark-website.zip`: rebuilt with root and `dist/` copies of `key-guides.js` and updated `README.txt`.
+- `DEPLOYMENT.md`: this section.
+
+### Checks run (December 22, 2026)
+
+- `node --check app.js`, `node --check key-guides.js`, `node --check test/byok-ui.mjs`: passed.
+- `npm run test:ui` (Playwright Chromium headless, local static server with mocked API): **passed** — 4/4 checks: Site chat Settings / Keys, Site chat server keys, Hub `/computer` Settings / Keys, Hub `/computer` server keys. The site check asserts no extra `/api` requests while opening the picker, all 9 guides, Back, each end button and the closed picker.
+- `cd hub && npm test`: **44/44 passed** (no Hub files changed; regression check).
+- `cd connector && npm test`: **27/27 passed** (no connector files changed; regression check).
+- Visual review with Playwright screenshots at 1280×900 and 390×844: picker, Gemini guide top and bottom, Settings / Keys focus after the end button, and mobile picker/guide checked. Header stays visible, panel scrolls, Done stays at the top, the 9 providers are grouped, and the end button and saved line are reachable at the bottom. Temporary screenshot files were removed.
+- Dist sync checked with `cmp` for `404.html`, `app.js`, `index.html`, `key-guides.js`, `styles.css`: all identical to root. Zip entries `key-guides.js` and `dist/key-guides.js` match the root file.
+- `nerdvark-website.zip` rebuilt: 29 files and 7 folders (36 zip entries), 687,713 bytes, SHA-256 `f31a564e78b89b2e3f6990c75435df6de1e510b00837c58ba495288c543b0e1b`.
+- No commit, push or deploy was made.
+
+### Not verified yet
+
+- No production or preview deploy; the live site does not have this change until someone deploys it.
+- Real provider sign-up and key-creation pages were not opened in a signed-in browser during this check. URLs and instructions come from the provider docs and pricing pages checked on December 22, 2026 (Google AI Studio, GroqCloud, OpenRouter, Anthropic Console, OpenAI Platform, Freebuff API/docs, Tavily, Serper, Exa). Freebuff’s key page address (`freebuff.com/?settings=api`) and waitlist flow should be checked after sign-in.
+- No real keys were entered and no live Test or chat request was made; the UI check uses mocks and fake test keys.
+- A physical phone or tablet was not used; mobile was checked only in a 390×844 Chromium viewport.
+
+### What Zach must do next
+
+1. Read `key-guides.js` and change any wording, links or plan limits you want different. It is plain content and the only file needed for guide text changes. After an edit, also run `npm run test:ui` and copy the file to `dist/key-guides.js`.
+2. When you approve a deploy, publish the site with the root files (`worker.js`, `index.html`, `404.html`, `app.js`, `key-guides.js`, `styles.css`) and the synced `dist/` folder. `worker.js` did not change.
+3. On the deployed site, open the chat and press the lime key icon beside the message box. Check the picker groups, open a few guides, press “Open Settings and paste it” for a provider with and without a saved key, and check Freebuff’s guide and site-key row.
+4. Paste one real key in Settings / Keys, press Test once (the only live call), save, and confirm the picker and guide show “Saved on this device” without showing the key. Then remove it and confirm the status returns to “Not saved on this device”.
+5. For Freebuff, make sure `FREEBUFF_API_KEY` is set in Freebuff Sites → Secrets; visitors cannot add it in the browser.
+6. Commit and push these changes only when you want them in git (currently uncommitted in the workspace).
+
+## Hub owner account and `/admin` (December 22, 2026)
+
+### What changed
+
+- **Owner role:** `users.role` is `user` by default or `owner`. The first signup is never owner by default.
+  `/api/me` and auth responses return `role`.
+- **Private env grants:** `NERDVARK_OWNER_SETUP_CODE` (alias `NERDVARK_OWNER_SETUP_CODES`) holds
+  comma-separated one-time setup codes (trimmed, 8+ characters). A matching code grants `owner` and is
+  consumed once inside the signup transaction (`owner_setup_consumed` stores
+  `sha256("nv-owner-setup-v1:" + code)`, never the plain code). A wrong or already used code silently
+  creates a normal account. `NERDVARK_OWNER_IDS` (alias `NERDVARK_OWNER_ACCOUNT_IDS`) and
+  `NERDVARK_OWNER_PASSKEYS` (alias `NERDVARK_OWNER_CREDENTIALS`) promote matching accounts/passkeys to
+  `owner`. No real codes are in `.env.example` or docs.
+- **Passkey-only owner login stays:** owners sign in with a passkey; recovery codes still work as the
+  account recovery path.
+- **Admin page:** `GET /admin` is served by the Hub only. Logged-out visitors get `302` to
+  `/?next=%2Fadmin`; normal accounts get `403` HTML with no admin data; owners get `admin.html`
+  (`admin.js`). Responses send `X-Robots-Tag: noindex, nofollow, noarchive` and
+  `Cache-Control: no-store`; the page has a robots noindex meta tag. No public page links to `/admin`;
+  `index.js` adds the **Owner admin** button only when `/api/me` says `role: "owner"`.
+- **Owner API:** `GET /api/admin/overview`, `POST /api/admin/recheck/options` and `/verify`,
+  `PATCH /api/admin/settings`, `DELETE /api/admin/users/:id`, `DELETE /api/admin/devices/:id`,
+  `POST /api/admin/data/delete` (`login_events` or `revoked_devices`). All require the owner role.
+- **Re-check:** removing a user/device, changing settings, or deleting data returns
+  `403 recheck_required` unless the owner session has a fresh passkey check. The check is tied to the
+  session hash and expires after `ADMIN_RECHECK_TTL_MS` (default 300000 ms = 5 minutes). Sign-out or
+  session end clears it.
+- **Settings:** `registrationOpen` (signup options/verify), `pairingOpen` (pair start/approve/token)
+  and `maxDevicesPerUser` (1–20, default 10; enforced on approve/token). Stored in `hub_settings`.
+- **Logs:** `admin_actions` stores time, admin username, action, target, device label and IP for every
+  admin action. `login_events` stores sign-ins; first sign-in for an account on a browser/device key is
+  marked `newDevice` (the browser keeps a random key in `localStorage` and sends a readable label; API
+  clients fall back to the User-Agent). The admin page shows users, devices, settings, recent sign-ins
+  with **New device** badges, data deletion, and the admin action log.
+- **Rate limits:** login keeps its IP + per-username limits. Admin requests are limited per IP and per
+  owner (`admin` 120/5 min), re-check prompts per owner (`admin_reauth` 10/5 min), and mutating owner
+  actions per owner (`admin_action` 30/5 min).
+- **Owner limits / cleanup:** owners cannot remove themselves or another owner account. Self account
+  deletion also removes that account's `login_events`; used setup-code hashes and admin actions stay.
+- **Docs:** `hub/README.md`, `hub/.env.example`, and this file.
+- **Tests:** added `hub/test/admin.test.js`. Updated `hub/test/helpers.js` and
+  `hub/public/index.html` / `index.js` / `common.js` / `hub/public/admin.html` / `admin.js` / `hub.css`.
+
+### Checks run (December 22, 2026)
+
+- Hub tests: `cd hub && npm test` — **53 passed, 0 failed** (9 new owner/admin tests).
+- Site + Hub UI check: `npm run test:ui` — **4/4 passed** (`Settings / Keys: OK`, server keys checks).
+- Connector tests: `cd connector && npm test` — **27 passed, 0 failed**.
+- Live local browser check (Chromium + Playwright, seeded local Hub on `127.0.0.1:8791`):
+  anonymous `/admin` -> `/?next=%2Fadmin`; normal account `/admin` 403 "Owner access only" with no
+  Admin link on `/`; owner account sees **Owner admin** link, admin page lists (users, devices,
+  sign-ins with 3 New device badges, admin action log), settings prefill, refresh logs another
+  `Viewed admin page` with device label and IP; `PATCH /api/admin/settings` without re-check returns
+  `403 recheck_required`. Screenshot reviewed at desktop width.
+- Production-like build check without Docker: copied `package.json`, `package-lock.json`, `src` and
+  `public` to a temp folder, ran `npm ci --omit=dev` (74 packages), started with `NODE_ENV=production`
+  on port 8792: `/healthz` returned `{ok:true}`, `/admin` returned `302` with `noindex` and `no-store`,
+  `/admin.js` returned `200 text/javascript`; backup CLI created a SQLite backup. Temp files removed.
+- **Docker image build was not run:** `docker` is not installed in this VM. The `hub-image.yml`
+  workflow runs `docker build ./hub` and the container `/healthz`/backup checks on push/PR.
+
+### Not verified yet
+
+- Docker image build and container run (no Docker here).
+- Real physical passkey/security-key prompt and WebAuthn re-check in a real browser on Windows; the
+  automated tests and local browser check used a software/virtual authenticator and seeded sessions.
+- Real client IP through Caddy with `TRUST_PROXY=1` (tests used loopback/`request.ip`).
+- No commit, push, deploy or Hub image publish was done.
+
+### What Zach must do next
+
+1. Set an owner secret in the Hub's private env (not in git): a long random
+   `NERDVARK_OWNER_SETUP_CODE` (8+ characters), or `NERDVARK_OWNER_IDS` / `NERDVARK_OWNER_PASSKEYS`
+   for an existing account/passkey. Keep `NERDVARK_OWNER_PASSKEYS` / `NERDVARK_OWNER_IDS` private.
+2. Sign up once with the setup code in the **Owner setup code** field (or sign in with the listed
+   account/passkey). Remove the used setup code from env after use if you do not need more owners.
+3. Optional: set `ADMIN_RECHECK_TTL_MS` (default 300000 = 5 minutes) and rebuild/restart the Hub.
+4. After deploy, open `/admin` as the owner and confirm the user/device/settings lists and the action
+   log. Check that a normal account gets 403 and has no Owner admin button.

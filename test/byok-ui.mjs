@@ -31,6 +31,18 @@ const ANTHROPIC_URL = 'https://platform.claude.com/keys/api-keys';
 const OPENAI_URL = 'https://platform.openai.com/api-keys';
 const TAVILY_URL = 'https://app.tavily.com';
 const SERPER_URL = 'https://serper.dev';
+// [provider, label in the picker, end-of-guide button, Settings / Keys field or null]
+const GUIDE_PROVIDERS = [
+  ['gemini', 'Gemini', 'Open Settings and paste it', 'gemini'],
+  ['groq', 'Groq', 'Open Settings and paste it', 'groq'],
+  ['openrouter', 'OpenRouter', 'Open Settings and paste it', 'openrouter'],
+  ['anthropic', 'Anthropic', 'Open Settings and paste it', 'anthropic'],
+  ['openai', 'OpenAI', 'Open Settings and paste it', 'openai'],
+  ['freebuff', 'Freebuff', 'Open Settings and check Freebuff', null],
+  ['tavily', 'Tavily', 'Open Settings and paste it', 'tavily'],
+  ['serper', 'Serper', 'Open Settings and paste it', 'serper'],
+  ['exa', 'Exa', 'Open Settings and paste it', 'exa']
+];
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -295,6 +307,96 @@ async function runSiteCheck(browser, baseUrl) {
     await page.locator('[data-guide-provider="gemini"]').click();
     await expectText(page.locator('#chat-guide-tip'), 'Gemini has a free tier', 'site Gemini guide tip');
 
+    // Composer key icon: static provider picker with 2 groups and 9 providers.
+    const pickerToggle = page.locator('#chat-key-picker-toggle');
+    const picker = page.locator('#chat-key-picker');
+    await expectVisible(pickerToggle, 'site composer key icon');
+    assert.equal(await pickerToggle.getAttribute('aria-expanded'), 'false');
+    const pickerStartRequests = requests.length;
+    await pickerToggle.click();
+    await expectVisible(picker, 'site key provider picker');
+    await expectHidden(page.locator('#chat-keys'), 'site Settings / Keys hidden while picker is open');
+    assert.equal(await pickerToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(requests.length, pickerStartRequests, 'opening the picker makes no API request');
+    await expectText(page.locator('#chat-key-group-answers'), 'For answers', 'answer group title');
+    await expectText(page.locator('#chat-key-group-note-answers'), 'turns chat on', 'answer group purpose');
+    await expectText(page.locator('#chat-key-group-search'), 'For web search', 'search group title');
+    await expectText(page.locator('#chat-key-group-note-search'), 'add web results', 'search group purpose');
+    const guideOrder = await page.locator('#chat-key-picker [data-key-provider]').evaluateAll((nodes) => nodes.map((node) => node.dataset.keyProvider));
+    assert.deepEqual(guideOrder, ['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'freebuff', 'tavily', 'serper', 'exa'], 'picker lists 6 answer providers then 3 search providers');
+    const guideNames = await page.locator('.chat-key-provider-name').evaluateAll((nodes) => nodes.map((node) => node.textContent));
+    assert.deepEqual(guideNames, ['Gemini', 'Groq', 'OpenRouter', 'Anthropic', 'OpenAI', 'Freebuff', 'Tavily', 'Serper', 'Exa'], 'picker provider names');
+    const purposes = await page.locator('.chat-key-provider-purpose').evaluateAll((nodes) => nodes.map((node) => node.textContent));
+    assert.equal(purposes.length, 9, 'every provider has a one-line purpose');
+    assert.ok(purposes.every((text) => text && text.length > 10 && !text.includes('\n')), 'provider purposes are one-line text');
+    assert.ok(purposes[0].toLowerCase().includes('answers'), 'Gemini purpose mentions answers');
+    assert.ok(purposes[6].includes('web search'), 'Tavily purpose mentions web search');
+    await expectText(page.locator('#chat-key-picker-summary'), 'No keys saved on this device yet.', 'picker saved summary with no keys');
+    await expectText(page.locator('#chat-keys-saved'), 'No keys saved on this device yet.', 'Settings / Keys saved summary with no keys');
+    for (const [name] of GUIDE_PROVIDERS) {
+      const expected = name === 'freebuff' ? 'Site key not set' : 'Not saved on this device';
+      await expectText(page.locator(`.chat-key-provider[data-key-provider="${name}"] .chat-key-status`), expected, `${name} saved status in picker`);
+    }
+
+    // Every guide has all 5 sections, status, links and an end button that opens Settings / Keys and focuses the field.
+    for (const [name, label, actionLabel, field] of GUIDE_PROVIDERS) {
+      await page.locator(`.chat-key-provider[data-key-provider="${name}"]`).click();
+      await expectVisible(page.locator('#chat-key-guide'), `${name} guide view`);
+      await expectHidden(page.locator('#chat-key-picker-list'), `${name} picker list hidden in guide`);
+      await expectText(page.locator('#chat-key-guide-title'), label, `${name} guide title`);
+      const guideText = await page.locator('#chat-key-guide').textContent();
+      for (const heading of ['1. Sign up', '2. Create the key', '3. What the key looks like', '4. Is it free, and what is the limit?', '5. Where to paste it']) {
+        assert.ok(guideText.includes(heading), `${name} guide has section ${heading}`);
+      }
+      for (const id of ['chat-key-guide-signup', 'chat-key-guide-create', 'chat-key-guide-example', 'chat-key-guide-looks', 'chat-key-guide-free', 'chat-key-guide-limit', 'chat-key-guide-paste-text', 'chat-key-guide-badge']) {
+        const text = ((await page.locator(`#${id}`).textContent()) || '').trim();
+        assert.ok(text.length > 0, `${name} guide ${id} has content`);
+      }
+      assert.ok((await page.locator('#chat-key-guide-signup-links a').count()) >= 1, `${name} guide has a sign-up link`);
+      assert.ok((await page.locator('#chat-key-guide-create-links a').count()) >= 1, `${name} guide has a key creation link`);
+      const linkHrefs = await page.locator('#chat-key-guide a').evaluateAll((nodes) => nodes.map((node) => node.href));
+      assert.ok(linkHrefs.every((href) => href.startsWith('https://')), `${name} guide links use https`);
+      await expectText(page.locator('#chat-key-guide-paste'), actionLabel, `${name} paste action label`);
+      const statusText = name === 'freebuff' ? 'Site key not set' : 'Not saved on this device';
+      await expectText(page.locator('#chat-key-guide-status'), statusText, `${name} guide saved status`);
+      await expectText(page.locator('#chat-key-guide-saved'), name === 'freebuff' ? 'Site key: not set on this site' : 'Saved on this device: no', `${name} guide saved line`);
+      if (name === 'gemini') {
+        await page.locator('#chat-key-guide-back').click();
+        await expectVisible(page.locator('#chat-key-picker-list'), 'picker list after Back');
+        await expectHidden(page.locator('#chat-key-guide'), 'guide hidden after Back');
+        await page.locator(`.chat-key-provider[data-key-provider="${name}"]`).click();
+        await expectVisible(page.locator('#chat-key-guide'), 'Gemini guide reopened');
+      }
+      assert.equal(requests.length, pickerStartRequests, `opening the ${name} guide makes no API request`);
+      await page.locator('#chat-key-guide-paste').click();
+      await expectHidden(picker, `${name} picker hidden after paste action`);
+      await expectVisible(page.locator('#chat-keys'), `${name} Settings / Keys opened by paste action`);
+      if (field) {
+        await eventually(async () => {
+          const active = await page.evaluate(() => ({ id: document.activeElement?.id, key: document.activeElement?.dataset?.keyInput || '' }));
+          assert.equal(active.key, field, `${name} paste action puts cursor in the ${field} field`);
+          assert.equal(active.id, `key-${field}`, `${name} paste action focuses key-${field}`);
+        }, `${name} key field focus`);
+        await expectText(keyMessage, `Paste your ${label} key`, `${name} paste hint`);
+      } else {
+        await eventually(async () => {
+          assert.equal(await page.evaluate(() => document.activeElement?.id), 'chat-key-freebuff-row', 'Freebuff action focuses its site-key row');
+        }, 'Freebuff site-key row focus');
+        await expectText(keyMessage, 'site key only', 'Freebuff server-only message');
+        assert.equal(await page.locator('#chat-keys-form [data-key-input="freebuff"]').count(), 0, 'Freebuff has no browser key field');
+      }
+      assert.equal(requests.length, pickerStartRequests, `${name} paste action makes no API request`);
+      await pickerToggle.click();
+      await expectVisible(picker, `${name} picker reopened`);
+      await expectHidden(page.locator('#chat-keys'), `${name} Settings / Keys hidden after reopening picker`);
+    }
+    await page.locator('#chat-key-picker-close').click();
+    await expectHidden(picker, 'picker closed with Done');
+    assert.equal(await pickerToggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(requests.length, pickerStartRequests, 'picker and all guides made zero API requests');
+    await page.locator('#chat-keys-toggle').click();
+    await expectVisible(page.locator('#chat-keys'), 'site Settings / Keys reopened for format checks');
+
     assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input stays enabled without a key');
     assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send button stays enabled without a key');
     assert.equal(await gemini.inputValue(), '');
@@ -383,6 +485,29 @@ async function runSiteCheck(browser, baseUrl) {
       assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send enabled after save');
     }, 'site input ready after save');
     assertNoKeyInText(await page.locator('body').innerText(), Object.values(siteKeys), 'site page');
+
+    // Saved keys show in the picker and guides (names only, never values), with no request.
+    await pickerToggle.click();
+    await expectVisible(picker, 'site picker reopened after save');
+    await expectText(picker, 'Saved on this device: Gemini, Groq, OpenRouter, Anthropic, OpenAI, Exa, Tavily, Serper.', 'picker saved names after save');
+    assert.equal(await page.locator('#chat-key-picker-badge').textContent(), '8');
+    assert.equal(await page.locator('#chat-key-picker-badge').isVisible(), true);
+    for (const [name] of GUIDE_PROVIDERS) {
+      if (name === 'freebuff') continue;
+      await expectText(page.locator(`.chat-key-provider[data-key-provider="${name}"] .chat-key-status`), 'Saved on this device', `${name} saved badge in picker`);
+    }
+    await expectText(page.locator('.chat-key-provider[data-key-provider="freebuff"] .chat-key-status'), 'Site key not set', 'Freebuff site-key status');
+    assertNoKeyInText(await picker.innerText(), Object.values(siteKeys), 'key picker');
+    await page.locator('.chat-key-provider[data-key-provider="gemini"]').click();
+    await expectText(page.locator('#chat-key-guide-status'), 'Saved on this device', 'saved guide status');
+    await expectText(page.locator('#chat-key-guide-saved'), 'Saved on this device: yes', 'saved guide line');
+    assert.equal(requests.filter((item) => item.path === '/api/test-key').length, 1, 'static guide checks add no test-key requests');
+    await page.locator('#chat-key-guide-paste').click();
+    await expectVisible(page.locator('#chat-keys'), 'Settings / Keys reopened from saved Gemini guide');
+    await expectHidden(picker, 'picker hidden after saved Gemini paste action');
+    await eventually(async () => {
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'key-gemini', 'saved Gemini paste action focuses Gemini field');
+    }, 'saved Gemini focus');
 
     // Ask a question: keys and models travel with the request; the answer shows model and rough cost.
     await page.locator('#chat-input').fill('What is mocked?');
@@ -501,6 +626,18 @@ async function runSiteCheck(browser, baseUrl) {
       assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send stays enabled after removing all keys');
     }, 'site free chat stays ready after removing all keys');
 
+    // Picker shows saved status again after all keys are removed.
+    await pickerToggle.click();
+    await expectVisible(picker, 'picker after removing all keys');
+    await expectText(page.locator('#chat-key-picker-summary'), 'No keys saved on this device yet.', 'picker summary after removal');
+    for (const [name] of GUIDE_PROVIDERS) {
+      const expected = name === 'freebuff' ? 'Site key not set' : 'Not saved on this device';
+      await expectText(page.locator(`.chat-key-provider[data-key-provider="${name}"] .chat-key-status`), expected, `${name} status after removing keys`);
+    }
+    assert.equal(await page.locator('#chat-key-picker-badge').isVisible(), false, 'saved key badge hidden when no keys remain');
+    await page.locator('#chat-key-picker-close').click();
+    await expectHidden(picker, 'picker closed after removal check');
+
     assertNoBrowserErrors('Site chat', mock);
   } finally {
     await mock.context.close();
@@ -537,6 +674,27 @@ async function runSiteServerKeyCheck(browser, baseUrl) {
     await expectVisible(page.locator('#chat-server-keys'), 'site server-key note');
     await expectText(page.locator('#chat-server-keys'), 'This site already has a key ready: Groq, Freebuff API', 'site server-key note names');
     await expectHidden(page.locator('#chat-setup'), 'site setup prompt hidden with server keys');
+
+    // Picker shows Freebuff as a ready site key (server only), not as a key saved on this device.
+    const serverPickerRequests = requests.length;
+    await page.locator('#chat-key-picker-toggle').click();
+    await expectVisible(page.locator('#chat-key-picker'), 'site picker with server keys');
+    await expectText(page.locator('#chat-key-picker-summary'), 'No keys saved on this device yet.', 'server-key picker summary');
+    await expectText(page.locator('.chat-key-provider[data-key-provider="groq"] .chat-key-status'), 'Not saved on this device', 'server Groq key is not saved on device');
+    await expectText(page.locator('.chat-key-provider[data-key-provider="freebuff"] .chat-key-status'), 'Site key ready', 'Freebuff site-key ready status');
+    await expectText(page.locator('#chat-key-freebuff-row'), 'Freebuff API (site key only): ready on this site', 'Settings / Keys Freebuff row ready');
+    await page.locator('.chat-key-provider[data-key-provider="freebuff"]').click();
+    await expectText(page.locator('#chat-key-guide-status'), 'Site key ready', 'Freebuff guide site-key ready');
+    await expectText(page.locator('#chat-key-guide-saved'), 'Site key: ready on this site', 'Freebuff guide saved line');
+    await page.locator('#chat-key-guide-paste').click();
+    await expectVisible(page.locator('#chat-keys'), 'Settings / Keys opened from Freebuff guide');
+    await eventually(async () => {
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'chat-key-freebuff-row', 'Freebuff action focuses site-key row');
+    }, 'Freebuff ready focus');
+    await expectText(page.locator('#chat-key-message'), 'ready on this site', 'Freebuff ready message');
+    assert.equal(requests.length, serverPickerRequests, 'server-key picker checks make no API request');
+    await page.locator('#chat-keys-done').click();
+    await expectHidden(page.locator('#chat-keys'), 'server-key Settings / Keys closed');
     await eventually(async () => {
       assert.equal(await page.locator('#chat-input').isEnabled(), true, 'site input enabled with server keys');
       assert.equal(await page.locator('#chat-send').isEnabled(), true, 'site send enabled with server keys');
