@@ -93,10 +93,14 @@ async function readApprovalUi(win) {
 }
 
 async function clickButton(win, id) {
-  await execute(win, `(() => {
-    setTimeout(() => document.getElementById(${JSON.stringify(id)})?.click(), 0);
-    return true;
-  })()`);
+  try {
+    await execute(win, `(() => {
+      setTimeout(() => document.getElementById(${JSON.stringify(id)})?.click(), 0);
+      return true;
+    })()`);
+  } catch {
+    // The click closes the approval window, which can dispose the frame before the script reply arrives.
+  }
 }
 
 async function verifyApprovalUi(win, question) {
@@ -208,7 +212,11 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
   );
   assert(concurrentDecision === 'deny', 'A second concurrent approval request was not denied.');
   assert(getApprovalWindow() === firstWindow, 'A second concurrent approval window was opened.');
-  await execute(firstWindow, `(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()`);
+  try {
+    await execute(firstWindow, `(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()`);
+  } catch {
+    // Escape denies and closes the approval window, which can dispose the frame before the script reply arrives.
+  }
   const escapeResult = await withTimeout(firstDecision, 'Escape/Deny decision', 5000);
   assert(escapeResult === 'deny', `Escape should deny, got ${escapeResult}.`);
   await waitForApprovalClosed(getApprovalWindow);
