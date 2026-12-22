@@ -1,0 +1,46 @@
+name: Owner admin transfer
+
+on:
+  workflow_dispatch:
+    inputs:
+      patch_b64:
+        description: Gzipped patch in base64
+        required: true
+      message_b64:
+        description: Commit message in base64
+        required: true
+      target_branch:
+        description: Branch to update
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out target branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target_branch }}
+          fetch-depth: 0
+      - name: Apply patch and push commit
+        env:
+          PATCH_B64: ${{ inputs.patch_b64 }}
+          MESSAGE_B64: ${{ inputs.message_b64 }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          printf '%s' "$PATCH_B64" | base64 -d | gunzip | git apply --index -
+          git write-tree > /tmp/tree
+          printf '%s' "$MESSAGE_B64" | base64 -d > /tmp/message
+          export GIT_AUTHOR_NAME=Zachary
+          export GIT_AUTHOR_EMAIL=carnleyzachary@gmail.com
+          export GIT_COMMITTER_NAME=Zachary
+          export GIT_COMMITTER_EMAIL=carnleyzachary@gmail.com
+          export GIT_AUTHOR_DATE="1797949278 +0000"
+          export GIT_COMMITTER_DATE="1797949278 +0000"
+          NEW_COMMIT=$(git commit-tree "$(cat /tmp/tree)" -p HEAD -F /tmp/message)
+          git push origin "$NEW_COMMIT:refs/heads/$TARGET_BRANCH"
+          echo "Pushed $NEW_COMMIT"
