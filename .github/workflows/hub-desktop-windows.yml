@@ -303,11 +303,31 @@ jobs:
             echo "::error title=Private release repository not reachable::Could not access ${RELEASE_REPO}. Create it as a private repository and make sure HUB_DESKTOP_RELEASE_TOKEN is a fine-grained token with Contents: Read and write access to ${RELEASE_REPO}."
             exit 1
           fi
+          if ! IS_EMPTY=$(gh repo view "$RELEASE_REPO" --json isEmpty --jq .isEmpty); then
+            echo "::error title=Could not check release repository::Could not read whether ${RELEASE_REPO} is empty. Make sure HUB_DESKTOP_RELEASE_TOKEN has Contents: Read and write access to ${RELEASE_REPO}."
+            exit 1
+          fi
+          if [ "$IS_EMPTY" = "true" ]; then
+            echo "Release repository ${RELEASE_REPO} is empty. Adding an initial README commit so GitHub can create the release."
+            README_CONTENT=$(printf '# Nerdvark Hub Desktop Releases\n\nOwner-only Windows installers for Nerdvark Hub Desktop.\n' | base64 | tr -d '\r\n')
+            if ! gh api --method PUT "repos/${RELEASE_REPO}/contents/README.md" \
+              -f message="Initialize release repository" \
+              -f content="$README_CONTENT" >/dev/null; then
+              echo "::error title=Could not initialize empty release repository::The private release repository ${RELEASE_REPO} is empty and the initial README commit could not be created. Make sure HUB_DESKTOP_RELEASE_TOKEN has Contents: Read and write access to ${RELEASE_REPO}, or add a README commit in GitHub and rerun this workflow."
+              exit 1
+            fi
+          fi
           if gh release view "$TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$INSTALLER" --repo "$RELEASE_REPO" --clobber
+            if ! gh release upload "$TAG" "$INSTALLER" --repo "$RELEASE_REPO" --clobber; then
+              echo "::error title=Could not upload installer::GitHub could not upload $(basename "$INSTALLER") to release ${TAG} in ${RELEASE_REPO}. Check that HUB_DESKTOP_RELEASE_TOKEN has Contents: Read and write access and rerun this workflow."
+              exit 1
+            fi
             echo "Uploaded $(basename "$INSTALLER") to existing release ${TAG} in ${RELEASE_REPO}."
           else
-            gh release create "$TAG" "$INSTALLER" --repo "$RELEASE_REPO" --title "Nerdvark Hub Desktop v${VERSION}" --notes "Windows installer for Nerdvark Hub ${VERSION}. Owner-only download. This build is unsigned; confirm the source and checksum before running it." --latest
+            if ! gh release create "$TAG" "$INSTALLER" --repo "$RELEASE_REPO" --title "Nerdvark Hub Desktop v${VERSION}" --notes "Windows installer for Nerdvark Hub ${VERSION}. Owner-only download. This build is unsigned; confirm the source and checksum before running it." --latest; then
+              echo "::error title=Could not publish release::GitHub could not create release ${TAG} in ${RELEASE_REPO}. Check that HUB_DESKTOP_RELEASE_TOKEN has Contents: Read and write access and that the repository is not empty; add a README commit and rerun this workflow."
+              exit 1
+            fi
             echo "Published $(basename "$INSTALLER") as release ${TAG} in ${RELEASE_REPO}."
           fi
           echo "::notice title=Release published::${TAG} in ${RELEASE_REPO}"
