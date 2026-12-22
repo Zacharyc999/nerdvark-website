@@ -21,7 +21,7 @@ jobs:
       - name: Apply tested commit and push target branch
         env:
           TARGET_BRANCH: freebuff/c6ab9b0f6114514ccfe149e6
-          EXPECTED_SHA: f017a3f526f4c88e91561d637e6d23b94f49b8f7
+          EXPECTED_SHA: 4341c9f902e21dcfe13af6b0016ed2ef2ccf0344
           PARENT_SHA: 4a8dcb9500c7e252e44b83e7531ba112a7561701
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -38,6 +38,8 @@ jobs:
           git cat-file -e "${PARENT_SHA}^{commit}"
           git checkout --detach "${PARENT_SHA}"
           GIT_COMMITTER_NAME='Zachary' GIT_COMMITTER_EMAIL='carnleyzachary@gmail.com' GIT_COMMITTER_DATE='1797963229 +0000' git am --binary /tmp/transfer/change.patch
+          git rm -q .github/workflows/hub-desktop-windows.yml
+          GIT_COMMITTER_NAME='Zachary' GIT_COMMITTER_EMAIL='carnleyzachary@gmail.com' GIT_COMMITTER_DATE='1797963229 +0000' git commit --amend --no-edit
           GOT=$(git rev-parse HEAD)
           echo "created commit: $GOT"
           test "$GOT" = "$EXPECTED_SHA"
