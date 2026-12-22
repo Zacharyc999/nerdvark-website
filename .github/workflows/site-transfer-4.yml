@@ -15,7 +15,10 @@ jobs:
       - name: Apply pending commit
         run: |
           set -euo pipefail
-          cat .tmp-transfer-4/c00 .tmp-transfer-4/c01 .tmp-transfer-4/c02 .tmp-transfer-4/c03 > /tmp/nv.tar.xz
+          cp -r .tmp-transfer-4 /tmp/transfer-chunks
+          git fetch --depth=1 origin fe2418d3d216127becbad11770e0c8b42b1913b3
+          git checkout --detach fe2418d3d216127becbad11770e0c8b42b1913b3
+          cat /tmp/transfer-chunks/c00 /tmp/transfer-chunks/c01 /tmp/transfer-chunks/c02 /tmp/transfer-chunks/c03 > /tmp/nv.tar.xz
           echo "27502d95cea575b09adca13524a45e44  /tmp/nv.tar.xz" | md5sum -c -
           mkdir -p /tmp/nv
           tar -C /tmp/nv -xJf /tmp/nv.tar.xz
