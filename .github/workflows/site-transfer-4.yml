@@ -15,9 +15,9 @@ jobs:
       - name: Apply pending commit
         run: |
           set -euo pipefail
-          mkdir -p /tmp/nv
-          for n in 00 01 02 03; do base64 -d ".tmp-transfer-4/c$n" >> /tmp/nv.tar.xz; done
+          cat .tmp-transfer-4/c00 .tmp-transfer-4/c01 .tmp-transfer-4/c02 .tmp-transfer-4/c03 > /tmp/nv.tar.xz
           echo "27502d95cea575b09adca13524a45e44  /tmp/nv.tar.xz" | md5sum -c -
+          mkdir -p /tmp/nv
           tar -C /tmp/nv -xJf /tmp/nv.tar.xz
           bash /tmp/nv/apply.sh
           git push origin HEAD:refs/heads/freebuff/c6ab9b0f6114514ccfe149e6
