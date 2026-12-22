@@ -89,9 +89,34 @@ jobs:
           if (-not $exe) { throw 'Installed Nerdvark Connector executable was not found.' }
           Write-Host "Installed executable: $($exe.FullName)"
 
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          $startMenu = [Environment]::GetFolderPath('Programs')
+          $desktopLnk = Get-ChildItem -Path $desktop -Filter 'Nerdvark*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $desktopLnk) { throw 'Desktop shortcut was not created.' }
+          $startLnk = Get-ChildItem -Path $startMenu -Recurse -Filter 'Nerdvark*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $startLnk) { throw 'Start menu shortcut was not created.' }
+          Write-Host "Shortcuts: $($desktopLnk.Name), $($startLnk.Name)"
+
+          $reinstall = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($reinstall.ExitCode -ne 0) { throw "Reinstall/upgrade exited with code $($reinstall.ExitCode)" }
+          if (-not (Test-Path $exe.FullName)) { throw 'Reinstall/upgrade removed the app executable.' }
+          Write-Host 'Reinstall/upgrade check passed.'
+
           $smoke = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test' -Wait -PassThru
           if ($smoke.ExitCode -ne 0) { throw "Packaged Electron smoke test failed with exit code $($smoke.ExitCode)" }
           Write-Host 'Packaged Electron smoke test passed.'
+
+          $installDir = Split-Path -Parent $exe.FullName
+          $uninstaller = Get-ChildItem -Path $installDir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $uninstaller) { throw 'Uninstaller was not found.' }
+          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait | Out-Null
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $exe.FullName) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $exe.FullName) { throw 'Uninstaller did not remove the app executable.' }
+          Start-Sleep -Seconds 2
+          if (Get-ChildItem -Path $desktop -Filter 'Nerdvark*.lnk' -ErrorAction SilentlyContinue) { throw 'Desktop shortcut remained after uninstall.' }
+          if (Get-ChildItem -Path $startMenu -Recurse -Filter 'Nerdvark*.lnk' -ErrorAction SilentlyContinue) { throw 'Start menu shortcut remained after uninstall.' }
+          Write-Host 'Uninstall check passed.'
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v7
