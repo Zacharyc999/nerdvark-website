@@ -1,0 +1,6 @@
+Add free local answers, guided flows and lower-token AI chat
+
+Add free browser-only answers and guided flows so visitors can get help without a key or server call, with optional in-browser meaning search and keyword fallback. Keep live AI calls smaller by stabilizing the system prompt prefix, sending recent turns plus a short local summary, capping search snippets once, and limiting output to 1,200 tokens.
+
+🤖 Generated with Freebuff
+Co-Authored-By: Freebuff <noreply@freebuff.com>
