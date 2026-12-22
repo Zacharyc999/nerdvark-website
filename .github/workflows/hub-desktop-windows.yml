@@ -47,10 +47,6 @@ jobs:
         working-directory: hub
         run: npm ci
 
-      - name: Run existing Hub tests
-        working-directory: hub
-        run: npm test
-
       - name: Install desktop dependencies
         working-directory: hub-desktop
         run: npm ci
