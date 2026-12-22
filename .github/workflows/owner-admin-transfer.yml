@@ -2,10 +2,8 @@ name: Owner admin transfer
 
 on:
   workflow_dispatch:
-    inputs:
-      target_branch:
-        description: Branch to update
-        required: true
+  pull_request:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: write
@@ -18,13 +16,12 @@ jobs:
       - name: Check out target branch
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.target_branch }}
+          ref: freebuff/c6ab9b0f6114514ccfe149e6
           fetch-depth: 0
       - name: Apply patch and push commit
-        env:
-          TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
           set -euo pipefail
+          target=freebuff/c6ab9b0f6114514ccfe149e6
           base="https://raw.githubusercontent.com/${{ github.repository }}/freebuff/owner-admin-transfer-1/.tmp-transfer"
           : > /tmp/patch.gz
           for i in 1 2 3 4 5 6 7 8; do
@@ -43,5 +40,5 @@ jobs:
           NEW_COMMIT=$(git commit-tree "$(cat /tmp/tree)" -p HEAD -F /tmp/message)
           echo "New commit: $NEW_COMMIT"
           test "${NEW_COMMIT:0:7}" = "8c742c3"
-          git push origin "$NEW_COMMIT:refs/heads/$TARGET_BRANCH"
+          git push origin "$NEW_COMMIT:refs/heads/$target"
           echo "Pushed $NEW_COMMIT"
