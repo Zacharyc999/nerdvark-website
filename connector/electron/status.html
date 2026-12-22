@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nerdvark Connector</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="window">
+  <header class="app-bar">
+    <span class="app-mark" aria-hidden="true">N</span>
+    <div class="app-title">
+      <strong>Nerdvark Connector</strong>
+      <span>Local folder helper for Nerdvark Hub</span>
+    </div>
+  </header>
+
+  <main class="content">
+    <section class="panel">
+      <div class="panel-head">
+        <h1>This computer</h1>
+        <span id="paired-badge" class="badge offline">Not paired</span>
+      </div>
+      <p class="lede">Nerdvark Connector searches <strong>one folder</strong> on this computer, read-only. For every question a window opens here; only the short snippets you press <strong>Allow once</strong> for are sent. Files never leave this computer.</p>
+
+      <label for="hub-url">Hub address</label>
+      <input id="hub-url" type="url" placeholder="https://hub.example.com" autocomplete="off" spellcheck="false" maxlength="300">
+
+      <label for="device-name">Computer name (shown on your Hub account)</label>
+      <input id="device-name" type="text" placeholder="For example: Sam's laptop" autocomplete="off" maxlength="60">
+
+      <label>Allowed folder (one folder, read-only)</label>
+      <div class="folder-row">
+        <div id="folder-path" class="folder-box">No folder chosen yet</div>
+        <button id="choose-folder" type="button" class="secondary">Choose folder…</button>
+      </div>
+      <p class="hint">Only plain-text files inside this folder and its subfolders can be searched: .txt, .md, .markdown, .rst, .csv and .log. Hidden folders, secret-named files, links and files over 1 MB are skipped. The Hub only sees the folder label (its name), never its full path.</p>
+
+      <div id="pairing-box" class="pairing-box" hidden>
+        <div>
+          <span class="field-label">Pairing code</span>
+          <span id="pairing-code" class="pairing-code"></span>
+          <span id="pairing-expiry" class="hint"></span>
+        </div>
+        <button id="open-hub" type="button" class="secondary">Open Hub to approve</button>
+      </div>
+
+      <p id="error-message" class="message error" role="alert" hidden></p>
+
+      <button id="pair-button" type="button" class="primary">Pair this computer</button>
+      <p class="hint center">Pairing opens your browser. Sign in to your Hub account and approve this computer there. This app never sees your passkey.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Status</h2>
+      <p id="running-status" class="status-line">Starting…</p>
+      <p id="activity" class="activity" role="status">Not started yet.</p>
+      <div class="limits">
+        <strong>Privacy limits on every request</strong>
+        <ul>
+          <li>One allowed folder, read-only. No uploads, no full-file copies, no cloud index.</li>
+          <li>At most 4 short snippets, 600 characters each, 1,500 characters in total, from up to 3 files.</li>
+          <li>An Allow once / Deny window for every request. There is no always-allow option.</li>
+          <li>Common passwords, keys and long numbers are hidden before snippets are shown to you.</li>
+          <li>Snippets are held in memory only and cleared after the decision is sent.</li>
+        </ul>
+      </div>
+      <p class="hint">Closing this window keeps the connector running in the system tray. Use the tray menu to quit.</p>
+    </section>
+  </main>
+
+  <script src="status.js"></script>
+</body>
+</html>

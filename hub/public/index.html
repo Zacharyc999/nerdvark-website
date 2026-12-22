@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nerdvark Hub: sign in with a passkey, connect one folder on your computer read-only, and ask questions using only the short snippets you approve.">
+  <title>Nerdvark Hub</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/hub.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">N</span><span>Nerdvark <span class="brand-muted">Hub</span></span></a>
+    <nav class="topnav" aria-label="Main">
+      <a href="/" class="active" aria-current="page">Account</a>
+      <a href="/computer">Computer chat</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section id="loading" class="card narrow">
+      <p class="muted">Loading Nerdvark Hub…</p>
+    </section>
+
+    <section id="auth-view" class="auth-wrap" hidden>
+      <div class="hero">
+        <p class="eyebrow">Private local research</p>
+        <h1>Ask your own computer. Share only what you approve.</h1>
+        <p class="lede">Nerdvark Hub connects to one folder on your Windows computer, read-only. When you ask a question, your computer shows an <strong>Allow once / Deny</strong> window. Only the short text snippets you approve are sent. Your files never leave your computer.</p>
+        <ul class="points">
+          <li><strong>No passwords, no email.</strong> Sign in with a passkey on your device.</li>
+          <li><strong>No file uploads.</strong> Nothing is copied to the cloud, and no index is built.</li>
+          <li><strong>Approved snippets stay in memory.</strong> They are never logged and are cleared after the answer.</li>
+        </ul>
+      </div>
+
+      <div class="card auth-card">
+        <div class="tabs" role="tablist" aria-label="Account access">
+          <button type="button" role="tab" id="tab-signin" class="tab active" aria-selected="true" aria-controls="panel-signin">Sign in</button>
+          <button type="button" role="tab" id="tab-signup" class="tab" aria-selected="false" aria-controls="panel-signup" tabindex="-1">Create account</button>
+          <button type="button" role="tab" id="tab-recovery" class="tab" aria-selected="false" aria-controls="panel-recovery" tabindex="-1">Recovery code</button>
+        </div>
+
+        <form id="panel-signin" class="panel" role="tabpanel" aria-labelledby="tab-signin" novalidate>
+          <label for="signin-username">Username</label>
+          <input id="signin-username" name="username" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="32" required>
+          <p class="hint">Use the passkey saved on this device or a security key.</p>
+          <button type="submit" class="primary" id="signin-button">Sign in with a passkey</button>
+        </form>
+
+        <form id="panel-signup" class="panel" role="tabpanel" aria-labelledby="tab-signup" hidden novalidate>
+          <label for="signup-username">Choose a username</label>
+          <input id="signup-username" name="username" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="32" required>
+          <p class="hint">3–32 letters, numbers, dots, dashes or underscores. No email address needed.</p>
+          <button type="submit" class="primary" id="signup-button">Create account with a passkey</button>
+        </form>
+
+        <form id="panel-recovery" class="panel" role="tabpanel" aria-labelledby="tab-recovery" hidden novalidate>
+          <label for="recovery-username">Username</label>
+          <input id="recovery-username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required>
+          <label for="recovery-code">One recovery code</label>
+          <input id="recovery-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX" required>
+          <p class="hint">Each code works once. Using one signs you in and signs out your other sessions.</p>
+          <button type="submit" class="primary" id="recovery-button">Sign in with recovery code</button>
+        </form>
+
+        <p id="auth-message" class="message" role="alert" hidden></p>
+        <p class="fine">Passkeys are stored by your device or password manager. Nerdvark Hub never sees your fingerprint, face or PIN.</p>
+      </div>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="dash-head">
+        <div>
+          <p class="eyebrow">Account</p>
+          <h1 id="hello">Your Hub</h1>
+          <p class="muted" id="account-meta"></p>
+        </div>
+        <div class="dash-actions">
+          <a class="button primary" href="/computer" id="ask-link">Ask your computer</a>
+          <button type="button" class="secondary" id="logout-button">Sign out</button>
+        </div>
+      </div>
+      <p id="dash-message" class="message" role="status" hidden></p>
+
+      <section id="recovery-panel" class="card highlight" hidden>
+        <h2>Save your recovery codes now</h2>
+        <p>These 10 codes are shown <strong>only once</strong>. Each code can sign you in one time if you lose your passkey. Store them offline, away from your computer.</p>
+        <div id="recovery-list" class="codes" aria-label="Recovery codes"></div>
+        <div class="row">
+          <button type="button" id="copy-recovery" class="secondary">Copy codes</button>
+          <button type="button" id="dismiss-recovery" class="secondary">I saved them</button>
+          <a id="recovery-continue" class="button primary" href="#" hidden>Continue to connect your computer</a>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card" id="devices">
+          <div class="card-head">
+            <div>
+              <h2>Connected computers</h2>
+              <p class="muted">Read-only connectors, one allowed folder each.</p>
+            </div>
+            <button type="button" class="small secondary" id="refresh-devices">Refresh</button>
+          </div>
+          <ul id="device-list" class="list"></ul>
+          <p id="devices-empty" class="empty" hidden>No computer is connected yet.</p>
+          <details class="how" id="how-connect">
+            <summary>How to connect a computer</summary>
+            <ol>
+              <li>Install and open Nerdvark Connector on your Windows 10 or 11 computer.</li>
+              <li>Choose one folder to allow. The connector is read-only and never uploads files.</li>
+              <li>Open the Hub link the connector shows, sign in here, and approve the connection.</li>
+            </ol>
+          </details>
+        </section>
+
+        <section class="card" id="passkeys">
+          <h2>Passkeys</h2>
+          <ul id="passkey-list" class="list"></ul>
+          <button type="button" class="secondary" id="add-passkey">Add another passkey</button>
+        </section>
+
+        <section class="card" id="recovery">
+          <h2>Recovery codes</h2>
+          <p id="recovery-remaining" class="muted"></p>
+          <p class="hint">Need a fresh set? New codes replace all old codes immediately.</p>
+          <button type="button" class="secondary" id="regenerate-recovery">Generate new recovery codes</button>
+        </section>
+
+        <section class="card" id="audit">
+          <div class="card-head">
+            <div>
+              <h2>Audit log</h2>
+              <p class="muted">Account and request events. Snippet text is never recorded.</p>
+            </div>
+            <button type="button" class="small secondary" id="refresh-audit">Refresh</button>
+          </div>
+          <ul id="audit-list" class="list audit"></ul>
+          <p id="audit-empty" class="empty" hidden>No events yet.</p>
+        </section>
+      </div>
+
+      <section class="card danger" id="delete-account">
+        <h2>Delete account</h2>
+        <p>This removes your account, passkeys, recovery codes, connected computers and audit log. It cannot be undone. Computers are disconnected immediately. Files on your computer are not touched.</p>
+        <form id="delete-form" class="inline-form" novalidate>
+          <label for="delete-confirm" class="sr-only">Type your username to confirm</label>
+          <input id="delete-confirm" placeholder="Type your username to confirm" autocomplete="off" spellcheck="false" maxlength="32" required>
+          <button type="submit" class="danger-button">Delete my account</button>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Nerdvark Hub · Digs deeper. Shows its work. · <a href="/computer">Computer chat</a></p>
+  </footer>
+
+  <script src="/vendor/simplewebauthn.js"></script>
+  <script src="/common.js"></script>
+  <script src="/index.js"></script>
+</body>
+</html>

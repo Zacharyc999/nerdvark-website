@@ -1,0 +1,241 @@
+#!/usr/bin/env node
+import crypto from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { Connector, ConnectorError } from './src/connector.js';
+import { resolveAllowedFolder } from './src/search.js';
+import { defaultStateFile, loadStateFile, saveStateFile } from './src/state-file.js';
+
+const USAGE = `Nerdvark Connector (headless CLI)
+
+Usage:
+  node cli.js pair   --hub URL --name "My PC" --folder PATH [--state FILE]
+  node cli.js run    --folder PATH [--state FILE] [--hub URL]
+  node cli.js status [--state FILE]
+
+This CLI is a test harness for the same core the Windows app uses.
+The folder is searched read-only. Nothing is sent until you type "allow" at the prompt.
+`;
+
+const parseArgs = (argv) => {
+  const [command = '', ...rest] = argv;
+  const flags = {};
+  for (let i = 0; i < rest.length; i += 1) {
+    const item = rest[i];
+    if (!item.startsWith('--')) continue;
+    const key = item.slice(2);
+    const value = rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[++i] : 'true';
+    flags[key] = value;
+  }
+  return { command, flags };
+};
+
+const formatTime = (ms) => new Date(ms).toLocaleTimeString();
+
+async function commandPair(flags) {
+  const hub = flags.hub || '';
+  const name = flags.name || os.hostname() || 'My computer';
+  const folder = flags.folder || '';
+  const stateFile = path.resolve(flags.state || defaultStateFile());
+  if (!hub || !folder) {
+    console.error('pair needs --hub URL and --folder PATH. Run with --help for usage.');
+    return 1;
+  }
+  const resolvedFolder = await resolveAllowedFolder(folder);
+  const state = {
+    hubUrl: hub,
+    deviceName: name,
+    folder: resolvedFolder
+  };
+  console.log(`Nerdvark Connector CLI`);
+  console.log(`Computer name: ${name}`);
+  console.log(`Allowed folder: ${resolvedFolder} (read-only)`);
+  console.log(`State file: ${stateFile} (private key stays on this computer, mode 600)`);
+  console.log('');
+  console.log('Waiting for Hub pairing code…');
+
+  const connector = new Connector({
+    hubUrl: hub,
+    folder: resolvedFolder,
+    deviceName: name,
+    state,
+    persist: async (nextState) => {
+      await saveStateFile(stateFile, nextState);
+    },
+    approver: async () => 'deny',
+    onStatus: (event) => {
+      if (event.type === 'unpaired') console.log(`\n${event.message}`);
+    }
+  });
+  const result = await connector.pair({
+    onCode: ({ userCode, verificationUrl, deviceName }) => {
+      console.log('');
+      console.log('------------------------------------------------------------');
+      console.log(`  Pairing code: ${userCode}`);
+      console.log(`  Open in your browser and sign in as yourself:`);
+      console.log(`  ${verificationUrl}`);
+      console.log(`  Approve "${deviceName}" there. This code expires in 10 minutes.`);
+      console.log('------------------------------------------------------------');
+      console.log('Waiting for approval…');
+    }
+  });
+  console.log(`\nPaired. Computer "${result.deviceName}" is now linked to your Hub account.`);
+  console.log('Run the "run" command with the same state file and folder to start answering questions.');
+  return 0;
+}
+
+async function commandStatus(flags) {
+  const stateFile = path.resolve(flags.state || defaultStateFile());
+  const state = await loadStateFile(stateFile);
+  if (!state) {
+    console.log(`Not paired. No state file at ${stateFile}.`);
+    return 0;
+  }
+  const fingerprint = state.publicKey
+    ? crypto.createHash('sha256').update(state.publicKey).digest('hex').slice(0, 16)
+    : 'none';
+  console.log(`State file: ${stateFile}`);
+  console.log(`Hub: ${state.hubUrl || 'not set'}`);
+  console.log(`Computer name: ${state.deviceName || 'not set'}`);
+  console.log(`Allowed folder: ${state.folder || 'not set'}`);
+  console.log(`Paired: ${state.deviceId && state.deviceToken ? 'yes' : 'no'}`);
+  console.log(`Device ID: ${state.deviceId || 'none'}`);
+  console.log(`Device key fingerprint: ${fingerprint}`);
+  return 0;
+}
+
+async function commandRun(flags) {
+  const stateFile = path.resolve(flags.state || defaultStateFile());
+  const state = await loadStateFile(stateFile);
+  if (!state) {
+    console.error(`This computer is not paired yet. Run "node cli.js pair" first (no state at ${stateFile}).`);
+    return 1;
+  }
+  const folder = flags.folder || state.folder || '';
+  const hub = flags.hub || state.hubUrl || '';
+  if (!folder) {
+    console.error('Pass --folder PATH or pair again with a folder.');
+    return 1;
+  }
+  if (!hub) {
+    console.error('Pass --hub URL or pair again.');
+    return 1;
+  }
+  const resolvedFolder = await resolveAllowedFolder(folder);
+  state.folder = resolvedFolder;
+  state.hubUrl = hub;
+
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  let closed = false;
+  rl.on('close', () => {
+    closed = true;
+  });
+  const questionAsync = (prompt) => new Promise((resolve) => {
+    if (closed) {
+      resolve('');
+      return;
+    }
+    rl.question(prompt, (answer) => resolve(answer));
+  });
+
+  const approver = async ({ requestId, question, snippets, expiresAt, folderLabel }) => {
+    console.log('');
+    console.log('============================================================');
+    console.log('  Nerdvark Connector: a question is waiting for your decision');
+    console.log('============================================================');
+    console.log(`Request: ${requestId}`);
+    console.log(`Allowed folder label: ${folderLabel || '(not shared)'}`);
+    console.log(`Expires at: ${formatTime(expiresAt)}`);
+    console.log('');
+    console.log('Question from the Hub:');
+    console.log(`  ${question}`);
+    console.log('');
+    console.log(`${snippets.length} short snippet${snippets.length === 1 ? '' : 's'} found (max 4, 1,500 characters total):`);
+    snippets.forEach((snippet, index) => {
+      console.log('');
+      console.log(`  [${index + 1}] ${snippet.file}`);
+      console.log(`      ${snippet.text}`);
+    });
+    console.log('');
+    console.log('Only the snippets shown above would be sent. Files never leave this computer.');
+    const answer = await questionAsync('Type "allow" + Enter to Allow once. Press Enter (or type anything else) to Deny: ');
+    const allow = /^(?:a|allow|allow once|yes|y)$/i.test(answer.trim());
+    console.log(allow ? '→ Allow once: sending only the snippets above.' : '→ Deny: nothing will be sent.');
+    return allow ? 'allow_once' : 'deny';
+  };
+
+  const connector = new Connector({
+    hubUrl: hub,
+    folder: resolvedFolder,
+    deviceName: state.deviceName || os.hostname(),
+    state,
+    persist: async (nextState) => saveStateFile(stateFile, nextState),
+    approver,
+    onStatus: (event) => {
+      if (event.type === 'request') console.log(`\n[connector] Request ${event.requestId} arrived. Searching locally…`);
+      if (event.type === 'result') console.log(`[connector] Sent signed result: ${event.decision}${event.snippetCount ? ` (${event.snippetCount} snippet${event.snippetCount === 1 ? '' : 's'})` : ''}. Snippets cleared.`);
+      if (event.type === 'result_failed') console.log(`[connector] Could not send the result: ${event.message}`);
+      if (event.type === 'approval_error') console.log('[connector] The approval prompt failed. Treating the request as denied.');
+      if (event.type === 'expired') console.log(`[connector] Request ${event.requestId} had already expired. Ignored.`);
+      if (event.type === 'error') console.log(`[connector] ${event.message} Retrying in ${Math.round(event.retryInMs / 1000)}s…`);
+      if (event.type === 'unpaired') console.log(`[connector] ${event.message}`);
+    }
+  });
+
+  const controller = new AbortController();
+  const stop = () => {
+    controller.abort();
+    if (!closed) rl.close();
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+
+  console.log('Nerdvark Connector CLI is running.');
+  console.log(`Hub: ${connector.api.baseUrl}`);
+  console.log(`Allowed folder: ${resolvedFolder} (read-only, never uploaded)`);
+  console.log(`Folder label shared with the Hub: ${connector.folderLabel() || '(none)'}`);
+  console.log('Keep this window open. Press Ctrl+C to stop. Every request will ask here first.');
+  console.log('');
+
+  try {
+    await connector.run({ signal: controller.signal });
+    console.log('\nConnector stopped.');
+    return 0;
+  } catch (error) {
+    if (error instanceof ConnectorError && error.code === 'device_unauthenticated') {
+      console.error('\nThis computer was disconnected on the Hub. Run "node cli.js pair" again to reconnect.');
+      return 2;
+    }
+    console.error(`\nConnector stopped with an error: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  } finally {
+    if (!closed) rl.close();
+  }
+}
+
+async function main() {
+  const { command, flags } = parseArgs(process.argv.slice(2));
+  if (!command || command === '--help' || command === 'help' || flags.help === 'true') {
+    console.log(USAGE);
+    return command ? 0 : 1;
+  }
+  try {
+    if (command === 'pair') return await commandPair(flags);
+    if (command === 'run') return await commandRun(flags);
+    if (command === 'status') return await commandStatus(flags);
+    console.error(`Unknown command "${command}".\n\n${USAGE}`);
+    return 1;
+  } catch (error) {
+    if (error instanceof ConnectorError) {
+      console.error(`Pairing failed: ${error.message}`);
+      return 1;
+    }
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+main().then((code) => {
+  process.exitCode = code;
+});

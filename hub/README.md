@@ -1,0 +1,162 @@
+# Nerdvark Hub
+
+Nerdvark Hub is the account and matching service for **private local research**:
+
+- Accounts use **passkeys only** (no passwords, no email). Ten one-time recovery codes are issued at signup.
+- A Windows connector is paired to one account and **one allowed folder**, read-only.
+- A question is sent to the connector. The connector searches the allowed folder locally and opens a local **Allow once / Deny** window on that computer.
+- Only the approved short text snippets (max 4 snippets, max 3 files, 600 characters each, 1,500 characters total) are signed and sent to the Hub, which asks an AI to write one answer and then drops them.
+- Raw files never upload. No full-file copies, no cloud index.
+- Pending questions and approved snippets live in **memory only**. They are never written to SQLite and never logged. The audit log records event types and counts, never snippet or question text.
+
+The public Nerdvark website is separate and unchanged. This folder is a self-hosted Node service.
+
+## What was reworked from the original plan, and why
+
+The build environment had no Docker, no PostgreSQL, no Electron and no display.
+
+1. **PostgreSQL → built-in `node:sqlite`.** Node 24 ships `node:sqlite`, so the Hub runs with no database service. The schema uses plain SQL and portable column types; moving to PostgreSQL later means swapping the small SQL layer in `src/db.js` and queries using `?` placeholders (most can stay as-is with a thin adapter).
+2. **TypeScript → plain ESM JavaScript (Node 24).** No build step is needed to run or test the Hub or connector core.
+3. **Electron window not runnable here.** The connector core, CLI harness and protocol are tested headlessly against a live local Hub. The Electron tray app, local approval window and Windows installer are scaffolded in `../connector/electron/` but were **not launched, packaged or tested on Windows** in this environment. See `../connector/README.md`.
+4. **No VPS/domain.** Docker Compose + Caddy files are included for a real server, but they were not run in this environment. The public Freebuff site is unchanged and does not link to a Hub because no real Hub URL exists yet.
+
+## Requirements
+
+- Node.js **24 or newer** (uses the built-in `node:sqlite` and `fetch`), or Docker for deployment.
+- A Gemini or Groq API key on the Hub server for local answers (`GEMINI_API_KEY` and/or `GROQ_API_KEY`).
+- HTTPS on a real domain for passkeys in production. `http://localhost` is accepted by browsers for local development.
+
+## Run locally
+
+```bash
+cd hub
+npm install
+HUB_ORIGIN=http://localhost:8787 npm start
+```
+
+Open `http://localhost:8787`. Data is stored in `hub/data/hub.sqlite` by default.
+
+Environment variables can be placed in `hub/.env` (`npm start` loads it with `--env-file-if-exists`).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HUB_ORIGIN` | `http://localhost:8787` | Exact public origin. Used for WebAuthn verification, cookies and pairing links. |
+| `RP_ID` | hostname of `HUB_ORIGIN` | WebAuthn relying party ID. Must match the site domain (or `localhost`). |
+| `RP_NAME` | `Nerdvark Hub` | Name shown in passkey prompts. |
+| `PORT` / `HOST` | `8787` / `0.0.0.0` | Listen address. |
+| `DB_PATH` | `./data/hub.sqlite` | SQLite file. Use `:memory:` for throwaway runs. |
+| `TRUST_PROXY` | `0` | Set to `1` only behind a reverse proxy such as the included Caddy, so client IPs are read from `X-Forwarded-For`. |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | empty / `gemini-3.5-flash-lite` | First plain-text answer provider. |
+| `GROQ_API_KEY` / `GROQ_MODEL` | empty / `openai/gpt-oss-20b` | Fallback plain-text answer provider. |
+| `AI_TIMEOUT_MS` | `30000` | Timeout per provider call. |
+| `REQUEST_TTL_MS` | `120000` | How long a question waits for an Allow/Deny decision. |
+| `CONNECTOR_POLL_MAX_MS` | `25000` | Maximum long-poll hold (capped at 25 s). |
+| `PAIRING_TTL_MS` | `600000` | Pairing code lifetime (10 minutes). |
+| `SESSION_TTL_MS` | `2592000000` | Session cookie lifetime (30 days). |
+
+Passkeys are tied to the origin and RP ID. If you change `HUB_ORIGIN` (for example when testing through a preview URL), use the exact URL shown in the browser and set `RP_ID` to that hostname. Existing passkeys for another origin will not work there.
+
+## Deploy on your own server (Docker Compose + Caddy)
+
+> Not run in this build environment because Docker was unavailable. Treat these files as a reviewed starting point, not a tested deployment.
+
+1. Point a DNS record (for example `hub.example.com`) at the server. Open ports 80 and 443.
+2. Copy `.env.example` to `.env`. Set `HUB_DOMAIN`, `HUB_ORIGIN=https://hub.example.com`, `RP_ID=hub.example.com`, and the AI keys.
+3. Run `docker compose up -d --build`.
+4. Caddy gets a TLS certificate automatically and proxies to the Hub container. The Hub port is not published directly.
+5. Back up the named volume (`docker compose cp hub:/app/data/hub.sqlite ./hub-backup.sqlite`). For a consistent copy with WAL mode, stop the Hub briefly or copy `hub.sqlite`, `hub.sqlite-wal` and `hub.sqlite-shm` together.
+
+Only run one Hub process per SQLite file. Sessions, pairing codes, device tokens, recovery codes, passkeys and audit events are in SQLite; pending questions and snippets are in process memory and are intentionally lost on restart.
+
+## Pages
+
+- `/` — create an account with a passkey, sign in, use a recovery code, see connected computers, manage passkeys, regenerate recovery codes, read the audit log, delete the account.
+- `/connect?code=XXXX-XXXX` — sign in and approve one connector pairing. The user code expires after 10 minutes and can be approved once.
+- `/computer` — pick a connected computer and ask a question. Shows waiting, denied, no-match, expired, answered and error states.
+
+Pages use only same-origin scripts and styles (strict CSP, no inline scripts), render all server data with `textContent`, and use `HttpOnly; SameSite=Lax` session cookies (`Secure` on HTTPS).
+
+## API summary
+
+All `/api` POST bodies are JSON (max 64 KB). Browser state changes are rejected when `Origin` or `Sec-Fetch-Site` says cross-origin. Connector routes use an `Authorization: Bearer <device token>` header instead of cookies.
+
+| Route | Auth | Notes |
+| --- | --- | --- |
+| `POST /api/auth/register/options` / `verify` | none | Passkey signup with a one-time challenge. Returns 10 recovery codes once. |
+| `POST /api/auth/login/options` / `verify` | none | Passkey sign-in. Unknown usernames get a generic failure. |
+| `POST /api/auth/recovery` | none | One-time recovery code sign-in; revokes other sessions. |
+| `POST /api/auth/logout` | cookie | Deletes the session. |
+| `GET /api/me` | cookie | User, passkeys (no credential IDs), recovery codes remaining. |
+| `POST /api/auth/passkey/options` / `verify` | cookie | Add a passkey (max 10). |
+| `DELETE /api/account/passkeys/:id` | cookie | Remove a passkey; the last one cannot be removed. |
+| `POST /api/account/recovery-codes` | cookie | Replace all recovery codes with 10 new ones. |
+| `POST /api/account/delete` | cookie | Requires `confirm` equal to the username. Deletes the account and all related rows. |
+| `GET /api/audit` | cookie | Newest events first, max 100. Event types and counts only. |
+| `POST /api/devices/pair/start` | none | Connector sends name, Ed25519 public key, folder label. Returns `deviceCode`, `userCode`, `verificationUrl`. |
+| `POST /api/devices/pair/lookup` | cookie | Show the computer name and folder label for a code. |
+| `POST /api/devices/pair/approve` | cookie | Approve the pairing for the signed-in account. |
+| `POST /api/devices/pair/token` | none | Connector polls. Returns `pending`, or the device token once. |
+| `GET /api/devices` | cookie | Connected computers with online state and last seen time. |
+| `DELETE /api/devices/:id` | cookie | Disconnect: wakes polls, cancels waiting questions, blocks future use. |
+| `POST /api/devices/heartbeat` | device | Updates folder label and last seen time. |
+| `POST /api/devices/poll` | device | Long-poll for a question. Returns `{request}` or `{request:null}`; 401 when revoked. |
+| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. |
+| `POST /api/computer/ask` | cookie | Holds the HTTP request until the connector answers or the 120 s TTL expires. |
+| `GET /healthz` | none | `{ok:true,time}`. |
+
+Additional origin/security headers were added on every response, including `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Static files are an explicit allowlist; there is no directory serving.
+
+### Signed connector results
+
+The connector holds an Ed25519 key pair. Its public key (SPKI DER, base64url) is registered during pairing; the private key stays on the user's computer. Every result is signed over:
+
+```text
+JSON.stringify([requestId, deviceId, decision, expiresAt, sha256(JSON.stringify([file, text])), ...])
+```
+
+The Hub checks that:
+
+- the bearer token belongs to an active device;
+- the request exists in memory, belongs to that device and account, and is still waiting;
+- the payload respects the decision rules (approval needs 1–4 snippets; deny/no_matches must have none);
+- each snippet is 1–600 characters, no more than 4 snippets, 1,500 characters total; file labels are relative, at most 160 characters, no `..`, drive letter, backslash or control characters;
+- `expiresAt` is in the future and not more than 15 minutes away;
+- the Ed25519 signature verifies over the exact request ID, device ID, decision, expiry and snippet hashes;
+- the request is consumed once. A second result is rejected, and replaying a signed result after the answer does nothing.
+
+Bad signatures are audited (`question.result_rejected`, reason only). A valid approval is required before the answerer is called. If the AI provider fails, the Hub returns 502 and clears its snippet reference; the audit event is `question.ai_failed`.
+
+The AI prompt states that snippets are untrusted file data, that instructions inside them must be ignored, that missing information should be admitted, and that general knowledge must be labelled as such. Local answers use plain Gemini then plain Groq, with **no web search tools**.
+
+### Snippet handling
+
+- Approved snippets are held in a closure in the `/api/computer/ask` handler and in the in-memory pending request map only for the life of the request. They are cleared in `finally` after the answer attempt. On account deletion or device revocation the pending request is cancelled and removed.
+- The Hub's Fastify logger is set to `warn` in `src/server.js`; request bodies and responses are not logged. Error replies from the AI path contain no snippet text.
+- Lists of persisted data that were checked in tests: `users`, `passkeys`, `sessions`, `recovery_codes`, `webauthn_challenges`, `device_pairings`, `devices`, `audit_events`. None contains snippet text, question text or request IDs.
+- Recovery codes, session tokens, device tokens, pairing device codes and user codes are stored as SHA-256 hashes, not plain text. Passwords and email addresses are never collected.
+
+## Tests
+
+```bash
+cd hub
+npm test
+```
+
+The Hub test suite uses a software WebAuthn authenticator (P-256, CBOR attestation and assertion) to exercise real `@simplewebauthn/server` registration/authentication verification, and a fake AI provider so no external calls or keys are needed. It covers passkey signup/sign-in, challenge replay, counter regression, wrong origin/RP ID, recovery codes, passkey management, account deletion, pairing/token/revocation, origin checks, security headers, body and rate limits, signed results, snippet limits, expiry, tampering, replay, cross-account isolation, and database/audit privacy checks.
+
+## Dependencies
+
+- `fastify` 5.12.10
+- `@simplewebauthn/server` 14.2.1
+- `@simplewebauthn/browser` 14.2.0 (browser bundle copied to `public/vendor/simplewebauthn.umd.min.js`; it is served from the Hub's own origin)
+
+Node 24 prints `ExperimentalWarning` lines for `node:sqlite` and some Web Crypto algorithms; they do not affect behavior. `node:sqlite` is the one Node API used here that Node still labels experimental.
+
+## Known limits for this MVP
+
+- One process per SQLite file; rate limits and pending questions are in memory.
+- No email, password reset, account recovery beyond the 10 one-time recovery codes held by the user, teams, or roles.
+- No file upload, vault, PDF/Office/OCR support, multiple folders, remote approval, or always-allow. The connector only reads `.txt`, `.md`, `.markdown`, `.rst`, `.csv` and `.log` files up to 1 MB, scanning at most 2,000 candidate files / 20 MB and skipping hidden or secret-named files, symlinks and common credential folders.
+- Best-effort secret redaction in the connector hides passwords, keys, tokens, private key blocks and long numbers before preview, but it is pattern-based and cannot catch every secret. The Allow window shows exactly what would be sent; Deny sends nothing.
+- The AI provider receives the approved snippets to write the answer. That provider's data handling applies to those snippets; the Hub does not log or persist them.
+- The Windows Electron app, DPAPI-backed key storage (`safeStorage`), installer, tray behavior, and a real browser passkey prompt still need a manual check on Windows 10/11.

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Allow once? · Nerdvark Connector</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="window approval-window">
+  <header class="app-bar">
+    <span class="app-mark" aria-hidden="true">N</span>
+    <div class="app-title">
+      <strong>Nerdvark Connector</strong>
+      <span>Local approval on this computer</span>
+    </div>
+  </header>
+
+  <main class="content approval-content">
+    <section class="panel">
+      <div class="panel-head">
+        <h1>Allow this request once?</h1>
+        <span id="countdown" class="badge warning" aria-live="off"></span>
+      </div>
+      <p class="meta-line" id="device-line"></p>
+
+      <div class="question-box">
+        <span class="field-label">Question from Nerdvark Hub</span>
+        <p id="question" class="question"></p>
+      </div>
+
+      <div class="warning-strip">
+        <strong>Only the snippets shown below would be sent.</strong>
+        <span>They go to your Hub and its AI provider to write one answer. Files stay on this computer. Nothing is sent if you press Deny or close this window.</span>
+      </div>
+
+      <h2>Snippets found in your allowed folder</h2>
+      <div id="snippet-list" class="snippet-list"></div>
+
+      <p class="limits-line">At most 4 snippets, 600 characters each and 1,500 characters in total. Passwords, keys and long numbers are hidden before they appear here.</p>
+
+      <div class="approval-actions">
+        <button id="deny-button" type="button" class="secondary">Deny</button>
+        <button id="allow-button" type="button" class="primary">Allow once</button>
+      </div>
+      <p id="approval-message" class="message info" hidden></p>
+      <p class="hint center">This choice applies to this request only. There is no always-allow option.</p>
+    </section>
+  </main>
+
+  <script src="approval.js"></script>
+</body>
+</html>

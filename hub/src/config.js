@@ -1,0 +1,40 @@
+const toPositiveInt = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
+};
+
+export function loadConfig(env = process.env) {
+  const port = toPositiveInt(env.PORT, 8787);
+  const rawOrigin = env.HUB_ORIGIN || `http://localhost:${port}`;
+  let url;
+  try {
+    url = new URL(rawOrigin);
+  } catch {
+    throw new Error('HUB_ORIGIN must be a full URL, for example https://hub.example.com');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('HUB_ORIGIN must use http or https.');
+  }
+  const origin = url.origin;
+  return {
+    port,
+    host: env.HOST || '0.0.0.0',
+    origin,
+    rpId: env.RP_ID || url.hostname,
+    rpName: env.RP_NAME || 'Nerdvark Hub',
+    dbPath: env.DB_PATH || './data/hub.sqlite',
+    secureCookies: origin.startsWith('https://'),
+    trustProxy: env.TRUST_PROXY === '1',
+    publicDir: env.PUBLIC_DIR || new URL('../public/', import.meta.url).pathname,
+    geminiApiKey: env.GEMINI_API_KEY || '',
+    geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    groqApiKey: env.GROQ_API_KEY || '',
+    groqModel: env.GROQ_MODEL || 'openai/gpt-oss-20b',
+    aiTimeoutMs: toPositiveInt(env.AI_TIMEOUT_MS, 30000),
+    requestTtlMs: toPositiveInt(env.REQUEST_TTL_MS, 120000),
+    connectorPollMaxMs: toPositiveInt(env.CONNECTOR_POLL_MAX_MS, 25000),
+    pairingTtlMs: toPositiveInt(env.PAIRING_TTL_MS, 10 * 60 * 1000),
+    sessionTtlMs: toPositiveInt(env.SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000),
+    passkeyChallengeTtlMs: toPositiveInt(env.PASSKEY_CHALLENGE_TTL_MS, 5 * 60 * 1000)
+  };
+}

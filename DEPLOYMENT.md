@@ -2,20 +2,142 @@
 
 Last updated: December 21, 2026
 
-## Public URLs
+## Public URL
 
-- Preview site (public): https://nerdvark-zh4cle-preview.freebuff.site/
-- Production site (unpublished, hidden from non-owners): https://nerdvark-zh4cle.freebuff.site/
+- Final public site (production, published): https://nerdvark-zh4cle.freebuff.site/
+- Preview site (unpublished, hidden from non-owners): https://nerdvark-zh4cle-preview.freebuff.site/
 
-Only the preview environment is published. It opens without a sign-in. Production is deployed but unpublished, so its URL returns HTTP 404 to the public.
+Only the production environment is published. It opens without a sign-in and serves the final site.
+The preview environment keeps its code, secrets and URL, but returns HTTP 404 to the public.
 
-## Share tags
+## Live AI chat
 
-Both `og:image` and `twitter:image` use the public preview share image:
+The site has a real live chat in a custom pop-up panel. The home page has no inline chat section. Any
+“Ask Nerdvark” button opens the panel: header, hero, hero card, closing call-to-action, footer, and the
+fixed bottom-right launcher (a lime speech-bubble button with the Nerdvark face). The 404 page has its
+own trigger buttons in the header, main area, and footer. Both pages load the same chat code.
 
-`https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png`
+- The launcher and dialog markup exist once, in `app.js`. Each page only holds `data-chat-open` trigger
+  buttons. `app.js` inserts the launcher and dialog and adds `aria-haspopup="dialog"` and
+  `aria-controls="chat-dialog"` to every trigger. With JavaScript off, those triggers stay hidden and
+  the home page shows its noscript note.
+- The panel uses a native `<dialog>` opened with `showModal()`. When chat is ready, focus moves to the
+  message box. Tab stays inside the panel. Escape, the close button, or a click on the dark backdrop
+  closes it. Focus then returns to the button that opened it, or to the launcher if that button is now
+  hidden.
+- On desktop the panel is docked at the bottom right (up to 548 × 708 px). At 640 px wide and below it
+  fills the screen. Page scrolling locks while it is open.
+- Starter question buttons show on a new chat and hide after the first message. “New chat” resets to the
+  intro. The chips are “What is Nerdvark?”, “What can you do?”, “What’s new in AI this week?” (asks
+  for three updates with sources), and “How do you research?”. If the health check fails, the panel
+  shows “Unavailable”, disables the input, send button, and starter buttons, and shows a short note.
+- Browser calls `POST /api/chat` on the same origin and gets `{ reply, sources, researched,
+  researchUnavailable, searchSuggestions }`. Each source is `{ title, url }` with an http/https URL
+  only, max 10. `searchSuggestions` holds Google’s rendered Search Suggestions HTML (empty unless
+  Gemini grounding ran).
+- `worker.js` checks the request origin, content type, body size, message count and message length.
+- `worker.js` calls the AI providers from the server. API keys never go to the browser.
+- Research order (first success wins):
+  1. Exa `/answer` (`EXA_API_KEY`, optional): sends the current question plus recent chat context and
+     a Nerdvark system prompt, and returns an answer with citations. Exa is skipped for small talk and
+     Nerdvark/self questions, which use the chain below. Any Exa error, empty answer, or timeout
+     (30 s) falls through to the next step.
+  2. Gemini `gemini-3.5-flash-lite` (`GEMINI_API_KEY`) with the `google_search` and `url_context`
+     tools. Returns a grounded answer, web sources, and Google’s Search Suggestions HTML.
+  3. Groq `openai/gpt-oss-120b` with Groq’s `browser_search` tool (`GROQ_API_KEY`), then
+     `openai/gpt-oss-20b` with the same tool. `max_completion_tokens` is 4096 and reasoning effort is
+     medium. The model decides whether a question needs the web.
+  4. Plain Gemini `gemini-3.5-flash-lite` (no `google_search`; `url_context` is added only when the
+     message contains a URL).
+  5. Plain Groq `openai/gpt-oss-20b` (or `GROQ_MODEL` if set).
+- A Groq search request retries once on HTTP 429 when the wait is 8 seconds or less; otherwise the
+  chain moves to the next model or provider. Timeouts: Exa 30 s, Gemini 30 s, Groq search 35 s, Groq
+  plain 20 s. Exa has no retry: a failure moves straight to step 2.
+- Exa is skipped (so no Exa credit is spent) when the latest message contains “Nerdvark”, is small
+  talk such as “hello” or “thanks”, or exactly matches a site/self question such as “What can you
+  do?”, “How do you research?”, “Who are you?” or “What is your name?”. Those messages go to step 2;
+  questions such as “How do you research a company’s finances?” still use Exa.
+- The search system prompt (`getSystemPrompt`) is built per request. It includes the current UTC date
+  and rules to check recency for time-sensitive questions, open and compare fresh pages, prefer
+  primary sources, name a source in prose when useful (for example “According to Reuters”), never
+  invent facts or sources, and never print raw citation markers or a list of URLs in the reply. The
+  interface lists the pages used.
+- Exa has its own concise system prompt (`getExaSystemPrompt`) with the Nerdvark identity, the UTC
+  date, recency rules, source preference, style rules and the same ban on raw URLs and citation
+  markers. `buildExaQuery` sends the latest question and adds up to the previous 4 messages (500
+  characters each) so follow-up questions keep their context. The request body is
+  `{ query, stream: false, text: false, systemPrompt }` to `POST https://api.exa.ai/answer` with the
+  `x-api-key` header.
+- Plain fallbacks use `getFallbackSystemPrompt` (`PLAIN_SYSTEM_PROMPT`): it says live web search is not
+  available, tells the model not to claim it is searching, and asks it to state that it could not
+  check the web and that details may be out of date. The response is also marked
+  `researchUnavailable: true`.
+- Reply cleanup: Groq citation markers (`【…】`) are removed. Exa replies also lose bracketed citation
+  markers such as `[1]` or `[1][2]` (but not code-style `items[1]`), and Markdown links become their
+  label text. Unicode spaces (U+00A0, U+2000–U+200A, U+202F, U+205F, U+3000) become a plain space in
+  both `worker.js` and `app.js`. This is needed because the display font renders U+202F (often
+  inserted by Groq between numbers and words) as almost zero width, which made “Formula 1” look like
+  “Formula1”.
+- Sources: Exa citations go through the same source collector (`citations[].url` and `.title`). Groq
+  pages opened with `browser.open` are preferred; if none were opened, the top 3 search hits are
+  listed. Open-page titles shaped like “host - viewing lines […] of N” become host + path. Gemini
+  sources come from `groundingMetadata.groundingChunks[].web` plus successful
+  `urlContextMetadata.urlMetadata[].retrievedUrl` entries. URLs are deduped, only http/https is kept,
+  and the list is capped at 10.
+- Chat UI per reply:
+  - Tag “Web research” when the reply is grounded in web tools or has sources; otherwise “Live
+    answer”.
+  - “Sources checked (N)” list of links with `target="_blank"` and `rel="noopener noreferrer"`; max 10.
+  - Google’s Search Suggestions HTML goes unchanged into a shadow DOM host under the reply, so its
+    styles cannot affect the page and the page styles cannot change it.
+  - If every search path fails and a plain model answers, `researchUnavailable` is `true` and the panel
+    shows: “Web research was unavailable, so this answer uses Nerdvark’s own knowledge and may be out
+    of date.” with the “Live answer” tag. The reply itself also says it could not check the web.
+- `GET /api/health` returns `{"ok":true,"chat":true}` when at least one answering provider key
+  (`GEMINI_API_KEY` or `GROQ_API_KEY`) is set. `EXA_API_KEY` alone does not make chat ready because
+  the plain fallbacks and site questions still need Gemini or Groq.
+- Limits: 32 KB request body, 1–12 messages, 1,500 characters per message, 16,000 characters total.
+  The browser keeps at most the last 10 messages and 15,000 characters of history.
+- Rate limit: 30 chat requests per IP per 10 minutes. This uses in-memory counters per Worker isolate;
+  it is a basic abuse guard, not a shared quota across isolates.
+- Chats are not saved by the site. The browser keeps the conversation in memory only.
+- Error replies are JSON with plain messages. Upstream error details and keys are not returned.
+- Provider quotas seen on December 21, 2026 (free tier, current keys):
+  - Gemini `google_search` grounding returned HTTP 429 `RESOURCE_EXHAUSTED` (“You exceeded your
+    current quota…”) for every tested Gemini 3 model. Plain Gemini and `url_context` returned HTTP
+    200. Gemini 2.5 models returned HTTP 404. Gemini grounding stays first in the chain and will run
+    again automatically when its quota is available.
+  - Groq free tier allows 8,000 tokens per minute and 200,000 tokens per day per model. The
+    `gpt-oss-20b` daily bucket was exhausted once during tests (reset about 21:26 UTC);
+    `gpt-oss-120b` has a separate bucket. Live research in the checks below ran through
+    `gpt-oss-120b` browser search.
+  - Heavy or repeated use can use up the daily Groq allowance. On December 21 at about 21:44 UTC,
+    during the live check of build `k2`/`l2`, Groq search was unavailable again and the request used
+    the plain Gemini fallback and its visible note. That is the gap the optional Exa path fills.
+  - Exa pricing (December 21, 2026): `/answer` costs $5 per 1,000 requests ($0.005 each). The free
+    Starter plan gives $10 in credits each month, plus a one-time $10 onboarding bonus, and allows
+    10 queries per second. $10 covers about 2,000 answers; $20 about 4,000. Credits reset monthly and
+    do not roll over. A 402 (out of credits), 429, 5xx, timeout or empty answer moves to the next
+    research path without a second Exa call.
 
-The image is 1200 × 630 pixels.
+Worker secret names set in both preview and production (values never written to the repo):
+`GEMINI_API_KEY`, `GROQ_API_KEY`. Optional: `EXA_API_KEY` (not set as of 21:47 UTC on December 21,
+2026). Add it in Sites → Secrets. When an environment has it, that environment tries Exa first. Add it
+to production; add it to preview too only if you want the hidden preview to use it.
+
+## Share tags and SEO
+
+Both `og:image` and `twitter:image` use the production share image:
+
+`https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png`
+
+The image is 1200 × 630 pixels (166,763 bytes).
+
+- `<link rel="canonical">` points to `https://nerdvark-zh4cle.freebuff.site/`.
+- `og:url` points to `https://nerdvark-zh4cle.freebuff.site/`.
+- `robots.txt` allows the site, disallows `/api/`, and names the production sitemap.
+- `sitemap.xml` lists `https://nerdvark-zh4cle.freebuff.site/` with `lastmod` 2026-12-21.
+- Missing paths return the custom branded `404.html` with HTTP 404 and `Cache-Control: no-store`.
 
 ## Hosting details
 
@@ -27,71 +149,730 @@ The image is 1200 × 630 pixels.
 
 ## Deployment files
 
-- `worker.js` is the server entrypoint. It passes each request to `env.ASSETS.fetch(request)`, which serves the static site files.
+- `worker.js` is the server entrypoint. It handles `/api/chat` and `/api/health`, passes other requests
+  to `env.ASSETS.fetch(request)`, and serves `404.html` with status 404 for missing assets.
 - `freebuff-site.json` is the site manifest. It tells the host to use `worker.js` and the files in `dist/`.
-- `dist/` is the upload folder. It contains `index.html`, `app.js`, `styles.css`, `favicon.svg`, `assets/fonts/`, and `assets/share/`.
+- `dist/` is the upload folder. It contains `index.html`, `app.js`, `styles.css`, `favicon.svg`,
+  `404.html`, `robots.txt`, `sitemap.xml`, `assets/fonts/`, and `assets/share/`.
+- Root copies of `index.html`, `app.js`, `styles.css`, `404.html`, `robots.txt`, and `sitemap.xml` must
+  stay in sync with `dist/`. `server.js` serves the root files locally and uses `404.html` for misses. It
+  does not run the chat API; the live chat needs the Worker and provider keys.
 - `site-id.txt` stores the site ID used for deploy operations.
 
-The source files are in the project root. If a source file changes, copy it to `dist/` before deploying.
+## Publish records (December 21, 2026)
 
-## Publishing and hiding
+Times are UTC.
 
-Deploy with the Sites tool using the manifest `freebuff-site.json` and the matching `environment` value (`preview` or `production`). Use a new request ID for each deploy.
+### Preview
 
-A deploy that succeeds is not proof that the site is public. After each deploy, inspect the environment and check that `published` is `true`. If it is `false`, publish that environment with `set_published`.
+- Live-chat preview deploys:
+  - 19:16:20–19:16:23 — request ID `nv-chat-preview-20261221-a1`, operation `de7fef66-1222-4117-bf02-0cbc8acc0390`
+  - 19:20:28–19:20:31 — request ID `nv-chat-preview-20261221-b1`, operation `0948c5a4-39f4-42f9-a42c-0110e9f7c0e4`
+  - 19:22:12–19:22:15 — request ID `nv-chat-preview-20261221-c1`, operation `dd3e4f2f-5d65-4315-89be-56fa7ddadfbe`
+  - 19:26:17–19:26:19 — request ID `nv-chat-preview-20261221-d1`, operation `3d4befcb-92e3-4cab-ac1d-68e42742a85b`
+  - 19:28:53–19:28:56 — live-chat preview deploy, request ID `nv-chat-preview-20261221-e1`, operation `94844a50-bf01-4d5e-8bed-821b1f621c2c`; hash `0a29d6d208da2538843376f5a688fcad533b02e63a9fe3f3a5c0897b4042864b`
+  - 19:44:58–19:45:01 — CSS-cleanup preview deploy, request ID `nv-css-preview-20261221-f1`, operation `4df2c950-205a-4f28-a662-ce7f144b06aa`; hash `070fd9c3ab4e149d5f6fb720d54fb9b522369a1edbf0bdf6c9c1994588e9b990`
+  - 20:24:04–20:24:07 — chat pop-up preview deploy, request ID `nv-chatui-preview-20261221-g1`, operation `0105b6a2-74d3-401d-ad3a-6be3bc30fcdb`; hash `6e540d02d84221298ef1e1589e27e5297387d497e1e2296aff5233fabde59759`
+  - 20:43:24–20:43:26 — shared chat UI review preview deploy, request ID `nv-review-preview-20261221-h1`, operation `6385deba-5faa-45e5-a1d8-bc9265629e34`; hash `ced92fad816e0aaf50fa40066639ceb4f2698bbda92add6cea02d0e5d19c5e39`
+  - 21:24:33–21:24:35 — web research preview deploy (first build), request ID `nv-research-preview-20261221-i1`, operation `e8a0fb0e-367c-4343-bceb-a899369b9c6c`; hash `38b37199fd83eef07eae288ecbf0badf984eff87aea65422565167ad46295a29`
+  - 21:28:12–21:28:15 — web research preview deploy (final build), request ID `nv-research-preview-20261221-j1`, operation `6248fe37-c6c1-4e14-a4bd-c03b868b2bc7`; hash `8a5cf2b97aa91ccd8860e2cf0adbc92521ae760f7b0d3a5ed36f575455a96027`
+  - 21:44:17–21:44:19 — optional Exa search preview deploy (first build), request ID `nv-exa-preview-20261221-k1`, operation `25e7f8e0-d8cd-4e70-8557-50ac4d303ec5`; hash `0f0feeea87af237e382dc88bebac0cac5caee427673f7f57110c4340b5434aac`
+  - 21:47:16–21:47:17 — optional Exa search preview deploy (final build with fallback prompt fix), request ID `nv-exa-preview-20261221-l1`, operation `f64efa02-f360-4e9f-9075-2bd2abe88c63`; hash `0ce833d2dc0e54a0ff1b56b8685b1e7a5762280f05d4441df9d462f2ba75cc4c`
+- Preview secrets:
+  - `GROQ_API_KEY` — operation `7d34e6af-75bc-480f-9b82-55e072402b6c` (19:16:39–19:16:48), request ID `nv-sec-pre-groq-20261221-a3`
+  - `GEMINI_API_KEY` — operation `bdebd782-1caa-46b8-8ab9-3001ef2b424f` (19:16:50–19:16:52), request ID `nv-sec-pre-gem-20261221-a4`
+- Preview unpublished at 19:31:41 UTC:
+  - request ID `nv-unpublish-preview-20261221-a8`
+  - operation `aa46b6e5-ebed-47e2-a001-749db015858d`
+  - `published: false`, `unpublished_at: 2026-12-21T19:31:41.419Z`
 
-To hide an environment from non-owners, call `set_published` with `published: false`. This keeps the code, data, and URL. The public URL returns HTTP 404 until the environment is published again.
+### Production
 
-## Preview publish record
+- 17:01 UTC: first production publish (earlier static build), operation `fb41101d-bbc8-4261-b5cc-4023e8f06ee3`.
+- 17:09 UTC: redeployed with first share-tag update, operation `0ea4894e-ba4d-4e7e-936e-361ba13da2c1`.
+- 17:12 UTC: unpublished and hidden, operation `dc00efdb-074b-4b1f-af40-5ddb93cf0e2d`.
+- 19:29:43–19:29:46: deployed the live-chat build:
+  - request ID `nv-chat-prod-20261221-a2`
+  - operation `ef6d2d4c-9039-48c2-88d4-7439f77298d2`
+  - deploy hash `0a29d6d208da2538843376f5a688fcad533b02e63a9fe3f3a5c0897b4042864b` (same as final preview build)
+- Production secrets:
+  - `GROQ_API_KEY` — operation `c3f2c61e-e7ce-423c-9a21-73af6ab9f264` (19:30:18–19:30:19), request ID `nv-sec-prod-groq-20261221-a5`
+  - `GEMINI_API_KEY` — operation `5fa76df9-6f2c-405c-a422-8063434d3939` (19:30:21–19:30:26), request ID `nv-sec-prod-gem-20261221-a6`
+- 19:30:36: published:
+  - request ID `nv-publish-prod-20261221-a7`
+  - operation `264b3880-5be3-4766-8af2-426908219fca`
+  - `published: true`, `unpublished_at: null`
+  - `deployed_at: 2026-12-21T19:29:46.188Z`
+- 19:45:13–19:45:16: redeployed after removing unused task-lab demo CSS:
+  - request ID `nv-css-prod-20261221-f2`
+  - operation `edb048ad-3626-410c-8a43-f761cf421f61`
+  - deploy hash `070fd9c3ab4e149d5f6fb720d54fb9b522369a1edbf0bdf6c9c1994588e9b990` (same as final preview build)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T19:45:16.516Z`
+- 20:24:17–20:24:19: redeployed the chat pop-up and copy refresh:
+  - request ID `nv-chatui-prod-20261221-g2`
+  - operation `f0d6959c-18ff-4ffc-a0e3-d033b67dc9a9`
+  - deploy hash `6e540d02d84221298ef1e1589e27e5297387d497e1e2296aff5233fabde59759` (same as final preview build)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T20:24:19.648Z`
+- 20:43:38–20:43:40: redeployed the simplified, shared chat UI:
+  - request ID `nv-review-prod-20261221-h2`
+  - operation `ef64bac8-30f8-42b3-8d64-54e6e482ffff`
+  - deploy hash `ced92fad816e0aaf50fa40066639ceb4f2698bbda92add6cea02d0e5d19c5e39` (same as final preview build)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T20:43:40.455Z`
+- 21:24:43–21:24:46: redeployed with live web research, sources, and the research fallback note:
+  - request ID `nv-research-prod-20261221-i2`
+  - operation `ff6a2343-0702-4162-9a8a-1f8dfafa5d8e`
+  - deploy hash `38b37199fd83eef07eae288ecbf0badf984eff87aea65422565167ad46295a29` (same as preview `i1`)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T21:24:46.491Z`
+- 21:28:19–21:28:21: redeployed the final web research build with Unicode space normalization:
+  - request ID `nv-research-prod-20261221-j2`
+  - operation `e2a31640-f3a5-4fd6-9b0f-ef76add5c7f9`
+  - deploy hash `8a5cf2b97aa91ccd8860e2cf0adbc92521ae760f7b0d3a5ed36f575455a96027` (same as preview `j1`)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T21:28:21.605Z`
+- 21:44:22–21:44:23: redeployed with optional Exa primary search (first build):
+  - request ID `nv-exa-prod-20261221-k2`
+  - operation `3716d8eb-278b-4d29-ac22-2ba80f82ed84`
+  - deploy hash `0f0feeea87af237e382dc88bebac0cac5caee427673f7f57110c4340b5434aac` (same as preview `k1`)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T21:44:23.650Z`
+- 21:47:20–21:47:21: redeployed the final build with the honest plain-fallback system prompt:
+  - request ID `nv-exa-prod-20261221-l2`
+  - operation `62511a0d-aa3c-4a5b-be6a-3257da04d31c`
+  - deploy hash `0ce833d2dc0e54a0ff1b56b8685b1e7a5762280f05d4441df9d462f2ba75cc4c` (same as preview `l1`)
+  - environment remained `published: true`; `deployed_at: 2026-12-21T21:47:21.438Z`
 
-- Latest deploy: December 21, 2026 at 17:15 UTC
-- Preview deploy operation ID: `7ff59631-9176-4e63-b493-97501a52dd6e`
-- Preview deploy request ID: `6ab9d0e4-4eab-415a-b08b-0674f43d8ffd`
-- Preview environment state after deploy: `published: true`
-- This deploy serves share tags that point to the preview share image URL.
+## Checks after the final production publish (December 21, 2026)
 
-## Production publish record
+### Environment state
 
-- First published: December 21, 2026 at 17:01 UTC
-  - Deploy operation ID: `fb41101d-bbc8-4261-b5cc-4023e8f06ee3`
-  - Deploy request ID: `f7619ef7-2f9e-4c12-ba65-feb0751d9d92`
-- Redeployed with the first share-tag update: December 21, 2026 at 17:09 UTC
-  - Deploy operation ID: `0ea4894e-ba4d-4e7e-936e-361ba13da2c1`
-  - Deploy request ID: `ce909b2e-ef4f-41c7-8f58-b44251bdea57`
-- Unpublished and hidden from non-owners: December 21, 2026 at 17:12 UTC
-  - Unpublish operation ID: `dc00efdb-074b-4b1f-af40-5ddb93cf0e2d`
-  - Unpublish request ID: `fc5132d3-cf5e-4f81-9149-53743878d397`
-  - Production environment state after unpublish: `published: false`
-  - `unpublished_at`: `2026-12-21T17:12:00.169Z`
+- `sites list`: production `published: true`; preview `published: false` with `unpublished_at: 2026-12-21T19:31:41.419Z`.
+- Production bindings: `GEMINI_API_KEY` (secret) and `GROQ_API_KEY` (secret). Variable quota used: 4 of 25
+  across both environments.
+- Preview public requests after unpublish: `/`, `/api/health`, and `/assets/share/nerdvark-share.png`
+  all return HTTP 404 (`text/plain;charset=UTF-8`).
+- Production public requests after unpublish: `/` 200, `/api/health` 200, share image 200, missing path 404.
 
-## Checks on December 21, 2026
+### Production HTTP checks
 
-### After production was hidden and preview was redeployed
+- `/` → HTTP 200, `text/html`, 30,003 bytes (includes injected Cloudflare script)
+- `/styles.css` → HTTP 200, `text/css`, 69,636 bytes
+- `/app.js` → HTTP 200, `text/javascript`, 12,934 bytes
+- `/favicon.svg` → HTTP 200, `image/svg+xml`, 343 bytes
+- `/assets/share/nerdvark-share.png` → HTTP 200, `image/png`, 166,763 bytes
+- `/assets/fonts/bricolage-grotesque-latin.woff2` → HTTP 200, `font/woff2`, 77,836 bytes
+- `/robots.txt` → HTTP 200, `text/plain`, 99 bytes
+- `/sitemap.xml` → HTTP 200, `application/xml`, 280 bytes
+- `/this-page-is-not-here` → HTTP 404, `text/html`, 4,825 bytes, body contains “This page went digging.”
+- `/api/health` → `{"ok":true,"chat":true}`
 
-- Production environment: `published: false`; `unpublished_at` is `2026-12-21T17:12:00.169Z`.
-- Public request to `https://nerdvark-zh4cle.freebuff.site/` returned HTTP 404 (`text/plain;charset=UTF-8`).
-- Public request to `https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png` returned HTTP 404.
-- Preview environment: `published: true`.
-- `https://nerdvark-zh4cle-preview.freebuff.site/` returned HTTP 200 (`text/html`).
-- The live preview page has these share tags:
-  - `og:image`: `https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png`
-  - `twitter:image`: `https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png`
-- The preview share image returned HTTP 200 (`image/png`, 166,763 bytes, 1200 × 630 pixels).
+### Production SEO and content checks
 
-### Checks from the first production publish (historical)
+- `canonical`: `https://nerdvark-zh4cle.freebuff.site/`
+- `og:url`: `https://nerdvark-zh4cle.freebuff.site/`
+- `og:image` and `twitter:image`: `https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png`
+- Title: `Nerdvark — Digs deeper. Shows its work.`
+- No old task-lab demo strings (`Task lab`, `Replay run`, `Interactive sample`, `Sample runs`) in the HTML.
+- Live chat section `#ask` and `#chat-form` are present.
+- `robots.txt` names `https://nerdvark-zh4cle.freebuff.site/sitemap.xml`; the sitemap lists the production URL.
 
-These results were recorded while production was published. They no longer describe production, which now returns HTTP 404.
+### Production chat API checks
 
-- HTTP checks on `https://nerdvark-zh4cle.freebuff.site/`:
-  - `/` returned 200 (`text/html`, 31,068 bytes)
-  - `/styles.css` returned 200 (`text/css`, 58,521 bytes)
-  - `/app.js` returned 200 (`text/javascript`, 17,348 bytes)
-  - `/favicon.svg` returned 200 (`image/svg+xml`, 343 bytes)
-  - `/assets/share/nerdvark-share.png` returned 200 (`image/png`, 166,763 bytes)
-  - `/assets/fonts/bricolage-grotesque-latin.woff2` returned 200 (`font/woff2`, 77,836 bytes)
-- Public browser check on the production URL:
-  - Page loaded with HTTP 200 and title "Nerdvark — Digs deeper. Shows its work."
-  - All three fonts loaded: Bricolage Grotesque, Instrument Serif, and JetBrains Mono.
-  - The task lab switched to the launch case and completed all 4 steps ("Run complete · 4 of 4 steps").
-  - No horizontal scroll at 1440 px desktop width or 390 px mobile width.
-  - No browser console errors and no failed network requests.
+- Valid same-origin request with “What is Nerdvark? Answer in two short sentences.” → HTTP 200, reply in
+  about 2.9 seconds, accurate description of Nerdvark (Gemini primary).
+- Request with `Origin: https://evil.example` → HTTP 403, “This chat only accepts requests from the Nerdvark site.”
+- Request with `{"messages":[]}` → HTTP 400, “Send between 1 and 12 messages.”
+- Local `wrangler dev` (workerd) tests with the `ASSETS` binding and both provider keys covered static
+  files, custom 404, `/api/health`, live chat, origin rejection, invalid body, GET rejection, missing
+  keys (503), and a Gemini-only reply. Groq was also tested as the reply provider before the final order
+  switch, and its fallback function is unchanged.
+
+### Production browser check (Playwright, Chromium)
+
+- HTTP 200, title loaded, `#ask-state-text` reached “Live now”.
+- Fonts loaded: Bricolage Grotesque, Instrument Serif, JetBrains Mono.
+- At 1440 px: no horizontal overflow (`scrollWidth` 1425, `innerWidth` 1440). Floating “Ask Nerdvark” link
+  is visible at the hero; clicking it scrolls to the chat (`#ask` top 94 px), hides the floating link, and
+  focuses `#chat-input`.
+- Typed “What can you help me with? Answer in two sentences.” into `#chat-input` and pressed the send
+  button. A live reply appeared, no error state, input focus returned, and the floating link stayed hidden.
+- At 390 px: no horizontal overflow (`scrollWidth` 375, `innerWidth` 390); send button is full-width.
+- No browser console errors, warnings, page errors, or failed network requests on the production check.
+- Screenshots reviewed during the pass: desktop hero with floating link, desktop live chat with greeting
+  and answers, desktop 404, mobile hero, mobile live chat section, mobile 404.
+
+### Accessibility pass
+
+- Automated audit with axe-core 4.10.2, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `best-practice`:
+  - Home page on the final preview build (same deploy hash as production), after a live answer:
+    0 violations, 44 passes.
+  - Custom 404 page: 0 violations, 28 passes.
+- Fixes made during the pass:
+  - Footer fine print contrast raised from 3.81:1 to a passing level (`rgba(251, 247, 236, 0.64)` on ink).
+  - Removed nested complementary landmark warnings by making the chat sidebar and method note labeled
+    groups instead of `<aside>` landmarks inside sections.
+  - Added `role="note"` to the sticky note so its label is valid.
+  - Chat log is a labeled, focusable `role="log"` with `aria-live="polite"` and `aria-busy`; errors use
+    `role="alert"`; the textarea has a `<label>`, hint, and error/status text.
+  - Focus order checked on the preview build with keyboard only: skip link is first and becomes visible;
+    every focused control had a visible 2 px outline; the mobile menu opens with the toggle and closes
+    with Escape, returning focus to the toggle.
+- Screen-reader check: the page accessibility tree was inspected (roles, names, headings, form labels,
+  live log, status text, menu state). A full human screen-reader session (NVDA, JAWS, or VoiceOver) was
+  not available in this VM and must be done by a person before claiming screen-reader sign-off.
+
+## CSS cleanup check (December 21, 2026, 19:45 UTC)
+
+Removed the unused task-lab demo CSS from `styles.css` and `dist/styles.css`. The live chat and the rest
+of the page still use a shared shell of legacy-named classes (`lab`, `picker-label`, `lab-footnote`,
+`workbench-wrap`, `case-folder-tab`, `workbench`, `wb-topline`, `wb-id`, `wb-actions`, `chip-btn`,
+`status-dot`, `pending-spinner`, `wb-foot`, `noscript-note`), so those rules were kept.
+
+Removed rules:
+
+- Case picker and tabs: `.lab-grid`, `.case-picker`, `.case-tabs`, `.case-tab`, `.case-num`, `.case-body`,
+  `.case-kind`, `.case-name`, `.case-desc`, `.case-go` and their state/selected rules.
+- Demo run controls: `.chip-btn-dark`, `.copy-btn.is-copied`, `.workbench.is-running ...`, `.wb-prompt`,
+  `.wb-label`, `.wb-runbar`, `.run-status`, `.skip-btn`, `.progress`, `.progress-seg`.
+- Step walkthrough: `.steps`, `.step`, `.step-head`, `.step-marker`, `.step-title`, `.step-copy`,
+  `.active-dot`, `.step-label` and state rules.
+- Scripted answer and receipts: `.answer-card`, `.answer-head`, `.answer-label`, `.answer-stamp`,
+  `.answer-verdict`, `.answer-body`, `.caveat`, `.caveat-label`, `.answer-pending`,
+  `.receipts-head`, `.receipts-note`, `.receipts`, `.receipt-col` (and `.r-checked`, `.r-open`),
+  `.receipts-pending`, plus `@keyframes segmentPulse`.
+- Their responsive rules at 1100 px, 1000 px, 760 px, 620 px, and 520 px breakpoints (including an
+  overridden `.wb-actions { width: 100%; }` rule at 520 px).
+
+Size and reference check:
+
+- `styles.css`: 69,636 → 55,854 bytes (812 fewer lines; 3,890 → 3,078 lines).
+- A class check across `index.html`, `app.js`, and `404.html` found 0 CSS classes without a markup or
+  script reference (ignoring URL fragments in comments and font format names).
+- Braces balance: 451 opening and 451 closing.
+- Root `styles.css` matches `dist/styles.css`. Production `/styles.css` serves the exact 55,854-byte
+  file (`cmp` passed), with 0 hits for removed demo selectors.
+
+Local check before deploy:
+
+- `wrangler dev` with the local `ASSETS` binding and both provider keys: `/api/health` returned
+  `{"ok":true,"chat":true}`; `/styles.css` 200 (55,854 bytes); `/no-such-page` 404 with the custom page;
+  a live chat test returned “Chat works.”
+
+Visual before-and-after check (production before cleanup vs production after redeploy, fresh browser
+context, reduced motion, forced no animations/transitions):
+
+| Screen | Before/after SHA-256 |
+| --- | --- |
+| Home, 1440 px full page | Identical `7f3e448ca17ea25caedad8b7c7640002f7265fcd135f776d78bb6112c0e85821` |
+| Home, 390 px full page | Identical `75e1456b5a9b3cc7040c0b3b5d3bb37a49593f9e0d19bc61a79195f2e4ddb36c` |
+| Home, 390 px chat panel scrolled into view | Identical `b0db208ca218c65a73cdaf72b3f8591f9e2e3fa5dcb28099bd6673712c61bfe1` |
+| Home, 390 px top viewport | Identical `a3f395c9364a5e4e9b4693f23b384ed36f96b635ecc2d4d709021eb7251cb9fd` |
+| 404, 1440 px full page | Identical `a9abf91ea7b1482818d75e9de829aa0b4fd8e5ac0b19d29854d946eeafb1e495` |
+| 404, 390 px full page | Identical `4a8e47f63e4e2563289ce51cba96696864efe6e510f778a7cd41831e02d8a101` |
+
+- Computed styles and bounding boxes: 0 differences across 37 home elements and 9 404-page elements at
+  1440 px and 390 px (70+ CSS properties each).
+
+Production behavior check after redeploy:
+
+- Environment: `published: true`, `deployed_at: 2026-12-21T19:45:16.516Z`; preview stayed hidden
+  (public preview `/` returned 404). `/api/health` returned `{"ok":true,"chat":true}`; `/nope` returned
+  404 with the custom page.
+- Browser: fonts loaded (Bricolage Grotesque, Instrument Serif, JetBrains Mono); floating chat link
+  scrolled to the chat and focused `#chat-input`; typing “Reply with exactly: CSS cleanup works.”
+  returned “CSS cleanup works.” with no error; “New chat” reset to the greeting and kept input focus.
+- Mobile 390 px: no horizontal overflow (`scrollWidth` 375); send button 307 px wide; menu opens and
+  Escape closes it and returns focus to the toggle; floating link hidden while the chat is on screen.
+- No console errors, warnings, page errors, or failed network requests.
+
+## Chat pop-up and UI refresh check (December 21, 2026, 20:24 UTC)
+
+### What changed
+
+- Removed the inline “Ask Nerdvark” chat section from the home page. The home flow is now: hero, ticker,
+  method, rules, FAQ, closing call-to-action, footer.
+- Added a custom chat launcher fixed at the bottom right: a lime speech-bubble button with the Nerdvark
+  face badge, the line “Got a question? / Ask Nerdvark”, a small spark badge, and an offset ink shadow.
+  The 404 page uses the line “Lost? Curious? / Ask Nerdvark” instead.
+- Added a custom chat panel (`<dialog id="chat-dialog">`) shared by the home page and the 404 page. The
+  home page has 6 openers (header button, hero button, hero card, closing call-to-action, footer link,
+  and the fixed launcher). The 404 page has 4 openers (header, main button, footer, launcher).
+  - Desktop: docked bottom-right card, 548 × 708 px, ink header with the face, “Ask me anything.” title,
+    live status, new-chat and close buttons, paper chat log, starter chips, auto-growing input, and a
+    “Dig in” send button.
+  - Phones (640 px and below): full-screen panel with a safe-area bottom inset.
+  - The greeting is tagged “Intro” and replies are tagged “Live answer”. Starter chips hide after the
+    first message and return on “New chat”. Error replies are tagged “Not sent”.
+  - The 404 page now loads `/app.js` so its chat works too.
+- Refreshed copy and catch phrases:
+  - Hero: “Curiosity in. / nerdvark. / Clarity out.” (tagline “Digs deeper. Shows its work.” kept).
+  - New lede: “Nerdvark is your live AI agent for research, code and messy questions. It digs past the
+    first answer, shows its work — and tells you what it could not prove.”
+  - Hero card: “One question is all it takes. I’ll dig past the obvious and show you what I found.”,
+    Ask / Dig / Check / Show rows, and the button line “Bring me your question.”
+  - Ticker: added “Reads the fine print” and “Answers with receipts” (9 phrases).
+  - Chat: “Ask me anything.” / “Ask anything…” / “Dig in” / “Nerdvark is digging…”, intro “Hi, I’m
+    Nerdvark. Ask me anything — a quick fact, a stubborn bug, a messy plan. I’ll dig in, show my work
+    and tell you what I can’t check.”
+  - FAQ answer now explains the pop-up buttons; CTA note now reads “Live AI answers · Always on ·
+    No sign-up”.
+  - Page meta description and social descriptions updated.
+- UI cleanup:
+  - Removed the remaining legacy task-lab shell CSS (`.lab`, `.picker-label`, `.lab-footnote`,
+    `.workbench-wrap`, `.case-folder-tab`, `.workbench`, `.wb-*`, `.chip-btn`, `.status-dot`,
+    `.pending-spinner`, `.wb-foot`) and the old inline chat CSS (`.ask-*`, `.chat-panel`, `.chat-fab`,
+    `.chat-hint`, `.chat-fab` responsive rules). No old tokens remain in `styles.css`.
+  - Removed the unused SVG symbols `i-arrow-down`, `i-info`, and `i-file`.
+  - CSS: 453 opening and 453 closing braces; 0 CSS classes without a markup/script reference.
+  - File sizes: `styles.css` 55,888 bytes (3,087 lines); `app.js` 14,209 bytes; `index.html` 29,221
+    bytes; `404.html` 9,502 bytes. Root and `dist/` copies match.
+
+### Local browser checks before production (preview server, mocked health/chat for front-end only)
+
+- Desktop 1440 px: no content overflow; launcher 182 × 62 px; dialog 548 × 708 px at x=862, y=262;
+  scroll locked (`html.chat-open`); input focused on open; starter chips visible; input height 48 px
+  with no internal scrollbar.
+- Mobile 390 px: no content overflow (`scrollWidth` equals client width); launcher 161 × 54 px;
+  dialog 390 × 844 px; header title and buttons do not overlap (title right 230, actions left 290);
+  input 48 px with no internal scrollbar; send button 93 px.
+- Open/close: launcher, header button, hero button, hero card, closing CTA, footer link, and both
+  404 buttons open the dialog. Close button, Escape, and backdrop click close it. Close restores focus to
+  the opener; when opened from the mobile menu button, focus falls back to the visible launcher.
+- Keyboard: 14 Tab presses stayed inside the open dialog; Escape closed it and returned focus to the
+  launcher.
+- Chat front-end (mock API): markdown reply rendered strong text, a 2-item list, and inline code;
+  Enter submitted; “New chat” reset to the intro and showed starters again; a mocked 429 showed the
+  error note, “Not sent” tag, and re-enabled input. A mocked 503 health check showed “Unavailable”,
+  the note, focus on the close button, and disabled input, send button, and starter chips.
+- 404 page (`/404.html` locally): page and chat dialog load and work on desktop and mobile.
+- axe-core 4.10.2 (WCAG 2.0/2.1 A/AA): 0 violations on home closed (24 passes), home dialog open
+  (19 passes), 404 closed (17 passes), and 404 dialog open (19 passes). On the closed home state axe
+  listed 3 manual-review items (`aria-valid-attr-value`, `color-contrast`, `link-in-text-block`).
+- A human screen-reader session was not run.
+
+### Production live checks after deploy (real AI API)
+
+- Environment: `published: true`, `deployed_at: 2026-12-21T20:24:19.648Z`; preview stayed hidden
+  (public preview `/` returned 404). `/api/health` returned `{"ok":true,"chat":true}`.
+- Files: production `/` (29,221 bytes), `/styles.css` (55,888 bytes), and `/app.js` (14,209 bytes)
+  matched the local files byte-for-byte. Production home has no `#ask` section and has 1 dialog,
+  1 launcher, and 6 chat openers.
+- HTTP: `/robots.txt`, `/sitemap.xml`, and `/assets/share/nerdvark-share.png` returned 200. A missing
+  path returned 404 with the custom page (9,502 bytes, dialog, launcher, `/app.js`).
+- Chat API guards: wrong origin returned 403 with “This chat only accepts requests from the Nerdvark
+  site.”; empty messages returned 400 with “Send between 1 and 12 messages.”
+- Desktop browser (1440 px): fonts loaded; header “Ask Nerdvark” and 5 other openers present; launcher
+  text “GOT A QUESTION? / Ask Nerdvark”. Opened the dialog, sent “Reply with exactly: Pop-up chat
+  works.” and received “Pop-up chat works.” tagged “Live answer” with no error. “New chat” reset to
+  1 message, the “Intro” tag, and visible starters. Close returned focus to the launcher.
+- Mobile browser (390 px): menu opened; its “Ask Nerdvark” button opened the full-screen dialog and
+  closed the menu. Dialog measured 390 × 844 px; input 48 px, no internal scrollbar; send button 93 px;
+  no content overflow. Close returned focus to the launcher (the menu opener was hidden).
+- Production 404 path (`/this-page-is-not-here`): status 404, h1 “This page went digging.”, chat state
+  “Live now”. Sent “Reply with exactly: 404 chat works.” and received “404 chat works.” with no error.
+  Page had no content overflow at 390 px.
+- No failed network requests. The only console error was the expected 404 document response for the
+  missing-path navigation.
+- Screenshots captured and reviewed: desktop home, desktop dialog after a live reply, mobile home,
+  mobile dialog, 404 desktop, and 404 mobile (local preview and production).
+
+## Fresh-eyes review and simplification (December 21, 2026, 20:43 UTC)
+
+### What changed
+
+- One copy of the chat UI. The launcher and dialog markup moved out of `index.html` and `404.html`
+  into a single `CHAT_UI` template in `app.js`, inserted once on load. Each page now holds only its
+  `data-chat-open` trigger buttons (5 on the home page, 3 on the 404 page).
+- Removed the duplicate accessibility attributes from every trigger in the HTML. `app.js` now adds
+  `aria-haspopup="dialog"` and `aria-controls="chat-dialog"` to each trigger after it inserts the
+  dialog. `aria-expanded` was removed from triggers: a modal dialog already tells assistive technology
+  it is open, so the extra state sync was not needed.
+- Unified the launcher wording to “Got a question? / Ask Nerdvark” on both pages. The 404-only
+  “Lost? Curious?” variant was removed.
+- Renamed the state hooks from `#ask-state` / `#ask-state-text` to `#chat-state` / `#chat-state-text`.
+- Dialog code now uses only the native `<dialog>` methods `showModal()` and `close()`. Removed the
+  fallback paths for browsers without those methods, the manual ARIA expanded sync, the 60 ms focus
+  timer, and its reduced-motion branch. Focus now moves to the input right after opening when chat is
+  ready. The close handler keeps the fallback that returns focus to the launcher when the opener is
+  hidden (for example, the mobile menu button).
+- Input and error cleanup: removed the client-side 1,500-character check (the textarea `maxlength`
+  attribute and the server limit already handle it), the unused `error.status` property, the redundant
+  busy guard in “New chat” (the button is disabled while busy), and the unstyled `chat-who` class.
+  Message markup now uses one escaped template instead of building each node by hand. A network failure
+  (`TypeError`) shows the plain fallback message instead of the browser text “Failed to fetch”. The
+  health check clears its timer in `finally`.
+- CSS cleanup: removed the redundant `.no-js` rules for the launcher and dialog (one `[data-chat-open]`
+  selector covers all), the duplicate `.chat-dialog:not([open])` rule, `display: block` on
+  `.chat-dialog[open]`, the unused dialog border radius, the `.chat-input:focus-visible` override (the
+  global focus ring applies), `.chat-note[hidden]` (no display override blocks it), and the user-bubble
+  `strong` / `code` color rules (user text never contains markup). The `.status-dot` span and its CSS
+  became a `::before` dot on `.chat-state`. Removed three small 520 px overrides for message width,
+  bubble padding, and send padding. Removed redundant `font` and `text-decoration` declarations from
+  `.case-verdict`.
+- Size changes:
+  - `index.html`: 29,221 → 25,133 bytes.
+  - `404.html`: 9,502 → 5,561 bytes.
+  - `styles.css`: 55,888 → 55,217 bytes (3,087 → 3,045 lines).
+  - `app.js`: 14,209 → 16,032 bytes (now holds the shared chat UI once).
+  - CSS braces: 445 opening and 445 closing. No unused CSS classes, no old chat or task-lab tokens.
+
+### Local checks after the review (preview server, mocked health/chat for front-end only)
+
+- Page load: 1 dialog and 1 launcher injected on both pages; 6 triggers on home and 4 on 404; every
+  trigger got `aria-haspopup="dialog"` and `aria-controls="chat-dialog"`, with no `aria-expanded`.
+  The status dot renders as a 6 × 6 px lime `::before` element.
+- Desktop 1440 px: dialog 548 × 708 px at x=862, y=262; input focused; page scroll locked; input 48 px
+  with no internal scrollbar; starter chips 73 px high. Reply markup rendered strong text, a 2-item
+  list, and inline code. Typed Enter sent the next question. “New chat” reset to 1 message tagged
+  “Intro” with starters visible and input focused.
+- Error paths: mocked 429 showed the note, “Not sent” tag, and re-enabled input. A forced network
+  failure showed “Nerdvark could not answer just now. Please try again in a moment.” with the “Not
+  sent” tag. Mocked 503 health showed “Unavailable”, the note, disabled input / send / starter buttons,
+  enabled “New chat”, and focus inside the dialog.
+- Close paths: X, backdrop click, and Escape all closed the dialog. Focus returned to the launcher,
+  hero button, or card button that opened it. On mobile, opening from the menu button and closing
+  returned focus to the visible launcher.
+- Keyboard: 14 Tab presses stayed inside the open dialog; Escape closed it and returned focus to the
+  launcher.
+- Mobile 390 px: dialog fills 390 × 844 px; no content overflow; menu button closes the menu when it
+  opens the chat; input 48 px with no internal scrollbar; send button 99 px. 404 page works at desktop
+  and mobile sizes.
+- axe-core 4.10.2 (WCAG 2.0/2.1 A/AA): 0 violations on home closed (24 passes), home dialog open
+  (19 passes), 404 closed (17 passes), and 404 dialog open (19 passes). On the closed home state axe
+  listed 3 manual-review items (`aria-valid-attr-value`, `color-contrast`, `link-in-text-block`).
+- Normal-flow browser logs and network checks were empty before the deliberate 429 and 503 mock tests.
+- Local screenshots reviewed after the refactor: open dialog at 1440 px, open dialog at 390 px, and
+  404 page at 1440 px. A human screen-reader session was not run.
+
+### Production live checks after deploy (real AI API)
+
+- Environment: `published: true`, `deployed_at: 2026-12-21T20:43:40.455Z`; preview stayed hidden
+  (public preview `/` returned 404). `/api/health` returned `{"ok":true,"chat":true}`.
+- Files: production `/` (25,133 bytes), `/styles.css` (55,217 bytes), and `/app.js` (16,032 bytes)
+  matched the local files byte-for-byte. Production home HTML has 5 static triggers and no dialog
+  markup; the launcher and dialog come from `app.js`. The custom 404 page is 5,561 bytes with 3 static
+  triggers and `/app.js`.
+- HTTP: `/robots.txt`, `/sitemap.xml`, and `/assets/share/nerdvark-share.png` returned 200. A missing
+  path returned 404 with the custom page. Wrong origin returned 403; empty messages returned 400.
+- Desktop browser (1440 px): 1 dialog, 1 launcher, 6 triggers, and all triggers had the dialog
+  attributes. Sent “Reply with exactly: Shared chat UI works.” and received “Shared chat UI works.”
+  tagged “Live answer” with no error, input focus, and hidden starters. “New chat” reset to the intro
+  with starters visible. Close returned focus to the launcher.
+- Mobile browser (390 px): menu “Ask Nerdvark” opened the full-screen dialog (390 × 844 px) and closed
+  the menu. No content overflow; input 48 px, no internal scrollbar; send button 99 px. Close returned
+  focus to the launcher.
+- Production 404 path (`/this-page-is-not-here`): status 404, h1 “This page went digging.”,
+  4 triggers, launcher text “GOT A QUESTION? / Ask Nerdvark”, chat state “Live now”. Sent “Reply with
+  exactly: 404 shared UI works.” and received “404 shared UI works.” with no error. No content
+  overflow at 390 px.
+- No failed network requests. The only console error was the expected 404 document response for the
+  missing-path navigation.
+
+## Web research upgrade (December 21, 2026, 21:28 UTC)
+
+### What changed
+
+- Added live web research with cited sources to the chat, using the providers already configured; no
+  new service or key was added.
+- Worker: Gemini grounding (`google_search` + `url_context`) first; Groq `browser_search` with
+  `gpt-oss-120b` then `gpt-oss-20b`; plain Gemini (URL context only for URLs) then plain Groq.
+  Per-model cascade, one short 429 retry, source extraction/dedupe/cap, title cleanup,
+  citation-marker removal, Unicode space normalization, the `researchUnavailable` flag, and larger
+  limits (32 KB body, 16,000 characters). Details are in “Live AI chat” above.
+- Chat UI: greeting now says it searches the web and shows sources; starter chips ask about Nerdvark,
+  what it can do, this week’s AI news (with sources), and how it researches; “Web research” / “Live
+  answer” tags; “Sources checked (N)” link list; isolated Google Search Suggestions host (shadow DOM);
+  fallback note when search was unavailable; long-answer scrolling; history trim to 10 messages and
+  15,000 characters; footnote says chats are not saved.
+- Copy/FAQ: `index.html` FAQ now says the web chat can search the web and list its sources.
+- Sizes after the upgrade: `index.html` 25,157 bytes; `404.html` 5,561 bytes; `styles.css` 56,508
+  bytes (3,114 lines, 453/453 braces); `app.js` 19,956 bytes; `worker.js` 19,578 bytes. Root and
+  `dist/` copies match.
+
+### Local checks
+
+- `node --check worker.js` and `node --check app.js`: pass. Root/`dist` sync: pass.
+- Worker mock tests (10 groups): 120b → 20b search cascade; 120b success first; Gemini grounding URL
+  dedupe/filter, host dedupe, top-10 cap, suggestions pass-through; search-hits fallback and 3-hit
+  cap; `viewing lines` title cleanup; 429 short retry and long-wait skip; dynamic UTC date in the
+  system prompt; unsupported `GROQ_MODEL` plain path; plain fallback sets `researchUnavailable: true`;
+  auto no-search reply has no fallback note; all-provider failure returns 502; request validation,
+  origin, body size and total-length limits. Unicode space normalization tests for Groq search, Groq
+  plain, and Gemini replies: pass.
+- Real-key Worker harness tests (before deploy):
+  - “What is the latest stable Node.js LTS version, and when was it released?” → researched `true`,
+    4 nodejs.org sources, answer “Node.js 26.15.1 LTS – released December 17 2026”.
+  - “What are two big AI news items this week?” → first attempt returned stale 2024 news; after
+    adding the dynamic UTC date and recency rules, the retest returned December 20–21, 2026 items with
+    CNBC, Decrypt, and Techmeme sources in 4.4 s.
+  - “What is Nerdvark?” → researched `false`, no sources, accurate plain answer.
+  - Direct `gpt-oss-120b` `browser_search` call: Python 3.15.3, released December 8, 2026, python.org
+    sources, about 3 s, 21.8k prompt tokens.
+  - Gemini `google_search`: HTTP 429 quota error; plain Gemini and `url_context`: HTTP 200.
+  - Groq `gpt-oss-20b`: HTTP 429 daily limit (200,000 TPD) at about 21:15 UTC; the 120b bucket still
+    worked.
+- Mocked browser tests on the preview server (`app.js`/`styles.css`/`index.html`):
+  - Researched reply at 1440 px: tag “Web research”; strong text and 3-item list rendered; 6 mock
+    sources (including a duplicate, a `javascript:` URL, and an `ftp:` URL) reduced to 3 valid links
+    with `target="_blank"` and `rel="noopener noreferrer"`; Google suggestions host rendered in a
+    shadow root with 2 working links (452 × 83 px); axe-core 4.10.2 WCAG 2.0/2.1 A/AA: 0 violations,
+    23 passes (2 manual-review items: `color-contrast`, `link-in-text-block`).
+  - Plain reply: “Live answer”, no research block, no note. `researched: true` with no sources:
+    “Web research”, no research block. Fallback reply (`researchUnavailable: true`): “Live answer”
+    plus the unavailable-research note; axe: 0 violations, 19 passes.
+  - Long-answer scroll test: last message top offset 8 px from the log top. History trim test: 5
+    messages, 14,120 characters, first message role user. “New chat” clears research UI and restores
+    starters and input focus.
+  - Mobile 390 × 844: dialog fills the viewport (390 × 844), no page or log overflow, message and
+    sources width 315 px, suggestions host 315 × 83 px, input focused.
+  - No console warnings/errors and no failed requests.
+  - Screenshot review: mobile and desktop layouts looked right. Live screenshot review then showed
+    Groq’s U+202F spaces making “Formula 1” look like “Formula1” in the display font; fixed with
+    server and browser space normalization, covered by tests, and redeployed.
+
+### Production checks after final deploy (`j2`)
+
+- Environment: `published: true`, `deployed_at: 2026-12-21T21:28:21.605Z`, preview still hidden
+  (public preview `/` → 404). Secrets: `GEMINI_API_KEY`, `GROQ_API_KEY` (unchanged).
+- HTTP: `/` → 200 and matches local `index.html` (25,157 bytes); `/styles.css` → 200 and matches
+  (56,508 bytes); `/app.js` → 200 and matches (19,956 bytes); `/this-page-is-not-here` → 404 and
+  matches local `404.html` (5,561 bytes); `/index.html` → 307 to `/`; `/api/health` →
+  `{"ok":true,"chat":true}`; wrong origin → 403. On build `i2` the guards also returned 400 for
+  empty messages, 415 for a non-JSON content type, and 405 for GET `/api/chat`.
+- Live research through the deployed Worker (real keys, Groq `gpt-oss-120b` browser search):
+  - Build `i2`, home page: “What is the latest stable Node.js LTS version, and when was it released?”
+    → “Node.js 26.15.1 (LTS) – released December 17 2026.”, “Web research”, 3 nodejs.org sources,
+    7.8 s.
+  - Build `i2`, 404 page, opened from the page’s own chat button: “Who won the most recent Formula 1
+    World Drivers’ Championship, and in which season?” → “Lando Norris won the most recent Formula 1
+    World Drivers’ Championship, clinching the title in the 2025 season.”, “Web research”, FIA and BBC
+    sources, 4.5 s.
+  - Build `j2`, home page, opened from the hero “Ask Nerdvark” button: “Which Python version is the
+    latest stable release, and when was it released?” → “Python 3.15.3 – released on 8 December 2026
+    (Python.org release notes).”, “Web research”, 2 python.org sources, no U+202F or other special
+    spaces left in the reply.
+  - Site question on build `i2`: “What is Nerdvark?” → “Live answer”, no sources, reply opens with
+    “Nerdvark is an AI agent for research, code and messy work.” No fallback note (the search model
+    chose to answer directly).
+- Layout: on build `j2`, 1440 px and 390 × 844 px mobile showed no page or log overflow; mobile
+  dialog 390 × 844, sources right edge 340 px; input focused after replies. On `i2`, 390 px home and
+  404 views also had no overflow (sources right edge 340 px).
+- Logs: the `j2` desktop/mobile run had no console errors, warnings, page errors, or failed requests.
+  The `i2` 404 navigation had only the expected 404 document console error and no failed requests.
+- Screenshots reviewed: home Node.js desktop/mobile, 404 F1 desktop/mobile, final Python desktop/mobile,
+  plus a 2× crop of the F1 bubble used to confirm the spacing defect and fix.
+- Not verified: Gemini grounded answers and Google Search Suggestions were not exercised live because
+  `google_search` returned 429 on the current key; that path is covered by mocked Worker and UI tests
+  only. A human screen-reader session was not run. Free-tier Groq limits mean live research may be
+  unavailable after heavy use; the plain fallback and its note are the designed behavior then.
+
+### Package
+
+- `nerdvark-website.zip` rebuilt: 27 files and 7 folders (34 entries; 651,277 bytes): root site files,
+  `worker.js`, `server.js`, `package.json`, `freebuff-site.json`, `README.txt`, `assets/`, and `dist/`.
+  `unzip -t` passes; every archived file matches the local root or `dist/` copy; `README.txt` inside
+  the ZIP describes the web research behavior. SHA-256:
+  `a83903514cd49d2b2040c55363370d7834006b52db2421644428e1e73be4f9fe`.
+
+## Optional primary search with Exa (December 21, 2026, 21:47 UTC)
+
+### What changed
+
+- Added Exa `/answer` as an optional primary research path in `worker.js`. Set `EXA_API_KEY` to
+  enable it; without the key, behavior is unchanged.
+- `callExa` posts `{ query, stream: false, text: false, systemPrompt }` to
+  `https://api.exa.ai/answer` with the `x-api-key` header, a 30 s timeout, and the Exa-specific
+  Nerdvark prompt from `getExaSystemPrompt`. `buildExaQuery` includes the previous 4 messages
+  (500 characters each) for follow-up questions.
+- `cleanExaReply` removes Exa citation markers (`[1]`, `[1][2]`), converts Markdown links to their
+  labels, normalizes Unicode spaces, and keeps code-style text like `items[1]`. Citations are
+  cleaned, filtered and capped through `createSourceCollector`; a successful Exa reply sets
+  `researched: true`, so the UI shows “Web research” and “Sources checked (N)”.
+- Any Exa failure (HTTP error, network error, timeout, non-string or empty answer) logs
+  `Exa answer request failed: …` without keys or bodies, then runs the existing chain: Gemini
+  grounding, Groq browser search, plain Gemini, plain Groq.
+- `skipExa` sends small talk and Nerdvark/self questions to the existing chain without calling Exa.
+- Added `PLAIN_SYSTEM_PROMPT` and `getFallbackSystemPrompt` so plain fallback replies no longer claim
+  to be searching. They now say plainly that web search is not available and that details may be out
+  of date; `researchUnavailable: true` and the dashed UI note remain.
+- No client files changed. `worker.js` grew from 19,578 to 27,027 bytes; static files and `dist/`
+  copies are unchanged and in sync.
+- Secret to add: `EXA_API_KEY` (only this one). Keep `GEMINI_API_KEY` and `GROQ_API_KEY`.
+
+### Local checks
+
+- `node --check worker.js` and `node --check app.js`: pass. Root/`dist` sync: pass.
+- Worker mock tests (10 groups):
+  - Exa first call shape (URL, POST, `x-api-key`, no bearer, query, `stream: false`, `text: false`,
+    system prompt content, UTC date), reply cleanup (`[1]`, `[1][2]`, Markdown link, U+202F,
+    `items[1]` kept), citation dedupe and invalid-URL filtering.
+  - Multi-turn query context for follow-ups.
+  - Exa 402 → Gemini grounding; empty Exa answer with Groq-only env → Groq browser search; Exa
+    network error → plain fallback with `researchUnavailable: true` and no key in logs.
+  - Plain Gemini and plain Groq fallback calls use `PLAIN_SYSTEM_PROMPT` (“Live web search is not
+    available for this answer”), not the search-tools prompt.
+  - Exa skip cases: “What is Nerdvark?”, “How do you research?”, “hello”, “What can you do?”,
+    “Who are you?”, “Thanks!” stay on the old chain; “How do you research a company’s finances?” and
+    “Thanks! What is the latest Go version?” use Exa.
+  - Without `EXA_API_KEY`, Gemini is still first. Regression checks passed for the Gemini → Groq
+    120b → Groq 20b cascade, 502 after all providers fail, health, `EXA_API_KEY`-only env
+    (`chat: false`, 503), and API guards (403/400/415/405).
+
+### Production checks after final deploy (`l2`)
+
+- Environment: `published: true`, `deployed_at: 2026-12-21T21:47:21.438Z`. Bindings are still
+  `GEMINI_API_KEY` and `GROQ_API_KEY`; `EXA_API_KEY` has not been added yet. Preview is hidden (public
+  preview `/` → 404).
+- HTTP: `/` → 200 and matches local `index.html`; `/styles.css` → 200 and matches; `/app.js` → 200
+  and matches; `/this-page-is-not-here` → 404 and matches local `404.html`; `/api/health` →
+  `{"ok":true,"chat":true}`; wrong origin → 403; empty messages → 400.
+- Build `k2` live check (before the fallback prompt fix): asked “What is the latest stable Go
+  release, and when was it published? Give a short answer.” at 1440 px. Gemini grounding and Groq
+  search were unavailable; the plain Gemini fallback replied “I am searching for the latest stable Go
+  release and its release date.” with `researchUnavailable: true`, the “Live answer” tag, and the
+  dashed note. This exposed the contradiction with the search-tools system prompt and led to the
+  `PLAIN_SYSTEM_PROMPT` fix.
+- Build `l2` live check: asked the same Go question. Reply: “I cannot check the web right now, so
+  details on the latest stable Go release may be out of date. I suggest checking the official Go
+  website or GitHub repository for the most current version and publication date.” Response:
+  `researched: false`, `researchUnavailable: true`, no sources; DOM: “Live answer” tag, dashed note,
+  input focused, no “I am searching” claim; 8.7 s. This is the designed fallback while web search is
+  unavailable.
+- Layout and logs on `l2`: 390 × 844 mobile dialog, 0 page overflow, 0 log overflow; no console
+  errors, warnings, page errors, or failed requests. Screenshots reviewed: production 1440 px and
+  390 px fallback states.
+- Exa live path was not exercised because `EXA_API_KEY` is not set yet; it is covered by mocked tests
+  only. After the key is added, ask a current question to verify records, citations, and the “Web
+  research” tag. Production research through Groq was not re-verified in this pass because the free
+  quota was exhausted during the check. A human screen-reader session was not run.
+
+### Package
+
+- `nerdvark-website.zip` rebuilt with the updated `worker.js` and `README.txt` (27 files and 7 folders,
+  34 entries; 652,603 bytes). `unzip -t` passes; every archived file matches the local root, `dist/`
+  or `assets/` copy. `README.txt` inside the ZIP names `EXA_API_KEY` as the optional secret. SHA-256:
+  `4b21f90d4a934ee250c76dc8b0483e67cdb1ee5f444f8ca9e6db0e59540e7de1`.
+
+## Local research MVP (Hub + Connector)
+
+Added `hub/` (optional passkey accounts, computer pairing, in-memory question broker, plain AI answer),
+`connector/` (read-only local search, signed approvals, CLI and Electron tray/approval scaffold), and
+`.gitignore`. The public site files, worker and `nerdvark-website.zip` were not touched in this phase;
+the live site stays account-free and has no Hub link because no public Hub URL exists yet.
+
+### Reworks and problems found
+
+- **PostgreSQL → `node:sqlite`.** This environment has no Docker, PostgreSQL, Electron, Windows, Wine or
+  display. Node 24.22.1 includes `node:sqlite`, so the Hub uses one SQLite file with portable SQL and
+  WAL/FKs. Docker Compose + Caddy files are included for a real server but were not run here.
+- **TypeScript → plain ESM JavaScript.** No build step is needed for Hub or connector core/CLI.
+- **Electron not runnable here.** Connector core and CLI are tested headlessly; the Electron tray app,
+  local Allow once / Deny windows, `safeStorage`/DPAPI store and NSIS installer are scaffolded and
+  syntax-checked only. They need a manual Windows 10/11 check.
+- **Preview port 3000.** `cloud_show_dev_server` accepts only this chat’s reserved port 3000, which was
+  held by an old local static preview `node server.js` from this chat. That process was stopped, and
+  the Hub was started on 3000 with `HUB_ORIGIN` and `RP_ID` set to the exact HTTPS preview hostname
+  (`pv-c6ab9b0f6114-agent37-08e2cec2-c7f3-444b-b4dc-acd000a29031.freebuff.site`). The preview URL is
+  temporary; a real Hub needs its own stable HTTPS domain and matching origin/RP ID.
+- **Cloud preview browser and virtual WebAuthn.** The preview loaded the Hub auth page, but in that
+  remote browser the CDP virtual authenticator environment was disabled after navigation or Playwright
+  input, so passkey prompts there timed out. Passkey UI was therefore verified in a local headless
+  Chromium (QA-only browser, libraries and fonts kept under `.qa-browser/`, since removed) with a CDP
+  virtual authenticator and `HUB_ORIGIN=http://localhost:8788`. No application code was changed for
+  this workaround.
+
+### Automated checks
+
+- Hub `npm test`: **28 passed, 0 failed** (passkey auth, recovery, devices/pairing, signed requests, snippet limits, security, privacy).
+- Connector `npm test`: **20 passed, 0 failed** (search, signing, state/secure store, live-Hub integration).
+- `node --check` on every Hub, connector, test and Electron JS/CJS file: **0 failures**.
+
+### Browser end-to-end check (local Chromium + live Hub + real connector + real Gemini)
+
+- Passkey signup through the UI reached the dashboard with **10 recovery codes**; codes were dismissed
+  after saving. Pairing code appeared, `/connect?code=…` showed the computer name, folder label and
+  matching code, and **Approve connection** paired the connector. Dashboard showed `QA Windows PC`
+  **ONLINE** and the audit events `Computer pairing approved` and `Computer connected`.
+- `/computer` asked “When is the launch date for Project Orion?”. The local approval harness saw 4
+  snippets, redacted `launch password = "[redacted]"`, and excluded blocked file/folder secrets. With
+  Allow once, real Gemini answered: “The launch date for Project Orion is **14 March 2027**, according
+  to notes/launch.md.” Meta: “Answered from 4 approved snippets … Approved snippets were cleared after
+  this answer.” Audit: `You approved 4 snippets to share` and `Answer made from 4 approved snippets via
+  Gemini`.
+- A harness-denied question showed “You denied this request … Nothing was shared.” with no AI call,
+  and an unrelated question showed “No matching text found … Nothing was shared.” The no-match path
+  did not open the local approval step, as required.
+- Audit log listed question, approval/denial, no-match and answer events without question or snippet
+  text. Connector state file, status events and Hub log contained no snippet text; the QA SQLite file
+  was checked for privacy before deletion.
+- Account checks: sign out, passkey sign-in, recovery-code sign-in (`9 recovery codes left`, reuse
+  blocked by one-time consume), regenerate recovery codes (10 new), wrong delete confirmation rejected,
+  then account deletion signed out the UI, stopped the connector with `device_unauthenticated`, and
+  left 0 rows in `users`, `passkeys`, `sessions`, `recovery_codes`, `devices`, `device_pairings`,
+  `audit_events` and `webauthn_challenges`.
+- Layout: desktop 1440 px screenshots reviewed for auth, recovery codes, connect confirm, dashboard,
+  computer chat, answer, denial and audit states. At 390 × 844, `/`, `/computer` and the signed-out
+  auth page had page `scrollWidth` equal to `innerWidth` (no horizontal overflow); screenshots
+  reviewed. Console showed only the expected signed-out `401` from `/api/me` and the expected `400`
+  from the deliberate wrong delete confirmation; no page errors or failed requests.
+- Not exercised: the Electron windows/approval dialog, Windows 10/11 install, DPAPI/`safeStorage`,
+  tray, real hardware/Windows Hello passkey prompt, Linux/macOS connector, and Docker Compose/Caddy
+  on a real VPS. Live answer used real `GEMINI_API_KEY`; Groq fallback is covered by tests only.
+
+## Windows CI workflow and Electron smoke pass
+
+Added `.github/workflows/connector-windows.yml`, `connector/electron/smoke.js`, a `--smoke-test` mode in
+`connector/electron/main.js`, `electron-builder` with a connector `package-lock.json`, and updated
+`connector/electron-builder.yml`. This supersedes the earlier MVP notes that the Electron app was only
+scaffolded and packaging was untouched; the Windows workflow still needs its first run on GitHub.
+
+### Bugs found and fixed while making the smoke test run
+
+- **Fresh-profile startup crash.** `buildConnector()` called `new Connector({ hubUrl: '' })`, and
+  `HubApi` rejects an empty address. `buildConnector()` now leaves `connector = null` until a Hub
+  address exists; startup, folder choice and pairing handle that state. An invalid Hub address now
+  returns an error to the status window instead of rejecting the pairing IPC call.
+- **Electron 45 `safeStorage` deprecation.** Electron 45 deprecates the synchronous
+  `isEncryptionAvailable`/`encryptString`/`decryptString` methods. The backend now uses
+  `isAsyncEncryptionAvailable`, `encryptStringAsync` and `decryptStringAsync`. `SecureStore` already
+  awaited its backend, so its tests still pass.
+- **Smoke harness errors.** The first smoke version called `executeJavaScript` on the `BrowserWindow`
+  instead of its `webContents`, and clicked a button while the approval window was closing. Fixed by
+  calling `webContents.executeJavaScript` and scheduling the button click with `setTimeout`.
+- **Windows symlink permissions.** Windows can deny file symbolic links. The search test now creates a
+  directory junction on Windows and tolerates a file-symlink permission error, so connector tests do
+  not fail for that reason.
+
+### What the smoke test checks
+
+- Launches the real Electron app with `--smoke-test` and a temporary `userData` directory (never the
+  real connector profile).
+- Checks the status window is visible, shows “Not paired”, uses the preload bridge, and exposes no Node
+  globals.
+- Saves and reloads state through `SecureStore`, requires encrypted `secrets.json`, and fails on
+  Windows if `safeStorage`/DPAPI is unavailable.
+- Opens the approval window three times and checks the question, computer/folder label, exact
+  snippets, button labels, initial focus on Deny, no always-allow button and renderer isolation. It
+  checks Escape → deny, a concurrent second request → deny without opening another window, Deny
+  button → deny, Allow once button → `allow_once`, then exits with code 0.
+
+### Local verification (Linux)
+
+- Unpackaged Electron 45.8.2 smoke under Xvfb: **PASS**. All smoke stages passed, including the
+  `safeStorage` round-trip on Linux; no deprecation warning appeared.
+- `electron-builder --linux dir --x64` produced an asar package; the packaged
+  `nerdvark-connector --smoke-test` under Xvfb: **PASS**. The asar contains only `electron/`, `src/`
+  and `package.json`.
+- `npm run dist:win` on Linux created the NSIS staging files, then stopped because Wine is not
+  installed (`spawn wine ENOENT`). The NSIS installer itself could not be built on this Linux host.
+  QA libraries and Xvfb were temporary under `/tmp` and were removed.
+- Connector tests: **20 passed, 0 failed**. `node --check`: pass.
+
+### Windows workflow (not run yet)
+
+`.github/workflows/connector-windows.yml` runs on `windows-latest` for connector/Hub changes, pull
+requests and manual dispatch. It sets up Node 24, runs `npm ci` in `hub/` and `connector/`, runs
+connector tests, launches the unpackaged Electron smoke test, builds the NSIS installer, silently
+installs it (`/S`), launches the installed executable with `--smoke-test`, and uploads
+`Nerdvark-Connector-Setup-*.exe` as an artifact.
+
+Still unverified until that workflow runs on GitHub: connector tests and the Electron smoke test on
+Windows, real DPAPI `safeStorage`, the NSIS build, silent install, installed-app smoke, and artifact
+upload. The installer is unsigned; code signing is not set up.

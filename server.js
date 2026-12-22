@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = __dirname;
+const NOT_FOUND_PAGE = path.join(ROOT, '404.html');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 
@@ -15,7 +16,25 @@ const TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8'
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8'
+};
+
+const sendNotFound = (req, res) => {
+  fs.readFile(NOT_FOUND_PAGE, (error, page) => {
+    if (error) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(404, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': page.length,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    res.end(req.method === 'HEAD' ? undefined : page);
+  });
 };
 
 const server = http.createServer((req, res) => {
@@ -39,8 +58,7 @@ const server = http.createServer((req, res) => {
 
   fs.stat(filePath, (statError, stats) => {
     if (statError || !stats.isFile()) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not found');
+      sendNotFound(req, res);
       return;
     }
 

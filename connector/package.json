@@ -1,0 +1,22 @@
+{
+  "name": "nerdvark-connector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nerdvark Connector: read-only local folder search with a local Allow once / Deny window for Windows 10 and 11.",
+  "type": "module",
+  "main": "electron/main.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "electron .",
+    "cli": "node cli.js",
+    "test": "node --test test/*.test.js",
+    "test:electron": "electron . --smoke-test",
+    "dist:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.1"
+  }
+}

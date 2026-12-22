@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Ask your computer · Nerdvark Hub</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/hub.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">N</span><span>Nerdvark <span class="brand-muted">Hub</span></span></a>
+    <nav class="topnav" aria-label="Main">
+      <a href="/">Account</a>
+      <a href="/computer" class="active" aria-current="page">Computer chat</a>
+    </nav>
+  </header>
+
+  <main class="page narrow-page">
+    <section id="chat-loading" class="card narrow">
+      <p class="muted">Loading your connected computers…</p>
+    </section>
+
+    <section id="chat-error" class="card center-card" hidden>
+      <p class="eyebrow">Connection problem</p>
+      <h1>Could not load your computers</h1>
+      <p id="chat-error-text" class="muted"></p>
+      <div class="row">
+        <button type="button" class="primary" id="retry-load">Try again</button>
+        <a class="button secondary" href="/">Go to your account</a>
+      </div>
+    </section>
+
+    <section id="chat-signin" class="card center-card" hidden>
+      <p class="eyebrow">Sign in needed</p>
+      <h1>Sign in to ask your computer</h1>
+      <p class="muted">Computer chat uses your Hub account. Sign in with your passkey or a recovery code, then you will come straight back here.</p>
+      <a class="button primary" href="/?next=%2Fcomputer">Sign in or create an account</a>
+    </section>
+
+    <section id="chat-view" hidden>
+      <p class="eyebrow">Computer chat</p>
+      <h1>Ask your computer</h1>
+      <p class="lede">Your question goes to your connected computer first. A window opens there with <strong>Allow once</strong> and <strong>Deny</strong>. Only short text snippets you allow come back to the Hub, and only long enough to write one answer.</p>
+
+      <div class="privacy-strip">
+        <span aria-hidden="true">&#128274;</span>
+        <span><strong>Files stay on your computer.</strong> No uploads, no full-file copies, no cloud index. At most 4 snippets, up to 600 characters each and 1,500 characters in total. Approved text lives in memory only, is never logged, and is cleared after the answer.</span>
+      </div>
+
+      <div class="card">
+        <form id="ask-form" novalidate>
+          <div class="device-row">
+            <div class="field">
+              <label for="device-select">Computer</label>
+              <select id="device-select"></select>
+            </div>
+            <button type="button" class="secondary" id="refresh-devices">Refresh</button>
+          </div>
+          <p id="device-summary" class="device-summary" hidden></p>
+          <p id="no-device" class="empty" hidden>No computer is connected yet. Open Nerdvark Connector on your Windows computer and approve its pairing link from your account page.</p>
+
+          <label for="question">Your question</label>
+          <textarea id="question" maxlength="1000" placeholder="For example: What did I decide about the launch date in my notes?" required></textarea>
+          <p class="counter"><span id="question-count">0</span> / 1000</p>
+
+          <div class="ask-actions">
+            <button type="submit" class="primary" id="ask-button">Ask this computer</button>
+            <span class="hint" id="ask-hint">Nothing is shared until you press Allow once on your computer.</span>
+          </div>
+        </form>
+        <p id="ask-message" class="message" role="alert" hidden></p>
+      </div>
+
+      <section id="response" class="card response spaced" hidden tabindex="-1" aria-live="polite">
+        <h2 id="response-title"></h2>
+        <div id="response-text" class="answer-text" hidden></div>
+        <p id="response-meta" class="response-meta" hidden></p>
+      </section>
+
+      <section class="card spaced">
+        <h2>What happens when you ask</h2>
+        <ol class="how-list">
+          <li>Your question is sent to your computer. No file is requested by name, and nothing is searched on the Hub.</li>
+          <li>The connector searches only its one allowed folder for plain-text files. A window opens on your computer for <strong>every</strong> request. There is no “always allow”, and the Hub cannot approve for you.</li>
+          <li><strong>Deny</strong> sends nothing back. <strong>Allow once</strong> sends only the short text snippets shown in that window, so an AI can write one answer. Snippets are never saved or logged.</li>
+          <li>If no matching text is found, the connector says so and sends nothing. If you do not answer within 2 minutes, the request expires and nothing is shared.</li>
+        </ol>
+        <p class="hint">Works with plain-text files only: .txt, .md, .markdown, .rst, .csv and .log. The connector is read-only and never changes your files.</p>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Nerdvark Hub · Digs deeper. Shows its work. · <a href="/">Account</a></p>
+  </footer>
+
+  <script src="/common.js"></script>
+  <script src="/computer.js"></script>
+</body>
+</html>

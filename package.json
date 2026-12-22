@@ -2,8 +2,11 @@
   "name": "nerdvark-site",
   "version": "1.0.0",
   "private": true,
-  "description": "Marketing site and interactive sample-run lab for Nerdvark, the AI agent that digs deeper.",
+  "description": "Nerdvark marketing site with a live AI chat agent, served by a Cloudflare Worker on Freebuff Sites.",
   "scripts": {
     "start": "node server.js"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1"
   }
 }

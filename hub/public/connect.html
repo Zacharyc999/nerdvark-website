@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Connect a computer · Nerdvark Hub</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/hub.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">N</span><span>Nerdvark <span class="brand-muted">Hub</span></span></a>
+    <nav class="topnav" aria-label="Main">
+      <a href="/">Account</a>
+      <a href="/computer">Computer chat</a>
+    </nav>
+  </header>
+
+  <main class="page narrow-page">
+    <section id="connect-loading" class="card narrow">
+      <p class="muted">Checking this pairing link…</p>
+    </section>
+
+    <section id="connect-code" class="card center-card" hidden>
+      <p class="eyebrow">Connect a computer</p>
+      <h1>Enter the pairing code</h1>
+      <p class="muted">Open the Hub link shown in your Nerdvark Connector window, or type its 8-character code here.</p>
+      <form id="code-form" novalidate>
+        <label for="pair-code">Pairing code</label>
+        <input id="pair-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+        <p class="hint">Codes expire after 10 minutes. A code only works once.</p>
+        <button type="submit" class="primary">Continue</button>
+      </form>
+      <p id="code-message" class="message" role="alert" hidden></p>
+    </section>
+
+    <section id="connect-signin" class="card center-card" hidden>
+      <p class="eyebrow">One more step</p>
+      <h1>Sign in to connect this computer</h1>
+      <p class="muted">Pairing a computer needs a Nerdvark Hub account so only you can ask it questions and see its audit log. Sign in or create an account, then you will come straight back here to approve the connection.</p>
+      <a id="signin-link" class="button primary" href="/">Sign in or create an account</a>
+    </section>
+
+    <section id="connect-error" class="card center-card" hidden>
+      <p class="eyebrow">Pairing problem</p>
+      <h1>This pairing link did not work</h1>
+      <p id="connect-error-text" class="muted"></p>
+      <div class="row">
+        <a class="button secondary" href="/">Go to your account</a>
+        <button type="button" class="secondary" id="try-another">Try another code</button>
+      </div>
+    </section>
+
+    <section id="connect-confirm" class="card center-card" hidden>
+      <p class="eyebrow">Confirm connection</p>
+      <h1>Connect this computer?</h1>
+      <p class="muted">Only approve this if you started pairing from your own Nerdvark Connector window.</p>
+      <div class="confirm-box">
+        <span class="label">Computer</span>
+        <span class="value" id="confirm-name"></span>
+        <span class="label">Allowed folder label</span>
+        <span class="value" id="confirm-folder"></span>
+        <span class="label">Pairing code</span>
+        <span class="value code-value" id="confirm-code"></span>
+        <span class="label">Link expires</span>
+        <span class="value" id="confirm-expires"></span>
+      </div>
+      <div class="privacy-strip">
+        <span aria-hidden="true">&#128274;</span>
+        <span><strong>Read-only, local files.</strong> The connector can search one allowed folder and send at most 4 short snippets (up to 1,500 characters in total) after you press <strong>Allow once</strong> on that computer. Files never upload.</span>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="approve-button">Approve connection</button>
+        <a class="button secondary" href="/">Cancel</a>
+      </div>
+      <p id="confirm-message" class="message" role="alert" hidden></p>
+    </section>
+
+    <section id="connect-done" class="card center-card" hidden>
+      <p class="eyebrow">Connected</p>
+      <h1>This computer is connected</h1>
+      <p class="muted" id="done-text"></p>
+      <p class="hint">You can close this tab and return to the connector window on your computer.</p>
+      <div class="row">
+        <a class="button primary" href="/computer">Ask your computer</a>
+        <a class="button secondary" href="/">Go to your account</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Nerdvark Hub · Digs deeper. Shows its work.</p>
+  </footer>
+
+  <script src="/common.js"></script>
+  <script src="/connect.js"></script>
+</body>
+</html>

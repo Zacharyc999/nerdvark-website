@@ -4,22 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nerdvark — Digs deeper. Shows its work.</title>
-  <meta name="description" content="Nerdvark is an AI agent for research, code and messy work. It digs deeper into the sources, plans in the open, checks its answer and tells you what it could not prove.">
+  <meta name="description" content="Nerdvark is the live AI agent that digs deeper and shows its work. Ask a question from any page — no sign-up. Research, code and messy questions welcome.">
   <meta name="theme-color" content="#f3eee2">
   <meta name="color-scheme" content="light">
+  <link rel="canonical" href="https://nerdvark-zh4cle.freebuff.site/">
   <meta property="og:site_name" content="Nerdvark">
   <meta property="og:title" content="Nerdvark — Digs deeper. Shows its work.">
-  <meta property="og:description" content="Nerdvark is an AI agent that digs deeper: it checks the sources, shows its work and tells you what it could not prove.">
+  <meta property="og:description" content="Curiosity in. Clarity out. Ask Nerdvark a live question and get an answer that shows its work.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png">
+  <meta property="og:url" content="https://nerdvark-zh4cle.freebuff.site/">
+  <meta property="og:image" content="https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Nerdvark — Digs deeper. Shows its work.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Nerdvark — Digs deeper. Shows its work.">
-  <meta name="twitter:description" content="Nerdvark is an AI agent that digs deeper: it checks the sources, shows its work and tells you what it could not prove.">
-  <meta name="twitter:image" content="https://nerdvark-zh4cle-preview.freebuff.site/assets/share/nerdvark-share.png">
+  <meta name="twitter:description" content="Curiosity in. Clarity out. Ask Nerdvark a live question and get an answer that shows its work.">
+  <meta name="twitter:image" content="https://nerdvark-zh4cle.freebuff.site/assets/share/nerdvark-share.png">
   <meta name="twitter:image:alt" content="Nerdvark — Digs deeper. Shows its work.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -28,7 +30,7 @@
   <link rel="stylesheet" href="styles.css">
   <script>document.documentElement.className = 'js';</script>
 </head>
-<body>
+<body class="has-chat-launcher">
   <a class="skip-link" href="#main">Skip to main content</a>
 
   <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
@@ -42,31 +44,21 @@
     <symbol id="i-arrow-right" viewBox="0 0 24 24">
       <path d="M4 12h15m-5.5-5.5L19 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
-    <symbol id="i-arrow-down" viewBox="0 0 24 24">
-      <path d="M12 4v15m-5.5-5.5L12 19l5.5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
     <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
       <path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24">
+      <path d="M4 5.5h16v11H9.5L4 20V5.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    </symbol>
     <symbol id="i-check" viewBox="0 0 24 24">
       <path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="i-copy" viewBox="0 0 24 24">
-      <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     </symbol>
     <symbol id="i-replay" viewBox="0 0 24 24">
       <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
-    <symbol id="i-file" viewBox="0 0 24 24">
-      <path d="M7 3h6l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M13 3v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="i-info" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
-      <path d="M12 11v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      <circle cx="12" cy="7.7" r="1.2" fill="currentColor"/>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
     </symbol>
     <symbol id="i-pause" viewBox="0 0 24 24">
       <rect x="7" y="6" width="3.5" height="12" rx="1.2" fill="currentColor"/>
@@ -104,12 +96,13 @@
       </button>
       <div class="nav-menu" id="nav-menu">
         <nav class="nav-links" aria-label="Primary">
-          <a href="#lab">Task lab</a>
           <a href="#method">Method</a>
           <a href="#rules">Your rules</a>
           <a href="#faq">Questions</a>
         </nav>
-        <a class="nav-cta" href="#lab">Try a task <svg class="icon" aria-hidden="true"><use href="#i-arrow-down"></use></svg></a>
+        <button class="nav-cta" type="button" data-chat-open>
+          Ask Nerdvark <svg class="icon" aria-hidden="true"><use href="#i-chat"></use></svg>
+        </button>
       </div>
     </div>
   </header>
@@ -121,57 +114,59 @@
         <div class="hero-copy">
           <p class="eyebrow"><span class="spark"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg></span>Digs deeper. Shows its work.</p>
           <h1 id="hero-title">
-            <span class="hero-line">The ultimate</span>
+            <span class="hero-line">Curiosity in.</span>
             <span class="hero-line"><span class="mark">nerdvark.</span></span>
-            <span class="hero-line hero-serif serif">On your payroll.</span>
+            <span class="hero-line hero-serif serif">Clarity out.</span>
           </h1>
-          <p class="hero-lede">Nerdvark is an AI agent for research, code and messy work. It digs deeper into the sources, plans in the open, checks its answer — and tells you what it could not prove.</p>
+          <p class="hero-lede">Nerdvark is your live AI agent for research, code and messy questions. It digs past the first answer, shows its work — and tells you what it could not prove.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#lab">Give Nerdvark a task <svg class="icon" aria-hidden="true"><use href="#i-arrow-down"></use></svg></a>
+            <button class="btn btn-primary" type="button" data-chat-open>
+              Ask Nerdvark <svg class="icon" aria-hidden="true"><use href="#i-chat"></use></svg>
+            </button>
             <a class="btn btn-link" href="#method">See how it thinks <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
           </div>
-          <ul class="hero-facts" aria-label="About the demo">
-            <li>3 sample runs</li>
+          <ul class="hero-facts" aria-label="About the live chat">
+            <li>Live AI answers</li>
             <li>No sign-up</li>
-            <li>Runs in your browser</li>
+            <li>Always on</li>
           </ul>
         </div>
 
         <div class="hero-stage">
-          <article class="case-card" aria-label="Sample case: a Safari checkout bug">
+          <article class="case-card" aria-label="Nerdvark is live: open the chat">
             <header class="case-card-top">
               <div class="case-who">
                 <svg class="face face-sm" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-face"></use></svg>
                 <div>
                   <span class="who-name">Nerdvark</span>
-                  <span class="who-role">Agent No. 001</span>
+                  <span class="who-role">Live agent · No. 001</span>
                 </div>
               </div>
-              <span class="case-pill">Case 01 · Debug</span>
+              <span class="case-pill">Live · Ask anything</span>
             </header>
 
             <div class="case-ask">
-              <span class="mini-label">You asked</span>
-              <p>Checkout does nothing on Safari. Find the bug and fix it — without breaking Chrome.</p>
+              <span class="mini-label">Ask Nerdvark</span>
+              <p>One question is all it takes. I’ll dig past the obvious and show you what I found.</p>
             </div>
 
-            <ul class="case-mini" aria-label="Run summary">
-              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Read</strong><span>checkout.ts + 3 recent commits</span></p></li>
-              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Plan</strong><span>reproduce → patch → test in 3 browsers</span></p></li>
-              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Fix</strong><span>one 6-line helper. Payment code untouched.</span></p></li>
-              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Check</strong><span>48 tests pass. Safari, Chrome, Firefox.</span></p></li>
+            <ul class="case-mini" aria-label="What Nerdvark does with your question">
+              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Ask</strong><span>in your own words</span></p></li>
+              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Dig</strong><span>past the first answer</span></p></li>
+              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Check</strong><span>for gaps and guesswork</span></p></li>
+              <li><span class="mini-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span><p><strong>Show</strong><span>the answer and the receipts</span></p></li>
             </ul>
 
-            <a class="case-verdict" href="#lab" aria-label="Open case 01 in the task lab">
+            <button class="case-verdict" type="button" data-chat-open aria-label="Open the live chat with Nerdvark">
               <span>
-                <span class="mini-label">Verdict</span>
-                <strong>Fixed. 48 tests pass.</strong>
+                <span class="mini-label">Live now</span>
+                <strong>Bring me your question.</strong>
               </span>
               <span class="verdict-go" aria-hidden="true"><svg class="icon"><use href="#i-arrow-up-right"></use></svg></span>
-            </a>
+            </button>
           </article>
 
-          <div class="sticky-note" aria-label="Nerdvark's rule for done">
+          <div class="sticky-note" role="note" aria-label="Nerdvark's rule for done">
             <span class="sticky-label">Nerdvark’s rule</span>
             <p>Done means <em class="serif">tested.</em><br>Not just typed.</p>
           </div>
@@ -184,128 +179,29 @@
       <div class="ticker-track">
         <ul class="ticker-group">
           <li>Digs deeper <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
-          <li>Reads the docs <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
-          <li>Shows the plan <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
+          <li>Shows its work <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
+          <li>Reads the fine print <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
           <li>Checks the math <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
           <li>Cites the page <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
           <li>Says “I don’t know” <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
-          <li>Asks before it spends <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
-          <li>Logs every step <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
+          <li>Answers with receipts <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
           <li>Never fakes a green check <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
+          <li>Asks before it spends <svg class="icon ticker-star" aria-hidden="true"><use href="#i-star"></use></svg></li>
         </ul>
         <ul class="ticker-group" aria-hidden="true">
           <li>Digs deeper <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
-          <li>Reads the docs <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
-          <li>Shows the plan <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
+          <li>Shows its work <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
+          <li>Reads the fine print <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
           <li>Checks the math <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
           <li>Cites the page <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
           <li>Says “I don’t know” <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
-          <li>Asks before it spends <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
-          <li>Logs every step <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
+          <li>Answers with receipts <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
           <li>Never fakes a green check <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
+          <li>Asks before it spends <svg class="icon ticker-star"><use href="#i-star"></use></svg></li>
         </ul>
       </div>
     </section>
 
-    <!-- TASK LAB -->
-    <section class="lab section" id="lab" aria-labelledby="lab-title">
-      <div class="container">
-        <div class="section-head lab-head" data-reveal>
-          <div>
-            <p class="eyebrow"><span class="spark"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg></span>The task lab</p>
-            <h2 id="lab-title">Watch it <span class="serif text-lime">dig.</span></h2>
-          </div>
-          <p class="section-lede">Pick a job. Press replay. You will see every step, the proof behind the answer, and what Nerdvark left for you to decide.</p>
-        </div>
-
-        <div class="lab-grid">
-          <div class="case-picker" data-reveal>
-            <p class="picker-label"><span>Pick a job</span><span>3 cases</span></p>
-            <div class="case-tabs" role="tablist" aria-label="Sample tasks" aria-orientation="vertical" id="case-tabs">
-              <button class="case-tab" id="case-tab-safari" type="button" role="tab" aria-selected="true" aria-controls="workbench" data-case="safari" tabindex="0">
-                <span class="case-num">01</span>
-                <span class="case-body">
-                  <span class="case-kind">Debug</span>
-                  <span class="case-name">The Safari bug</span>
-                  <span class="case-desc">Find why checkout fails on Safari. Fix it. Do not break Chrome.</span>
-                </span>
-                <span class="case-go" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"></use></svg></span>
-              </button>
-              <button class="case-tab" id="case-tab-contracts" type="button" role="tab" aria-selected="false" aria-controls="workbench" data-case="contracts" tabindex="-1">
-                <span class="case-num">02</span>
-                <span class="case-body">
-                  <span class="case-kind">Read closely</span>
-                  <span class="case-name">The fine print</span>
-                  <span class="case-desc">Read four supplier contracts. Flag auto-renewals, price hikes and notice periods.</span>
-                </span>
-                <span class="case-go" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"></use></svg></span>
-              </button>
-              <button class="case-tab" id="case-tab-launch" type="button" role="tab" aria-selected="false" aria-controls="workbench" data-case="launch" tabindex="-1">
-                <span class="case-num">03</span>
-                <span class="case-body">
-                  <span class="case-kind">Get organized</span>
-                  <span class="case-name">The messy launch</span>
-                  <span class="case-desc">Turn a 43-message thread into a launch plan with owners, dates and blockers.</span>
-                </span>
-                <span class="case-go" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"></use></svg></span>
-              </button>
-            </div>
-            <p class="lab-footnote"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>Sample runs are scripted so you can inspect the format. Nothing leaves this page.</span></p>
-          </div>
-
-          <div class="workbench-wrap" data-reveal>
-            <div class="case-folder-tab" aria-hidden="true">
-              <svg class="icon"><use href="#i-file"></use></svg>
-              <span id="folder-label">Case 01 · Debug</span>
-            </div>
-            <div class="workbench" id="workbench" role="tabpanel" aria-labelledby="case-tab-safari">
-              <div class="wb-topline">
-                <span class="wb-id" id="wb-id">Case 01 / Debug</span>
-                <div class="wb-actions">
-                  <button class="chip-btn copy-btn" id="copy-answer" type="button">
-                    <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg>
-                    <span id="copy-label">Copy answer</span>
-                  </button>
-                  <button class="chip-btn chip-btn-dark replay-btn" id="replay-run" type="button">
-                    <svg class="icon" aria-hidden="true"><use href="#i-replay"></use></svg>
-                    <span id="replay-label">Replay run</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="wb-prompt">
-                <span class="wb-label">The job</span>
-                <p id="case-prompt">Checkout does nothing on Safari. Orders are down. Find the bug and fix it — without breaking Chrome.</p>
-              </div>
-
-              <div class="wb-runbar">
-                <p class="run-status"><span class="status-dot" aria-hidden="true"></span><span id="run-status" role="status" aria-live="polite">Run complete · 4 of 4 steps</span></p>
-                <button class="skip-btn" id="skip-run" type="button" hidden>Skip to answer</button>
-              </div>
-              <div class="progress" id="progress" aria-hidden="true"></div>
-              <ol class="steps" id="steps"></ol>
-
-              <div class="answer-area" id="answer-area"></div>
-
-              <div class="receipts-head">
-                <h3>The receipts</h3>
-                <span class="receipts-note" id="receipts-note">Attached to case 01</span>
-              </div>
-              <div class="receipts" id="receipts"></div>
-
-              <div class="wb-foot">
-                <span>Interactive sample · scripted in your browser, not live model output.</span>
-                <span>Nerdvark / Task Lab / 2026</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <noscript>
-          <p class="noscript-note">The task lab needs JavaScript to replay its sample runs. Everything else on this page still works.</p>
-        </noscript>
-      </div>
-    </section>
     <!-- METHOD -->
     <section class="method section" id="method" aria-labelledby="method-title">
       <div class="container">
@@ -313,9 +209,9 @@
           <div class="section-intro">
             <p class="eyebrow"><span class="spark"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg></span>The method</p>
             <h2 id="method-title">A nerdvark’s <span class="serif">method.</span></h2>
-            <p class="section-lede">Most AI tools sound sure of themselves. Nerdvark works like a good researcher: it digs deeper, checks the sources and tells you what it could not prove.</p>
+            <p class="section-lede">Most AI tools sound sure of themselves. Nerdvark works like a stubborn researcher: it reads twice, plans out loud, checks the proof and tells you what is still missing.</p>
           </div>
-          <aside class="method-note" aria-label="What done means to Nerdvark">
+          <div class="method-note" role="group" aria-label="What done means to Nerdvark">
             <p class="method-note-title">What “done” means</p>
             <ol>
               <li><span>1</span>It works.</li>
@@ -323,7 +219,7 @@
               <li><span>3</span>You know what’s still open.</li>
             </ol>
             <p class="method-note-sign">— Nerdvark</p>
-          </aside>
+          </div>
         </div>
 
         <div class="method-grid">
@@ -424,13 +320,13 @@
         <div class="faq-intro" data-reveal>
           <p class="eyebrow"><span class="spark"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg></span>Straight answers</p>
           <h2 id="faq-title">Fair <span class="serif">questions.</span></h2>
-          <p class="section-lede">No fine print. If something is still fuzzy, it does not belong on this page.</p>
+          <p class="section-lede">No fine print. If something is still fuzzy, press the chat button and ask Nerdvark.</p>
         </div>
 
         <div class="faq-list" data-reveal>
           <details class="faq-item" open>
-            <summary><span>Is the demo a live AI?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>No. It is an interactive walkthrough of three sample runs. The steps, receipts and answers are scripted so you can inspect the format in about a minute — without an account.</p></div>
+            <summary><span>Is the chat a real AI?</span><span class="faq-plus" aria-hidden="true"></span></summary>
+            <div class="faq-answer"><p>Yes. Press any “Ask Nerdvark” button and a live chat opens. A real AI model writes the reply — nothing is scripted. Live answers can still be wrong, so check anything important. You do not need an account.</p></div>
           </details>
           <details class="faq-item">
             <summary><span>What makes Nerdvark different from a chatbot?</span><span class="faq-plus" aria-hidden="true"></span></summary>
@@ -442,7 +338,7 @@
           </details>
           <details class="faq-item">
             <summary><span>What does “checked” actually mean?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <div class="faq-answer"><p>It depends on the job. For code: tests and a run in real browsers. For research: sources with dates and page numbers. For plans: dates that trace back to the original messages. If proof is missing, it goes under “Left open for you”.</p></div>
+            <div class="faq-answer"><p>It depends on the job. For code: tests and a run in real browsers. For research: sources with dates and page numbers. For plans: dates that trace back to the original messages. If proof is missing, it goes under “Left open for you”. The web chat on this site can search the web and list its sources, but it cannot open your files or run tests.</p></div>
           </details>
           <details class="faq-item">
             <summary><span>What is Nerdvark not good for?</span><span class="faq-plus" aria-hidden="true"></span></summary>
@@ -460,16 +356,25 @@
         <div class="cta-inner" data-reveal>
           <p class="eyebrow"><span class="spark"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg></span>Your move</p>
           <h2 id="cta-title">Got something you’d <span class="serif text-lime">rather not</span> dig into?</h2>
-          <p class="cta-lede">Hand Nerdvark a small job first. Watch it dig in, plan and check. Then decide how much you trust it with.</p>
+          <p class="cta-lede">Hand it to Nerdvark. Ask a real question, get a clear answer, and see what it could not prove. No sign-up. No script.</p>
           <div class="cta-actions">
-            <a class="btn btn-lime" href="#lab">Try a sample task <svg class="icon" aria-hidden="true"><use href="#i-arrow-down"></use></svg></a>
+            <button class="btn btn-lime" type="button" data-chat-open>
+              Ask Nerdvark now <svg class="icon" aria-hidden="true"><use href="#i-chat"></use></svg>
+            </button>
             <a class="btn btn-outline" href="#method">Read the method</a>
           </div>
-          <p class="cta-note">Three sample runs · About a minute · No sign-up</p>
+          <p class="cta-note">Live AI answers · Always on · No sign-up</p>
         </div>
       </div>
     </section>
+
+    <noscript>
+      <div class="container">
+        <p class="noscript-note">The live chat needs JavaScript. Turn it on to ask Nerdvark a question. Everything else on this page still works.</p>
+      </div>
+    </noscript>
   </main>
+
   <footer class="site-footer">
     <div class="container">
       <div class="footer-top">
@@ -481,10 +386,10 @@
           <p class="footer-tagline">Digs deeper. Shows its work.</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
-          <a href="#lab">Task lab</a>
           <a href="#method">Method</a>
           <a href="#rules">Your rules</a>
           <a href="#faq">Questions</a>
+          <button class="footer-link-btn" type="button" data-chat-open>Ask Nerdvark</button>
         </nav>
       </div>
       <div class="footer-bottom">

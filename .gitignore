@@ -1,0 +1,7 @@
+node_modules/
+hub/data/
+hub/.env
+connector/dist/
+nerdvark-website.zip
+*.tmp
+*.log

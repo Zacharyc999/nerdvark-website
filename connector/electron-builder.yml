@@ -1,0 +1,19 @@
+appId: com.nerdvark.connector
+productName: Nerdvark Connector
+artifactName: Nerdvark-Connector-Setup-${version}.${ext}
+asar: true
+directories:
+  output: dist
+files:
+  - electron/**/*
+  - src/**/*
+  - package.json
+win:
+  target:
+    - nsis
+  icon: electron/assets/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  runAfterFinish: false

@@ -1,0 +1,134 @@
+(function () {
+  'use strict';
+
+  const bridge = window.connectorBridge;
+  const $ = (id) => document.getElementById(id);
+
+  let snapshot = null;
+  let formDirty = false;
+  let lastPairingCode = '';
+
+  function formatTime(ms) {
+    try {
+      return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function render() {
+    if (!snapshot) return;
+    $('hub-url').value = snapshot.hubUrl || '';
+    $('device-name').value = snapshot.deviceName || '';
+    formDirty = false;
+
+    const folderBox = $('folder-path');
+    folderBox.textContent = snapshot.folder || 'No folder chosen yet';
+    folderBox.classList.toggle('empty', !snapshot.folder);
+
+    const badge = $('paired-badge');
+    badge.textContent = snapshot.paired ? 'Paired' : 'Not paired';
+    badge.className = `badge ${snapshot.paired ? 'online' : 'offline'}`;
+
+    const pairingBox = $('pairing-box');
+    if (snapshot.pairing && snapshot.pairing.userCode) {
+      pairingBox.hidden = false;
+      $('pairing-code').textContent = snapshot.pairing.userCode;
+      $('pairing-expiry').textContent = snapshot.pairing.expiresAt ? `Expires around ${formatTime(snapshot.pairing.expiresAt)}` : '';
+      lastPairingCode = snapshot.pairing.userCode;
+    } else {
+      pairingBox.hidden = true;
+      lastPairingCode = '';
+    }
+
+    const errorBox = $('error-message');
+    if (snapshot.error) {
+      errorBox.textContent = snapshot.error;
+      errorBox.hidden = false;
+    } else {
+      errorBox.textContent = '';
+      errorBox.hidden = true;
+    }
+
+    const pairButton = $('pair-button');
+    if (snapshot.busy) {
+      pairButton.disabled = true;
+      pairButton.textContent = snapshot.pairing ? 'Waiting for approval in your browser…' : 'Starting pairing…';
+    } else {
+      pairButton.disabled = false;
+      pairButton.textContent = snapshot.paired ? 'Pair again with a new code' : 'Pair this computer';
+    }
+    $('choose-folder').disabled = Boolean(snapshot.busy);
+    $('hub-url').disabled = Boolean(snapshot.busy);
+    $('device-name').disabled = Boolean(snapshot.busy);
+    $('open-hub').disabled = !snapshot.pairing;
+
+    const runningStatus = $('running-status');
+    if (snapshot.running) {
+      runningStatus.textContent = 'Running. Waiting for questions from your Hub.';
+      runningStatus.className = 'status-line good';
+    } else if (snapshot.paired) {
+      runningStatus.textContent = 'Paired, but not running right now.';
+      runningStatus.className = 'status-line warn';
+    } else {
+      runningStatus.textContent = 'Not paired. Choose a folder and pair this computer.';
+      runningStatus.className = 'status-line';
+    }
+    $('activity').textContent = snapshot.lastEvent || '';
+  }
+
+  $('choose-folder').addEventListener('click', async () => {
+    const result = await bridge.chooseFolder();
+    if (result && result.ok) formDirty = false;
+  });
+
+  $('pair-button').addEventListener('click', async () => {
+    const hubUrl = $('hub-url').value.trim();
+    const deviceName = $('device-name').value.trim();
+    const errorBox = $('error-message');
+    errorBox.hidden = true;
+    if (!hubUrl) {
+      errorBox.textContent = 'Enter the Hub address first, for example https://hub.example.com.';
+      errorBox.hidden = false;
+      $('hub-url').focus();
+      return;
+    }
+    if (!deviceName) {
+      errorBox.textContent = 'Give this computer a name first.';
+      errorBox.hidden = false;
+      $('device-name').focus();
+      return;
+    }
+    if (!snapshot || !snapshot.folder) {
+      errorBox.textContent = 'Choose one allowed folder first.';
+      errorBox.hidden = false;
+      return;
+    }
+    if (snapshot.paired && !window.confirm('Pair again with a new code? The old pairing on the Hub will be replaced by this computer\u2019s new pairing. You can disconnect the old one from your Hub account.')) {
+      return;
+    }
+    await bridge.startPairing({ hubUrl, deviceName });
+  });
+
+  $('open-hub').addEventListener('click', async () => {
+    if (!snapshot || !snapshot.pairing || !snapshot.pairing.verificationUrl) return;
+    await bridge.openExternal(snapshot.pairing.verificationUrl);
+  });
+
+  $('hub-url').addEventListener('input', () => {
+    formDirty = true;
+  });
+  $('device-name').addEventListener('input', () => {
+    formDirty = true;
+  });
+
+  bridge.onState((next) => {
+    snapshot = next;
+    if (!formDirty || snapshot.busy) render();
+  });
+
+  (async () => {
+    snapshot = await bridge.getState();
+    render();
+  })();
+})();

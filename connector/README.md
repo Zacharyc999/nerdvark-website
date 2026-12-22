@@ -1,0 +1,162 @@
+# Nerdvark Connector
+
+Local, read-only helper that connects **one folder** on a Windows 10/11 computer to a Nerdvark Hub account.
+
+- Files are searched on the computer. Nothing uploads; there are no full-file copies and no cloud index.
+- For every question, a local **Allow once / Deny** window shows the question and the exact short snippets that would be sent. There is no always-allow option and no remote approval.
+- Deny, closing the window, or pressing Escape sends `deny` with no snippets.
+- If the local search finds nothing, the connector sends a signed `no_matches` with no snippets and no window is shown.
+- At most **4 snippets**, **600 characters each**, **1,500 characters total**, from at most **3 files**. Each snippet is one matching line, whitespace-normalised and clipped with ellipses when long.
+- Common secrets are redacted before preview: private key blocks are removed as a whole, and passwords, API keys, bearer/basic tokens, common key formats and 13–19 digit numbers become `[redacted]`. This is pattern-based best effort; the preview shows exactly what would be sent.
+- Snippets exist only in memory while the window is open and are cleared after the signed decision is sent.
+
+## What was reworked, and why
+
+The build environment is Linux with no display, no Wine and no Windows runner. Therefore:
+
+- **Connector core and CLI are complete and tested** headlessly against a live local Hub HTTP server.
+- **The Electron app has a built-in smoke mode** (`npm run test:electron`). It launches the real app with a temporary profile and checks the status window, encrypted state store, and approval window (`Escape`, `Deny`, `Allow once`, concurrent request denial). It passes on Linux with a virtual display; on Windows it also requires DPAPI-backed `safeStorage` to be available.
+- **Windows verification is automated by GitHub Actions** (`.github/workflows/connector-windows.yml`). It runs the connector tests on `windows-latest`, launches the Electron smoke test, builds the NSIS installer with `electron-builder`, silently installs it, launches the installed-app smoke test, and uploads the installer. That workflow has not run yet from this workspace; check its first run on GitHub.
+
+## Files
+
+| Path | Purpose |
+| --- | --- |
+| `src/search.js` | Folder guard, read-only walk, blocked names, limits, keyword scoring, redaction, snippet caps. |
+| `src/signer.js` | Ed25519 device keys and canonical approval signing. |
+| `src/api.js` | Hub HTTP client (no redirects, JSON only, bearer device token, abort/timeout support). |
+| `src/connector.js` | Pairing, long-poll loop, heartbeat, request handling, error/retry logic. |
+| `src/state-file.js` | CLI state file with mode 0600. |
+| `cli.js` | Headless harness with an interactive `Allow once` / `Deny` text prompt. Used for local testing on any OS. |
+| `electron/main.js` | Electron main process: tray, status window, pairing, approval windows, run loop. |
+| `electron/preload.cjs` | Sandboxed preload exposing narrow IPC methods only. |
+| `electron/smoke.js` | Built-in Electron smoke test used by `npm run test:electron` and the Windows workflow. |
+| `electron/secure-store.js` | Splits non-secret config from secrets encrypted with `safeStorage`. |
+| `electron/status.html`, `status.js`, `ui.css` | Local status and pairing window. |
+| `electron/approval.html`, `approval.js`, `ui.css` | Local Allow once / Deny window. |
+| `electron/assets/` | Generated tray and app icons (PNG). |
+| `electron-builder.yml` | Windows NSIS installer configuration. |
+| `package-lock.json` | Locked Electron and electron-builder versions for repeatable installs. |
+| `test/` | Node tests for search, signing, state encryption, and live-Hub integration. |
+
+## Try the tested CLI harness
+
+Requires Node.js 24+ (only built-ins are used by the core and CLI; no `npm install` is needed for the CLI).
+
+```bash
+# 1. Start a Hub locally (from the repo root):
+cd hub && npm install && HUB_ORIGIN=http://localhost:8787 npm start
+
+# 2. Pair this computer (from the repo root, second terminal):
+cd connector
+node cli.js pair --hub http://localhost:8787 --name "Test PC" --folder /path/to/one/folder
+
+# 3. The CLI prints a code and a Hub URL. Open the URL, sign in (or create an account), approve the computer.
+#    When pairing finishes, start the connector:
+node cli.js run --folder /path/to/one/folder
+```
+
+- `node cli.js status` shows hub URL, computer name, folder, paired yes/no, device ID and a key fingerprint. It never prints the private key or device token.
+- State defaults to `%APPDATA%\nerdvark-connector\state.json` on Windows, or `~/.config/nerdvark-connector/state.json` elsewhere; override with `--state FILE` or `NERDVARK_CONNECTOR_STATE`.
+- `run` prints each question and its snippets locally and asks: type `allow` and press Enter to Allow once, or press Enter to Deny. There is no always-allow shortcut.
+- The Hub's `/connect` page needs an account. If you use a different Hub address, pass `--hub` to `run` or pair again.
+
+## Electron app on Windows
+
+```powershell
+cd connector
+npm ci                  # installs Electron 45.x and electron-builder
+npm start               # runs electron .
+npm run test:electron   # smoke test: windows, store round-trip and approval window
+```
+
+The Electron binary downloads on the first `electron` command.
+
+Expected flow on Windows 10/11:
+
+1. Status window opens. Enter the Hub address and a computer name, then **Choose folder…** and pick exactly one folder. That folder is stored locally; only its base name (the folder label) is sent to the Hub.
+2. Press **Pair this computer**. The app generates an Ed25519 key pair, asks the Hub for a pairing code, displays the code, and opens the Hub approval page in the default browser. Approve it while signed in to your account.
+3. The status window shows **Paired** and **Running**. The app stays in the system tray when the window is closed; use the tray menu to quit.
+4. When a question arrives, a new always-on-top window opens with **Deny** focused. It shows the computer name, folder label, question, request expiry countdown and every snippet. **Allow once** sends only those snippets; **Deny**, Escape, or closing the window sends `deny`. The Allow button is disabled if the request expires. Pressing Enter never approves unless the Allow once button itself has focus.
+5. If the computer is disconnected from the Hub account, the next poll/heartbeat returns 401 and the app stops, clears the device token, shows the status window and asks you to pair again.
+
+Electron hardening in the app:
+
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` for both windows.
+- Both windows load only local `file://` HTML with a strict CSP meta tag (`default-src 'none'; script-src 'self'; style-src 'self'`).
+- Navigation (`will-navigate`) and new windows (`setWindowOpenHandler`) are denied. External URLs are opened only when their origin matches the configured Hub URL.
+- The renderer gets no filesystem, key or token access. The private key and device token are encrypted with `safeStorage` (DPAPI on Windows) in `secrets.json` under Electron's `userData` folder; non-secret config is in `config.json`. If `safeStorage` is unavailable, pairing refuses to save secrets.
+- Only one approval window can exist at a time; an unexpected second concurrent request is denied, never auto-approved. Pending requests are denied on quit.
+
+### Installer and Windows CI
+
+`electron-builder` is a devDependency, and `electron-builder.yml` builds an unsigned x64 NSIS installer:
+
+```powershell
+cd connector
+npm run dist:win
+# output: dist\Nerdvark-Connector-Setup-<version>.exe
+```
+
+The workflow in `.github/workflows/connector-windows.yml` runs on `windows-latest` when connector or Hub files change, on pull requests, and on manual dispatch. It:
+
+1. Runs `npm ci` in `hub/` and `connector/`, then `npm test` in `connector/`.
+2. Runs `npm run test:electron` against the unpackaged app.
+3. Runs `npm run dist:win` to build the NSIS installer.
+4. Installs the installer silently (`/S`) and runs `--smoke-test` on the installed executable.
+5. Uploads the installer as the `nerdvark-connector-windows-setup` artifact.
+
+The installer is not code signed, so Windows may show a SmartScreen warning. It uses the 256×256 PNG icon; a multi-size `.ico` is not included yet. The workflow has not run yet in this workspace. The first GitHub run must pass before Windows 10/11 packaging is fully verified.
+
+## Local search rules
+
+- **One folder.** The chosen path is resolved with `realpath`; a missing path or a file is rejected. The connector stores the absolute path locally and sends the Hub only `path.basename(folder)` (max 60 characters) as a label.
+- **Read-only.** Only `readdir`, `lstat`, `realpath`, `stat` and `readFile` are used. No write, rename or delete call exists in the search path.
+- **Allowed extensions:** `.txt`, `.md`, `.markdown`, `.rst`, `.csv`, `.log` (case-insensitive).
+- **Skipped:** symlinks and junctions (entries whose real path leaves the allowed root), hidden files and folders (names starting with `.`), `node_modules`, `venv`, `__pycache__`, `secrets`, `credentials`, common credential files (`id_rsa`, `id_ed25519`, `authorized_keys`, …), and file stems such as `passwords`, `secrets`, `credentials`, `tokens`, `api-keys`, `private-key`.
+- **Scan limits:** at most 2,000 candidate files, 20 MB read in total, 1 MB per file, 20,000 directory entries, depth 12. Files larger than 1 MB are skipped; scanning stops when a limit is reached and reports `truncated: true` in local stats.
+- **Binary files** (NUL in the first 8 KB, or too many invalid UTF-8 replacements) are skipped.
+- **Matching:** the question is tokenised to lower-case words/numbers (Unicode-aware), with common English function words and phrases like "notes", "file", "document" removed; up to 12 unique terms. Simple endings are tried (`-s`, `-es`, `-ed`, `-ing`, trailing `e`) to match "decide" with "decided". Short terms need a word boundary. Every file's matching lines are scored by how many query terms they contain, with exact-term hits worth more than stem hits.
+- **Snippets:** the best line from up to 3 files first, then remaining slots filled by score, capped at 4 snippets / 600 characters each / 1,500 characters total. A line is whitespace-normalised, redacted, then clipped around the first query match with leading/trailing `…` to fit 600 characters. A snippet that would push the total over 1,500 is skipped. File labels are relative to the allowed folder with `/` separators, never absolute paths.
+- The question text is used only locally for matching. It is never written to disk or included in status messages.
+
+Redaction examples covered by tests: `password = "…"`, `db_password=…`, `api_key: sk-…`, `Authorization: Bearer …`, `access_key = AKIA…`, `token: "…"`, 16-digit card-like numbers, and multi-line `-----BEGIN PRIVATE KEY-----` blocks (removed before the file is split into lines, so key body lines can never become snippets). Dates such as `2026-12-21` are left readable.
+
+## Hub protocol used by the connector
+
+1. `POST /api/devices/pair/start` with `{deviceName, publicKey, folderLabel}` → `{deviceCode, userCode, verificationUrl, expiresAt, intervalMs}`. The connector stores its key pair locally and shows the code/URL.
+2. The connector polls `POST /api/devices/pair/token` every 1.5 s (configurable in code/tests) until `{status:"approved", token, deviceId, deviceName}` or an expiry/consumed error. The token is returned once and stored locally.
+3. `POST /api/devices/heartbeat` every 20 s with `{folderLabel}`; `POST /api/devices/poll` is a long-poll (server holds it up to 25 s) that returns `{request:{requestId, question, expiresAt}}` or `{request:null}`.
+4. On a request: search locally. No matches → sign and submit `no_matches` with `[]`. Otherwise show the local approval window. `allow_once` sends exactly the snippets shown; any other answer, window close or error sends `deny` with `[]`.
+5. `POST /api/connector/results` with `{requestId, decision, expiresAt, snippets, signature}`. `expiresAt` is 120 s from signing; the Hub also enforces the original request TTL and accepts result expiry up to 15 minutes ahead.
+
+Signature (Ed25519, base64url, SPKI DER public key registered at pairing):
+
+```text
+JSON.stringify([requestId, deviceId, decision, expiresAt, snippets.map(s => sha256(JSON.stringify([s.file, s.text])))])
+```
+
+Changing any field, the snippet text/file, the order or the count invalidates the signature. The Hub verifies against the device public key for the bearer token, consumes the pending request once, and only then calls the AI. A revoked device token gets 401 immediately; long-polls are woken with 401 so the app can stop promptly.
+
+## Tests
+
+```bash
+cd connector
+npm test
+```
+
+Tests need no install in `connector/` (Node built-ins only) but they import the Hub app from `../hub`, so run `npm install` in `hub/` first. Coverage:
+
+- `test/search.test.js` — allowed extensions, blocked names/dirs, symlinks, read-only behavior, caps, clipping, 1,500-total drop rule, redaction (including private key blocks), stopwords/stemming/boundaries, binary/large files, scan-limit truncation, folder guard, whitespace normalisation.
+- `test/signer.test.js` — Ed25519 key generation, canonical signing, cross-verification with the Hub verifier, tamper checks, malformed signatures.
+- `test/state.test.js` — CLI state round-trip and permissions, SecureStore config/secrets split with fake encryption, corrupt secrets and unavailable encryption, Hub API URL and error handling.
+- `test/connector.test.js` — live local Hub over HTTP: pairing, state persistence, allow / deny / no_matches / non-exact answer / approver error / redaction, online heartbeat, snippet-free status/state/audit, device revocation stopping the loop, signed-result tampering over HTTP, pairing cancellation and error cases.
+
+## Not verified here
+
+- The Windows GitHub Actions workflow has not run yet from this workspace. It covers connector tests on Windows, unpackaged Electron smoke, NSIS build, silent install and installed-app smoke.
+- A real interactive Windows 10/11 install, tray menu, keyboard/DPI behavior, upgrade/uninstall, sleep/resume and network-change behavior were not manually exercised.
+- Real Windows DPAPI `safeStorage` is checked by the workflow's Electron smoke test, not by a local run here (the Linux smoke uses the Linux `safeStorage` backend).
+- A real Windows folder picker and Windows junction handling (folder containment is tested on Linux; the search test creates a junction on Windows when permitted).
+- Code signing (the installer is unsigned) and auto-update (not implemented).
+- Windows Firewall/proxy behavior for outbound HTTPS (the connector only makes outbound requests; it opens no listening port).
