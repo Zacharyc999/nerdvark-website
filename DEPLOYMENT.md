@@ -161,18 +161,69 @@ The image is 1200 × 630 pixels (166,763 bytes).
 - Host: Freebuff Sites (Cloudflare Workers)
 - Preview environment ID: `fc14a37d-96c2-4c72-944a-e58c7eedb7ab`
 - Production environment ID: `af73e7af-597d-42a4-bf67-8635f8b8d17e`
+- Preview Worker (confirmed by Sites inspect): `site-fc14a37d96c24c72944ae58c7eedb7ab`
+- Production Worker (confirmed by Sites inspect): `site-af73e7af597d42a4bf678635f8b8d17e`
 
 ## Deployment files
 
 - `worker.js` is the server entrypoint. It handles `/api/chat` and `/api/health`, passes other requests
   to `env.ASSETS.fetch(request)`, and serves `404.html` with status 404 for missing assets.
-- `freebuff-site.json` is the site manifest. It tells the host to use `worker.js` and the files in `dist/`.
-- `dist/` is the upload folder. It contains `index.html`, `app.js`, `styles.css`, `favicon.svg`,
-  `404.html`, `robots.txt`, `sitemap.xml`, `assets/fonts/`, and `assets/share/`.
+- `freebuff-site.json` is the manifest used by the current Freebuff Sites deploy. It sets
+  `entrypoint` to `worker.js`, `assetsDirectory` to `dist`, and `spa` to `false`. Sites uploads only
+  public files from `dist/` and does not upload the root source files.
+- `dist/` is the public upload folder. It contains `index.html`, `app.js`, `styles.css`, `favicon.svg`,
+  `404.html`, `robots.txt`, `sitemap.xml`, `quick-answers.js`, `guided-flows.js`, `key-guides.js`,
+  `assets/fonts/`, and `assets/share/`. It must not contain hidden files.
+- `dist/.assetsignore` was removed in commit `c03a04f` because Freebuff Sites rejects hidden files in
+  the public upload folder. The root `.assetsignore` stays as a safety net, and `wrangler.jsonc` limits
+  Cloudflare assets to `./dist`.
+- `wrangler.jsonc` sets the Cloudflare Worker name to `site-af73e7af597d42a4bf678635f8b8d17e` (the
+  confirmed production Worker), with `main` `worker.js` and `assets.directory` `./dist`. A local
+  `wrangler deploy --dry-run` read only `dist/` assets. Wrangler CLI was not signed in, so deploys use
+  the Freebuff Sites manifest, not `wrangler deploy`.
 - Root copies of `index.html`, `app.js`, `styles.css`, `404.html`, `robots.txt`, and `sitemap.xml` must
   stay in sync with `dist/`. `server.js` serves the root files locally and uses `404.html` for misses. It
   does not run the chat API; the live chat needs the Worker and keys saved in the visitor’s browser.
 - `site-id.txt` stores the site ID used for deploy operations.
+
+## Sites deployment (December 22, 2026)
+
+Current deployment uses the Freebuff Sites tool with `freebuff-site.json`:
+
+- Entrypoint: `worker.js`
+- Assets: `dist/` only (`spa: false`)
+- Production URL: `https://nerdvark-zh4cle.freebuff.site/`
+
+Confirmed Worker names (from Sites inspect):
+
+- Production environment `af73e7af-597d-42a4-bf67-8635f8b8d17e` uses Worker
+  `site-af73e7af597d42a4bf678635f8b8d17e`.
+- Preview environment `fc14a37d-96c2-4c72-944a-e58c7eedb7ab` uses Worker
+  `site-fc14a37d96c24c72944ae58c7eedb7ab`.
+- `wrangler.jsonc` now uses the confirmed production Worker name. Wrangler CLI was not signed in, so
+  the deploy ran through Sites, not `wrangler deploy`.
+- `dist/.assetsignore` was removed in commit `c03a04f` because Sites rejects hidden files in `dist/`.
+  The root `.assetsignore` remains.
+
+### Deploy records
+
+Times are UTC.
+
+- Preview: request ID `nv-wrangler-preview-20261222-a2`, operation
+  `92b74873-ebcb-4ae5-ac21-91cee0567a6e`, state `succeeded`, 17:05:57–17:06:01.
+- Production: request ID `nv-wrangler-prod-20261222-a1`, operation
+  `65388856-b4dd-4a1c-8a5e-3cb9dd8d7abf`, state `succeeded`, 17:06:10–17:06:13. Sites inspect shows
+  `published: true` and `deployed_at: 2026-12-22T17:06:13.772Z`.
+
+### Checks after deploy
+
+- Tested source paths (`/server.js`, `/worker.js`, `/wrangler.jsonc`, `/freebuff-site.json`,
+  `/dist/index.html`, `/.assetsignore`, and others) return HTTP 404 with the custom 404 page.
+- Public paths (`/`, `/app.js`, `/styles.css`, `/quick-answers.js`, `/guided-flows.js`,
+  `/key-guides.js`, `/favicon.svg`, `/robots.txt`, `/sitemap.xml`, share image and font) return HTTP
+  200.
+- `GET /api/health` returns 200; `GET /api/chat` returns 405; empty `POST /api/chat` returns 400; a live
+  same-origin chat request returned 200 with a Groq reply.
 
 ## Publish records (December 21, 2026)
 
