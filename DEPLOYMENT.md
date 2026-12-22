@@ -959,8 +959,8 @@ chat, and the published Windows installer is still the one from run 51039120529.
   both formats and still rejects malformed keys. The connector's snippet redaction also hides `AQ.`
   keys. Existing `AIza` keys keep working.
 - Docs updated: `DEPLOYMENT.md`, `hub/README.md`, `connector/README.md`, `hub/.env.example`.
-- Pushed to `origin/freebuff/c6ab9b0f6114514ccfe149e6` (commit `6a424c6` for the first BYOK push;
-  an `AQ.` follow-up commit was pushed after the Windows run). `main` was not changed.
+- Pushed to `origin/freebuff/c6ab9b0f6114514ccfe149e6` (commit `6a424c6` for the first BYOK push,
+  commit `3839cb2` for the `AQ.` follow-up, and a docs-only commit). `main` was not changed.
 
 ### Checks run (December 22, 2026)
 
@@ -1006,6 +1006,12 @@ chat, and the published Windows installer is still the one from run 51039120529.
   install, installed-app `--smoke-test`, and installer artifact upload. Artifact
   `nerdvark-connector-windows-setup`: 121,516,898 bytes, digest
   `sha256:cf3ec4bed06e4209b4870cbff09bff7a7ecbe04abce1c448e29c34f4ea770917`.
+- **Windows workflow run 51048005409** (final `AQ.` follow-up, `workflow_dispatch`, commit `3839cb2`;
+  https://github.com/Zacharyc999/nerdvark-website/actions/runs/51048005409): **all steps passed**
+  again — connector `npm test` (23/23), unpackaged Electron smoke test, NSIS installer build, silent
+  install, installed-app `--smoke-test`, and artifact upload. Artifact
+  `nerdvark-connector-windows-setup`: 121,516,966 bytes, digest
+  `sha256:89794cbb685ac7ea59737cc75f0b93b98ae8f34f2ae89e35b943d114f0be79a5`.
 - Push note: pushes made inside GitHub Actions with `GITHUB_TOKEN` do not trigger other workflows, so
   the Windows workflow was started with `workflow_dispatch` on the pushed branch.
 - `hub/` and `connector/` dependencies: only `hub/` needed `npm ci` (74 packages) to run tests;
@@ -1032,7 +1038,7 @@ chat, and the published Windows installer is still the one from run 51039120529.
    the new Worker ignores them).
 3. Rebuild and redeploy the Hub (Docker image) with the new code, and remove `GEMINI_API_KEY` /
    `GROQ_API_KEY` from the Hub `.env` if present.
-4. Use the connector installer from the latest passing Windows workflow run (run 51046784464 passed
+4. Use the connector installer from the latest passing Windows workflow run (run 51048005409 passed
    all steps; the installer from run 51039120529 does not include Settings / Keys or encrypted key
    sending).
 5. Do a short real check with a personal Gemini key (new AI Studio keys start with `AQ.`; both
