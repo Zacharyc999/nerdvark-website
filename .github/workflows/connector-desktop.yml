@@ -77,8 +77,12 @@ jobs:
             find dist -maxdepth 2 -type d -name "*.app" >&2 || true
             exit 1
           fi
-          echo "Packaged app: $app"
-          "$app/Contents/MacOS/Nerdvark Connector" --smoke-test
+          binary="$app/Contents/MacOS/Nerdvark Connector"
+          if [ ! -x "$binary" ]; then
+            binary=$(find "$app/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)
+          fi
+          echo "Packaged binary: $binary"
+          "$binary" --smoke-test
 
       - name: Verify release files
         working-directory: connector
@@ -154,13 +158,13 @@ jobs:
           chmod +x "$appimage"
           rm -rf squashfs-root
           "$appimage" --appimage-extract >/dev/null
-          binary=$(find squashfs-root -maxdepth 1 -type f -executable | head -n 1)
-          if [ -z "$binary" ]; then
-            echo "Extracted AppImage binary was not found." >&2
+          if [ ! -x squashfs-root/AppRun ]; then
+            echo "Extracted AppImage AppRun was not found." >&2
+            ls -la squashfs-root >&2 || true
             exit 1
           fi
-          echo "Packaged binary: $binary"
-          xvfb-run -a "$binary" --smoke-test --no-sandbox
+          echo "Packaged AppRun present"
+          xvfb-run -a ./squashfs-root/AppRun --smoke-test --no-sandbox
 
       - name: Verify release files
         working-directory: connector
