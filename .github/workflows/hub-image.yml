@@ -1,0 +1,83 @@
+name: Hub container image
+
+on:
+  push:
+    paths:
+      - 'hub/**'
+      - '.github/workflows/hub-image.yml'
+  pull_request:
+    paths:
+      - 'hub/**'
+      - '.github/workflows/hub-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test-and-publish:
+    name: Test image and publish to GHCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: hub/package-lock.json
+
+      - name: Run Hub tests and backup test
+        working-directory: hub
+        run: |
+          npm ci
+          npm test
+
+      - name: Test backup CLI against a temporary database
+        working-directory: hub
+        run: |
+          npm run backup -- --db /tmp/hub-backup-test.sqlite --out /tmp/hub-backup-out --keep 2 || true
+          node -e "const {openDb}=await import('./src/db.js'); const db=openDb('/tmp/hub-backup-test.sqlite'); db.prepare('INSERT INTO users (id,username,created_at) VALUES (?,?,?)').run('u1','alice',Date.now()); db.close();"
+          npm run backup -- --db /tmp/hub-backup-test.sqlite --out /tmp/hub-backup-out --keep 2
+          test "$(ls /tmp/hub-backup-out/hub-*.sqlite | wc -l)" -eq 1
+
+      - name: Build local image and check /healthz
+        run: |
+          docker build -t nerdvark-hub:test ./hub
+          docker run -d --name hub-test -p 8787:8787 \
+            -e HUB_ORIGIN=http://localhost:8787 \
+            -e DB_PATH=/app/data/hub.sqlite \
+            nerdvark-hub:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/healthz > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          node -e "const fs=require('fs'); const data=JSON.parse(fs.readFileSync('/tmp/health.json','utf8')); if (data.ok !== true || !Array.isArray(data.serverKeys)) process.exit(1);"
+          docker exec hub-test npm run backup
+          docker exec hub-test sh -c 'ls /app/data/backups/hub-*.sqlite'
+          docker rm -f hub-test
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Tag and push image
+        if: github.event_name != 'pull_request'
+        run: |
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          version=$(node -p "require('./hub/package.json').version")
+          image="ghcr.io/${owner}/nerdvark-hub"
+          docker tag nerdvark-hub:test "${image}:${version}"
+          docker tag nerdvark-hub:test "${image}:latest"
+          docker tag nerdvark-hub:test "${image}:sha-${GITHUB_SHA::12}"
+          docker push "${image}:${version}"
+          docker push "${image}:latest"
+          docker push "${image}:sha-${GITHUB_SHA::12}"
+          echo "Published ${image}:${version} and ${image}:latest"
