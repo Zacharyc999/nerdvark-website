@@ -8,7 +8,7 @@
   const KEY_STORE = 'nerdvark.hub.keys';
   const SAVED_PLACEHOLDER = 'Saved on this device only \u2014 paste a new key to replace';
   const KEY_RULES = {
-    gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/, hint: 'It should start with AIza.', empty: 'Paste your Gemini key (starts with AIza)', saved: SAVED_PLACEHOLDER },
+    gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/, hint: 'It should start with AIza or AQ.', empty: 'Paste your Gemini key (starts with AIza or AQ.)', saved: SAVED_PLACEHOLDER },
     groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER }
   };
   const KEY_NAMES = Object.keys(KEY_RULES);

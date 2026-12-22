@@ -82,7 +82,7 @@ const jsonResponse = (data, status = 200, extraHeaders = {}) => new Response(JSO
 });
 
 const KEY_RULES = {
-  gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/ },
+  gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/ },
   groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ },
   exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/ }
 };

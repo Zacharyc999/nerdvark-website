@@ -93,6 +93,7 @@ export function redactSecrets(input) {
   text = text.replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '[redacted token]');
   text = text.replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g, '[redacted token]');
   text = text.replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted key]');
+  text = text.replace(/\bAQ\.[0-9A-Za-z_.~-]{20,}/g, '[redacted key]');
   text = text.replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted key]');
   text = text.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, (match) => `${match.split(/\s+/)[0]} [redacted]`);
   text = text.replace(QUOTED_SECRET, '$1$2$3[redacted]$3');

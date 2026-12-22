@@ -27,7 +27,7 @@ The build environment is Linux with no display, no Wine and no Windows runner. T
 | `src/signer.js` | Ed25519 device keys and canonical approval signing. |
 | `src/api.js` | Hub HTTP client (no redirects, JSON only, bearer device token, abort/timeout support). |
 | `src/connector.js` | Pairing, long-poll loop, heartbeat, request handling, error/retry logic. |
-| `src/ai-keys.js` | Basic Gemini/Groq key format checks and merge helpers; shared by the core, IPC handlers and CLI. |
+| `src/ai-keys.js` | Basic Gemini (`AIza` or `AQ.`)/Groq key format checks and merge helpers; shared by the core, IPC handlers and CLI. |
 | `src/state-file.js` | CLI state file with mode 0600; never writes AI keys and strips any found on load. |
 | `cli.js` | Headless harness with an interactive `Allow once` / `Deny` text prompt. Used for local testing on any OS. |
 | `electron/main.js` | Electron main process: tray, status window, pairing, approval windows, run loop. |

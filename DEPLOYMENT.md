@@ -33,7 +33,8 @@ own trigger buttons in the header, main area, and footer. Both pages load the sa
   shows “Unavailable”, disables the input, send button, and starter buttons, and shows a short note.
 - **Bring your own key (December 22, 2026):** the chat uses the visitor’s own Gemini and/or Groq key
   (Exa optional). A key icon button in the chat header opens **Settings / Keys**. Keys are checked for
-  basic format (Gemini starts with `AIza`, Groq starts with `gsk_`, Exa is 16–200 URL-safe characters),
+  basic format (Gemini starts with `AIza` or `AQ.` for new auth keys, Groq starts with `gsk_`, Exa
+  is 16–200 URL-safe characters),
   saved only in the browser’s `localStorage` under `nerdvark.chat.keys`, and shown with a “Saved on
   this device only” note and a Remove key button for each provider. Without a Gemini or Groq key the
   panel shows “Add a key”, opens Keys when the chat opens, disables the input, send button, and
@@ -952,21 +953,31 @@ chat, and the published Windows installer is still the one from run 51039120529.
   now reads connector `aiKeys` only when the decision is `allow_once`. Key placeholders share one
   constant per UI, and the site keys panel clears an old message when it opens. Added
   `test/byok-ui.mjs` and the root `npm run test:ui` script.
+- **New Gemini auth keys:** Google AI Studio now issues `AQ.` authorization keys by default (`AQ.`
+  plus URL-safe characters, 53 characters in current reports) instead of `AIza...` keys. Every key
+  check (site chat, Worker, Hub `/computer`, Hub server, connector status window and CLI) now accepts
+  both formats and still rejects malformed keys. The connector's snippet redaction also hides `AQ.`
+  keys. Existing `AIza` keys keep working.
 - Docs updated: `DEPLOYMENT.md`, `hub/README.md`, `connector/README.md`, `hub/.env.example`.
+- Pushed to `origin/freebuff/c6ab9b0f6114514ccfe149e6` (commit `6a424c6` for the first BYOK push;
+  an `AQ.` follow-up commit was pushed after the Windows run). `main` was not changed.
 
 ### Checks run (December 22, 2026)
 
 - Hub `npm test`: **29 passed, 0 failed** (new tests cover valid, invalid and missing AI keys from the
-  browser and the connector, merge rules, missing-key cleanup, and keys never in responses, audit,
-  SQLite or pending memory).
+  browser and the connector, both Gemini `AIza` and `AQ.` formats, merge rules, missing-key cleanup,
+  and keys never in responses, audit, SQLite or pending memory).
 - Connector `npm test`: **23 passed, 0 failed** (new tests cover SecureStore encryption of AI keys,
-  CLI state stripping and load cleanup, key format checks, key sent only with `allow_once` over a
-  live local Hub, key absent from state file, status events and audit).
+  CLI state stripping and load cleanup, Gemini `AIza` and `AQ.` format checks, `AQ.` redaction, key
+  sent only with `allow_once` over a live local Hub, key absent from state file, status events and
+  audit).
 - Worker BYOK mock check (inline Node script with mocked provider fetch and decoy env keys): **50
-  checks passed**. Covers `/api/health`, missing/invalid keys (400, no provider call), Exa alone
-  rejected, wrong origin (403), Exa first, small talk skipping Exa, Gemini search next, Groq 120b →
-  20b fallback, plain Gemini fallback with `researchUnavailable`, request keys only, and no keys in
-  responses or failure logs.
+  checks passed** for `AIza` keys, plus an `AQ.` check passed: a malformed `AQ.` key gets 400 with no
+  provider call, a valid `AQ.` key reaches Gemini via `x-goog-api-key` with search tools, and the env
+  decoy is not used. The 50 checks cover `/api/health`, missing/invalid keys (400, no provider call),
+  Exa alone rejected, wrong origin (403), Exa first, small talk skipping Exa, Gemini search next, Groq
+  120b → 20b fallback, plain Gemini fallback with `researchUnavailable`, request keys only, and no
+  keys in responses or failure logs.
 - Browser Settings / Keys check (`npm run test:ui`, Playwright 1.66.1 Chromium headless, no visible
   window): **passed** for both pages. It serves the real site files and `hub/public/computer.html`
   from small localhost static servers, blocks external requests, and mocks `/api/health`, `/api/chat`,
@@ -974,19 +985,29 @@ chat, and the published Windows installer is still the one from run 51039120529.
   Gemini link, device-only note, disabled input/send, invalid key error, saving Gemini + Groq + Exa,
   placeholders and Remove key state, `localStorage` (`nerdvark.chat.keys`), request body carries
   `keys`, mocked reply, persistence after reload, panel stays closed on reopen with a key, stale
-  message cleared, Remove Exa/Gemini/Groq with Groq-only still live and no-key state after the last
-  removal. Hub checks: mocked device loads, Ask disabled without a key, invalid key error, saving
-  Gemini + Groq, `localStorage` (`nerdvark.hub.keys`), Ask request carries `aiKeys`, mocked answer and
-  snippet meta, persistence after reload, Remove Gemini keeps Ask enabled, Remove Groq disables Ask
-  and clears storage. Both pages had no console or page errors and no unexpected requests. Chromium
-  was installed once with `npx playwright install chromium`; missing Linux system libraries were
-  supplied temporarily under `/tmp`, not in the repo.
+  message cleared, replacing the Gemini key with an `AQ.` auth key, Remove Exa/Gemini/Groq with
+  Groq-only still live and no-key state after the last removal. Hub checks: mocked device loads, Ask
+  disabled without a key, invalid key error, saving an `AQ.` Gemini key + Groq, `localStorage`
+  (`nerdvark.hub.keys`), Ask request carries `aiKeys`, mocked answer and snippet meta, persistence
+  after reload, Remove Gemini keeps Ask enabled, Remove Groq disables Ask and clears storage. Both
+  pages had no console or page errors and no unexpected requests. Chromium was installed once with
+  `npx playwright install chromium`; missing Linux system libraries were supplied temporarily under
+  `/tmp`, not in the repo.
 - `node --check` on all site, Hub, connector, Electron, test and CLI JS/CJS files, including
   `test/byok-ui.mjs`: passed.
 - Site build: root static files copied to `dist/` (`cmp` matched all six); `nerdvark-website.zip`
-  rebuilt with the same `README.txt` and updated `app.js`/`package.json` (657,038 bytes; SHA-256
-  `44ccc277027707c710298a37e27350f6ad0ebad3fccc2b7f60c72e4e6d67373d`). Sizes: `worker.js` 28,357 bytes;
-  `app.js` 29,215; `styles.css` 60,115; `index.html` 25,638; `404.html` 5,856; `package.json` 334.
+  rebuilt with the same `README.txt` and updated `app.js`/`worker.js` (657,094 bytes; SHA-256
+  `ba5104c91b332adc7df83a5c3cc9c010d12813f10ac212d9cf6bec9574dfceb6`). Sizes: `worker.js` 28,389 bytes;
+  `app.js` 29,267; `styles.css` 60,115; `index.html` 25,638; `404.html` 5,856; `package.json` 334.
+- **Windows workflow run 51046784464** (first BYOK push, `workflow_dispatch`, commit `6a424c6`;
+  https://github.com/Zacharyc999/nerdvark-website/actions/runs/51046784464): **all steps passed**.
+  Connector `npm test` (23/23), unpackaged Electron smoke test (includes the Settings / Keys panel,
+  preload bridge methods and encrypted key save/remove round-trip), NSIS installer build, silent
+  install, installed-app `--smoke-test`, and installer artifact upload. Artifact
+  `nerdvark-connector-windows-setup`: 121,516,898 bytes, digest
+  `sha256:cf3ec4bed06e4209b4870cbff09bff7a7ecbe04abce1c448e29c34f4ea770917`.
+- Push note: pushes made inside GitHub Actions with `GITHUB_TOKEN` do not trigger other workflows, so
+  the Windows workflow was started with `workflow_dispatch` on the pushed branch.
 - `hub/` and `connector/` dependencies: only `hub/` needed `npm ci` (74 packages) to run tests;
   connector tests use Node built-ins and the Hub app. Root `node_modules` was installed from the
   existing lockfile (`npm ci`) for Playwright; it is gitignored.
@@ -996,10 +1017,12 @@ chat, and the published Windows installer is still the one from run 51039120529.
 - The browser check uses mocked API responses on localhost. It does not test the real deployed
   site, the real Hub HTTP server, passkey sign-in, a real connector, Firefox/Safari/mobile, or a real
   key with a live provider.
-- Electron was not launched in this VM (not installed, no display). The smoke test now checks the
-  keys panel, the new preload bridge methods and an encrypted key save/remove round-trip, but it has
-  not run since the change. It needs the Windows CI workflow or a local `npm run test:electron`.
-- No live provider call was made with the new BYOK Worker (mocked fetch only).
+- Electron was not launched in this Linux VM (not installed, no display). The Windows workflow
+  verified the unpackaged and installed Electron smoke tests, including the Settings / Keys bridge
+  and encrypted key round-trip. A manual interactive install and tray/keyboard/DPI behavior on a real
+  desktop remain untested (see the earlier Windows section).
+- No live provider call was made with the new BYOK Worker (mocked fetch only), and no live test has
+  used an `AQ.` Gemini key against Google yet.
 
 ### What Zach must do next
 
@@ -1009,10 +1032,50 @@ chat, and the published Windows installer is still the one from run 51039120529.
    the new Worker ignores them).
 3. Rebuild and redeploy the Hub (Docker image) with the new code, and remove `GEMINI_API_KEY` /
    `GROQ_API_KEY` from the Hub `.env` if present.
-4. Re-run the Windows CI workflow to rebuild and smoke-test the connector installer; the previous
-   installer from run 51039120529 does not include Settings / Keys or encrypted key sending.
-5. Do a short real check with a personal Gemini key: site chat (web search, plain fallback, Remove
-   key, no-key prompt), Hub `/computer` ask, and the Windows connector Allow once flow. After deploy,
-   open both pages in a normal browser and confirm the keys panel fits the layout.
+4. Use the connector installer from the latest passing Windows workflow run (run 51046784464 passed
+   all steps; the installer from run 51039120529 does not include Settings / Keys or encrypted key
+   sending).
+5. Do a short real check with a personal Gemini key (new AI Studio keys start with `AQ.`; both
+   `AQ.` and `AIza` keys are accepted): site chat (web search, plain fallback, Remove key, no-key
+   prompt), Hub `/computer` ask, and the Windows connector Allow once flow. After deploy, open both
+   pages in a normal browser and confirm the keys panel fits the layout.
 6. Optional local UI check: from the repository root run `npm ci`, `npx playwright install chromium`,
    then `npm run test:ui`.
+
+### Other AI keys researched (not implemented)
+
+Research only; the code still supports Gemini, Groq and Exa. Best candidates to add next, in order:
+
+1. **OpenRouter** (`sk-or-v1-` + 64 lowercase hex, 73 characters; `Authorization: Bearer`;
+   `https://openrouter.ai/api/v1`; OpenAI-compatible chat plus a `web` plugin or `:online` models):
+   one key reaches hundreds of models from OpenAI, Anthropic, Google, xAI, DeepSeek, Qwen and others,
+   and it has `:free` models. Highest coverage for the least new code.
+2. **Anthropic** (`sk-ant-api03-...`; reject `sk-ant-admin01-...` admin keys; `x-api-key` plus
+   `anthropic-version`; `https://api.anthropic.com/v1/messages`; native Messages API with a
+   server-side web search tool): the most requested direct provider and the one new adapter worth
+   writing. Its format is shared by Anthropic-compatible endpoints from other vendors.
+3. **OpenAI** (`sk-proj-`, `sk-svcacct-`, or legacy `sk-`; `Authorization: Bearer`;
+   `https://api.openai.com/v1`; Responses API with the `web_search` tool): useful for ChatGPT
+   Pro/Business API credits that cannot be spent through OpenRouter.
+4. **Tavily** (`tvly-...`; `Authorization: Bearer`; `https://api.tavily.com/search`; free tier 1,000
+   credits/month): a simple search key like Exa.
+5. **Serper** (opaque key; `X-API-KEY` header, not Bearer; `https://google.serper.dev/search`;
+   2,500 free queries at signup, no card) or **Brave Search** (opaque key; `X-Subscription-Token`;
+   free monthly credit needs a card).
+
+Notes:
+- Prefix checks are hints, not proof. Bare `sk-...` is shared by OpenAI legacy, DeepSeek, Moonshot
+  and Qwen, and Mistral, Cohere, Serper and Brave keys have no fixed prefix. For those, use a loose
+  length check (or let the provider reject the key on first use) instead of a strict prefix regex.
+- Skip GitHub Models (retired July 30, 2026). Mistral Free mode has no API access; Cerebras' free
+  tier now needs a card; Perplexity documents Responses/Orchestrator formats rather than the old Sonar
+  Chat Completions API. Cloudflare Workers AI needs an Account ID as well as a token; Azure OpenAI
+  needs an endpoint and deployment name; Vertex AI uses OAuth/service accounts; AWS Bedrock API keys
+  are region-locked; Ollama only works on localhost and cannot be reached from the Hub or Worker.
+- Sources: OpenRouter auth docs (https://openrouter.ai/docs/api_reference/authentication), OpenAI
+  API keys (https://developers.openai.com/api/docs/guides/api-keys), Anthropic keys
+  (https://platform.claude.com/docs/en/manage-claude/api-keys), Google Gemini keys
+  (https://ai.google.dev/gemini-api/docs/api-key), xAI (https://docs.x.ai/), Perplexity
+  (https://docs.perplexity.ai/), Tavily (https://docs.tavily.com/), Brave
+  (https://api-dashboard.search.brave.com/documentation/pricing), Serper (https://serper.dev/),
+  Jina (https://docs.jina.ai/).

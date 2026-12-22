@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GEMINI_KEY = 'AIzaSyTestGeminiKey1234567890abcdefgh';
+const GEMINI_AUTH_KEY = 'AQ.Ab8RN6TestGeminiAuthKey1234567890abcdefghij';
 const GROQ_KEY = 'gsk_testgroqkey1234567890abcdefghijkl';
 const EXA_KEY = 'exa_test_key_1234567890';
 const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
@@ -231,7 +232,7 @@ async function runSiteCheck(browser, baseUrl) {
     assert.equal(await page.locator('#chat-input').isDisabled(), true, 'site input is disabled without a key');
     assert.equal(await page.locator('#chat-send').isDisabled(), true, 'site send button is disabled without a key');
     assert.equal(await gemini.inputValue(), '');
-    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza)');
+    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
     assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key (optional)');
     for (const name of ['gemini', 'groq', 'exa']) {
@@ -243,7 +244,7 @@ async function runSiteCheck(browser, baseUrl) {
     await gemini.fill('bad-key');
     await saveButton.click();
     await expectText(page.locator('#chat-key-message'), 'does not look valid', 'site invalid key message');
-    assert.match(await page.locator('#chat-key-message').textContent(), /Gemini.*AIza/);
+    assert.match(await page.locator('#chat-key-message').textContent(), /Gemini.*AIza or AQ\./);
     assert.equal(await page.locator('#chat-key-message').evaluate((node) => node.classList.contains('is-error')), true);
     assert.equal(await readStored(page, 'nerdvark.chat.keys'), null);
     assert.equal(await page.locator('#chat-state-text').textContent(), 'Add a key');
@@ -298,10 +299,19 @@ async function runSiteCheck(browser, baseUrl) {
     assert.equal(await gemini.getAttribute('placeholder'), SAVED_PLACEHOLDER);
     assert.equal(await remove('gemini').isEnabled(), true);
 
+    // Replace the Gemini key with a new-format AQ. auth key.
+    await gemini.fill(GEMINI_AUTH_KEY);
+    await saveButton.click();
+    await expectText(page.locator('#chat-key-message'), 'Saved on this device only.', 'site AQ key saved');
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY, exa: EXA_KEY });
+    assert.equal(await gemini.inputValue(), '');
+    assert.equal(await gemini.getAttribute('placeholder'), SAVED_PLACEHOLDER);
+    assertNoKeyInText(await page.locator('body').innerText(), [GEMINI_AUTH_KEY], 'site page after AQ save');
+
     // Remove keys one by one.
     await remove('exa').click();
     await expectText(page.locator('#chat-key-message'), 'Exa key removed from this browser.', 'site Exa removed');
-    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_KEY, groq: GROQ_KEY });
+    assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY });
     assert.equal(await exa.getAttribute('placeholder'), 'Paste your Exa key (optional)');
     assert.equal(await remove('exa').isDisabled(), true);
     assert.equal(await page.locator('#chat-state-text').textContent(), 'Live now');
@@ -316,7 +326,7 @@ async function runSiteCheck(browser, baseUrl) {
     await remove('gemini').click();
     await expectText(page.locator('#chat-key-message'), 'Gemini key removed from this browser.', 'site Gemini removed');
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.chat.keys')), { groq: GROQ_KEY });
-    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza)');
+    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await remove('gemini').isDisabled(), true);
     assert.equal(await remove('groq').isEnabled(), true);
     await expectText(page.locator('#chat-state-text'), 'Live now', 'site state with Groq only');
@@ -382,7 +392,7 @@ async function runHubCheck(browser, baseUrl) {
     await expectText(page.locator('#key-note').locator('xpath=..'), 'Keys stay in this browser only', 'Hub keys intro');
     assert.equal(await page.locator(`a[href="${KEY_URL}"]`).count(), 1, 'Hub must link to the free Gemini key page');
     assert.equal(await gemini.inputValue(), '');
-    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza)');
+    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await groq.getAttribute('placeholder'), 'Paste your Groq key (starts with gsk_)');
     for (const name of ['gemini', 'groq']) {
       assert.equal(await remove(name).isDisabled(), true, `Hub ${name} Remove key starts disabled`);
@@ -394,18 +404,18 @@ async function runHubCheck(browser, baseUrl) {
     await gemini.fill('bad-key');
     await page.locator('#save-keys').click();
     await expectText(message, 'does not look valid', 'Hub invalid key message');
-    assert.match(await message.textContent(), /Gemini.*AIza/);
+    assert.match(await message.textContent(), /Gemini.*AIza or AQ\./);
     assert.equal(await message.evaluate((node) => node.classList.contains('error')), true);
     assert.equal(await readStored(page, 'nerdvark.hub.keys'), null);
     assert.equal(await askButton.isDisabled(), true);
 
-    // Save valid keys.
-    await gemini.fill(GEMINI_KEY);
+    // Save valid keys, including a new-format Gemini AQ. auth key.
+    await gemini.fill(GEMINI_AUTH_KEY);
     await groq.fill(GROQ_KEY);
     await page.locator('#save-keys').click();
     await expectText(message, 'Saved on this device only.', 'Hub saved key message');
     assert.equal(await message.evaluate((node) => node.classList.contains('ok')), true);
-    const hubKeys = { gemini: GEMINI_KEY, groq: GROQ_KEY };
+    const hubKeys = { gemini: GEMINI_AUTH_KEY, groq: GROQ_KEY };
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), hubKeys);
     for (const input of [gemini, groq]) {
       assert.equal(await input.inputValue(), '', 'Hub key input clears after save');
@@ -455,7 +465,7 @@ async function runHubCheck(browser, baseUrl) {
     await remove('gemini').click();
     await expectText(message, 'Gemini key removed from this browser.', 'Hub Gemini removed');
     assert.deepEqual(JSON.parse(await readStored(page, 'nerdvark.hub.keys')), { groq: GROQ_KEY });
-    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza)');
+    assert.equal(await gemini.getAttribute('placeholder'), 'Paste your Gemini key (starts with AIza or AQ.)');
     assert.equal(await remove('gemini').isDisabled(), true);
     assert.equal(await remove('groq').isEnabled(), true);
     assert.equal(await askButton.isEnabled(), true, 'Hub Ask stays enabled with Groq only');

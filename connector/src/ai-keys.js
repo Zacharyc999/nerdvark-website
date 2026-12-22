@@ -1,5 +1,5 @@
 const AI_KEY_RULES = {
-  gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/, hint: 'It should start with AIza.' },
+  gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/, hint: 'It should start with AIza or AQ.' },
   groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.' }
 };
 

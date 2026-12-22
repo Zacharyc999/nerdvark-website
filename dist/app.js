@@ -131,7 +131,7 @@
           <div class="chat-key-field">
             <label for="key-gemini">Gemini key</label>
             <div class="chat-key-row">
-              <input id="key-gemini" data-key-input="gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza)">
+              <input id="key-gemini" data-key-input="gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza or AQ.)">
               <button class="chat-key-remove" type="button" data-remove-key="gemini">Remove key</button>
             </div>
           </div>
@@ -230,7 +230,7 @@
   const KEY_STORE = 'nerdvark.chat.keys';
   const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
   const KEY_RULES = {
-    gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/, hint: 'It should start with AIza.', empty: 'Paste your Gemini key (starts with AIza)', saved: SAVED_PLACEHOLDER },
+    gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/, hint: 'It should start with AIza or AQ.', empty: 'Paste your Gemini key (starts with AIza or AQ.)', saved: SAVED_PLACEHOLDER },
     groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER },
     exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/, hint: 'Check the key and try again.', empty: 'Paste your Exa key (optional)', saved: SAVED_PLACEHOLDER }
   };

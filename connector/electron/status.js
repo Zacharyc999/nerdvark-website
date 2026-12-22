@@ -71,7 +71,7 @@
     $('save-keys').disabled = Boolean(snapshot.busy);
     $('key-gemini').placeholder = geminiSaved
       ? 'Saved on this device only \u2014 paste a new key to replace'
-      : 'Paste your Gemini key (starts with AIza)';
+      : 'Paste your Gemini key (starts with AIza or AQ.)';
     $('key-groq').placeholder = groqSaved
       ? 'Saved on this device only \u2014 paste a new key to replace'
       : 'Paste your Groq key (starts with gsk_)';

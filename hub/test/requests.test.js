@@ -358,6 +358,7 @@ test('ask validates the question, device ownership and AI key format', async () 
     [{ deviceId: 'nope', question: 'What is in my notes?' }, alice.cookie, 404, 'device_not_found'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?' }, bob.cookie, 404, 'device_not_found'], // bob using alice's device id
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { gemini: 'not-a-key' } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { gemini: 'AQ.short' } }, alice.cookie, 400, 'invalid_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { groq: TEST_GEMINI_KEY } }, alice.cookie, 400, 'invalid_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: TEST_GEMINI_KEY }, alice.cookie, 400, 'invalid_ai_key'],
     [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: {} }, alice.cookie, 400, 'missing_ai_key']
@@ -385,7 +386,7 @@ test('AI keys come from the device with the request, stay in memory only, and ne
   const { app, db } = hub;
   const alice = await setupUserWithDevice(hub, 'alice');
   const secretText = 'The launch date is 14 March.';
-  const connectorKey = { gemini: 'AIzaSyConnectorGeminiKey1234567890abcde', groq: TEST_GROQ_KEY };
+  const connectorKey = { gemini: 'AQ.Ab8RN6ConnectorGeminiKey1234567890abcdefghij', groq: TEST_GROQ_KEY };
 
   // A browser-provided key goes to the AI for that one call and is never stored or echoed.
   const browserFlow = await beginFlow(app, alice.cookie, alice.device, 'When is the launch date?');

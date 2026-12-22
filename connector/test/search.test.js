@@ -195,6 +195,7 @@ test('secret redaction hides passwords, API keys, tokens, private key blocks and
   assert.match(direct, /password: "\[redacted\]"/);
   assert.match(direct, /token=\[redacted\]/);
   assert.ok(redactSecrets('id 1234567890123456').includes('[redacted number]'));
+  assert.ok(redactSecrets('key AQ.Ab8RN6SecretKey1234567890abcdefghij').includes('[redacted key]'));
   assert.equal(redactSecrets('date 2026-12-21 and time 10:30').includes('[redacted number]'), false, 'short dates must stay readable');
 });
 

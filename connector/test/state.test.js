@@ -10,6 +10,7 @@ import { aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys, validateAiKey
 import { generateDeviceKeys } from '../src/signer.js';
 
 const GEMINI_KEY = 'AIzaSySecureStoreGeminiKey1234567890abcd';
+const GEMINI_AUTH_KEY = 'AQ.Ab8RN6SecureStoreGeminiKey1234567890abcdefghij';
 const GROQ_KEY = 'gsk_securestoregroqkey1234567890abcdef';
 
 const makeTempDir = async (t, prefix = 'nerdvark-state-') => {
@@ -152,11 +153,14 @@ test('CLI state file never writes AI keys in plain text and strips any found on 
 
 test('AI key validation accepts Gemini and Groq formats and rejects junk', () => {
   assert.equal(validateAiKey('gemini', GEMINI_KEY), true);
+  assert.equal(validateAiKey('gemini', GEMINI_AUTH_KEY), true);
+  assert.equal(validateAiKey('gemini', 'AQ.short'), false);
   assert.equal(validateAiKey('gemini', GROQ_KEY), false);
   assert.equal(validateAiKey('groq', GROQ_KEY), true);
   assert.equal(validateAiKey('groq', 'gsk_short'), false);
   assert.equal(validateAiKey('unknown', GEMINI_KEY), false);
   assert.deepEqual(mergeAiKeyInput({ gemini: GEMINI_KEY }, {}).keys, { gemini: GEMINI_KEY });
+  assert.deepEqual(mergeAiKeyInput({ gemini: GEMINI_AUTH_KEY }, {}).keys, { gemini: GEMINI_AUTH_KEY });
   assert.deepEqual(mergeAiKeyInput({ gemini: '', groq: GROQ_KEY }, { gemini: GEMINI_KEY }).keys, { gemini: GEMINI_KEY, groq: GROQ_KEY });
   assert.deepEqual(mergeAiKeyInput({}, { gemini: GEMINI_KEY }).keys, { gemini: GEMINI_KEY });
   assert.match(mergeAiKeyInput({ gemini: 'bad' }, {}).error, /Gemini key does not look valid/);

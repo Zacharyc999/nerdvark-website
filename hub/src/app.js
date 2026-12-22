@@ -35,7 +35,7 @@ const RECOVERY_CODE_COUNT = 10;
 const MAX_PASSKEYS = 10;
 const MAX_QUESTION_CHARS = 1000;
 const AI_KEY_RULES = {
-  gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/ },
+  gemini: { label: 'Gemini', pattern: /^(?:AIza[0-9A-Za-z_-]{20,120}|AQ\.[0-9A-Za-z_.~-]{20,120})$/ },
   groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ }
 };
 

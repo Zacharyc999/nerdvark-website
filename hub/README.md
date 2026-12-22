@@ -125,7 +125,7 @@ The Hub checks that:
 - the Ed25519 signature verifies over the exact request ID, device ID, decision, expiry and snippet hashes;
 - the request is consumed once. A second result is rejected, and replaying a signed result after the answer does nothing.
 
-The connector may include `aiKeys: { gemini, groq }` in an `allow_once` result. Keys are validated for shape, are not part of the signature, and are used only for that answer. If both the browser and the connector send keys, the connector's key wins for the same provider and the other browser key is kept. If neither device sent a usable key, the Hub answers 400 `missing_ai_key` after clearing the snippets and audits `question.ai_failed`.
+The connector may include `aiKeys: { gemini, groq }` in an `allow_once` result. Gemini keys may start with `AIza` or `AQ.` (new Google auth keys); Groq keys start with `gsk_`. Keys are validated for shape, are not part of the signature, and are used only for that answer. If both the browser and the connector send keys, the connector's key wins for the same provider and the other browser key is kept. If neither device sent a usable key, the Hub answers 400 `missing_ai_key` after clearing the snippets and audits `question.ai_failed`.
 
 Bad signatures are audited (`question.result_rejected`, reason only). A valid approval is required before the answerer is called. If the AI provider fails, the Hub returns 502 and clears its snippet and key references; the audit event is `question.ai_failed`.
 
