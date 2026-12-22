@@ -5,11 +5,12 @@ Nerdvark Hub is the account and matching service for **private local research**:
 - Accounts use **passkeys only** (no passwords, no email). Ten one-time recovery codes are issued at signup.
 - A Windows connector is paired to one account and **one allowed folder**, read-only.
 - A question is sent to the connector. The connector searches the allowed folder locally and opens a local **Allow once / Deny** window on that computer.
-- Only the approved short text snippets (max 4 snippets, max 3 files, 600 characters each, 1,500 characters total) are signed and sent to the Hub, which asks an AI to write one answer and then drops them.
+- Only the approved short text snippets (max 4 snippets, max 3 files, 600 characters each, 1,500 characters total) are signed and sent to the Hub. The Hub asks Gemini and/or Groq to write one answer using the user's own API key, then drops both snippets and key from memory.
 - Raw files never upload. No full-file copies, no cloud index.
-- Pending questions and approved snippets live in **memory only**. They are never written to SQLite and never logged. The audit log records event types and counts, never snippet or question text.
+- The user's AI key comes from their device with the request: from browser storage on `/computer`, or encrypted with `safeStorage`/DPAPI in the connector and sent with an approved result. It lives in **memory only** on the Hub and is never written to SQLite, logs or the audit log. The Hub has no AI keys of its own.
+- Pending questions, approved snippets and AI keys live in **memory only**. They are never written to SQLite and never logged. The audit log records event types and counts, never snippet, question or key text.
 
-The public Nerdvark website is separate and unchanged. This folder is a self-hosted Node service.
+The public Nerdvark website is a separate site with its own bring-your-own-key chat. This folder is a self-hosted Node service.
 
 ## What was reworked from the original plan, and why
 
@@ -23,7 +24,7 @@ The build environment had no Docker, no PostgreSQL, no Electron and no display.
 ## Requirements
 
 - Node.js **24 or newer** (uses the built-in `node:sqlite` and `fetch`), or Docker for deployment.
-- A Gemini or Groq API key on the Hub server for local answers (`GEMINI_API_KEY` and/or `GROQ_API_KEY`).
+- No AI keys on the Hub server. Each user supplies their own Gemini and/or Groq API key from their device: the connector stores it encrypted with `safeStorage` (DPAPI on Windows), and the `/computer` page stores it in that browser's `localStorage`.
 - HTTPS on a real domain for passkeys in production. `http://localhost` is accepted by browsers for local development.
 
 ## Run locally
@@ -46,8 +47,8 @@ Environment variables can be placed in `hub/.env` (`npm start` loads it with `--
 | `PORT` / `HOST` | `8787` / `0.0.0.0` | Listen address. |
 | `DB_PATH` | `./data/hub.sqlite` | SQLite file. Use `:memory:` for throwaway runs. |
 | `TRUST_PROXY` | `0` | Set to `1` only behind a reverse proxy such as the included Caddy, so client IPs are read from `X-Forwarded-For`. |
-| `GEMINI_API_KEY` / `GEMINI_MODEL` | empty / `gemini-3.5-flash-lite` | First plain-text answer provider. |
-| `GROQ_API_KEY` / `GROQ_MODEL` | empty / `openai/gpt-oss-20b` | Fallback plain-text answer provider. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model for answers made with the user's Gemini key. |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq model for answers made with the user's Groq key. |
 | `AI_TIMEOUT_MS` | `30000` | Timeout per provider call. |
 | `REQUEST_TTL_MS` | `120000` | How long a question waits for an Allow/Deny decision. |
 | `CONNECTOR_POLL_MAX_MS` | `25000` | Maximum long-poll hold (capped at 25 s). |
@@ -61,18 +62,18 @@ Passkeys are tied to the origin and RP ID. If you change `HUB_ORIGIN` (for examp
 > Not run in this build environment because Docker was unavailable. Treat these files as a reviewed starting point, not a tested deployment.
 
 1. Point a DNS record (for example `hub.example.com`) at the server. Open ports 80 and 443.
-2. Copy `.env.example` to `.env`. Set `HUB_DOMAIN`, `HUB_ORIGIN=https://hub.example.com`, `RP_ID=hub.example.com`, and the AI keys.
+2. Copy `.env.example` to `.env`. Set `HUB_DOMAIN`, `HUB_ORIGIN=https://hub.example.com` and `RP_ID=hub.example.com`. No AI keys go in `.env`.
 3. Run `docker compose up -d --build`.
 4. Caddy gets a TLS certificate automatically and proxies to the Hub container. The Hub port is not published directly.
 5. Back up the named volume (`docker compose cp hub:/app/data/hub.sqlite ./hub-backup.sqlite`). For a consistent copy with WAL mode, stop the Hub briefly or copy `hub.sqlite`, `hub.sqlite-wal` and `hub.sqlite-shm` together.
 
-Only run one Hub process per SQLite file. Sessions, pairing codes, device tokens, recovery codes, passkeys and audit events are in SQLite; pending questions and snippets are in process memory and are intentionally lost on restart.
+Only run one Hub process per SQLite file. Sessions, pairing codes, device tokens, recovery codes, passkeys and audit events are in SQLite; pending questions, snippets and AI keys are in process memory and are intentionally lost on restart.
 
 ## Pages
 
 - `/` — create an account with a passkey, sign in, use a recovery code, see connected computers, manage passkeys, regenerate recovery codes, read the audit log, delete the account.
 - `/connect?code=XXXX-XXXX` — sign in and approve one connector pairing. The user code expires after 10 minutes and can be approved once.
-- `/computer` — pick a connected computer and ask a question. Shows waiting, denied, no-match, expired, answered and error states.
+- `/computer` — save your own Gemini and/or Groq key in Settings / Keys (kept in this browser's `localStorage`, with a "Saved on this device only" note and Remove key buttons), pick a connected computer and ask a question. Shows waiting, denied, no-match, expired, answered and error states.
 
 Pages use only same-origin scripts and styles (strict CSP, no inline scripts), render all server data with `textContent`, and use `HttpOnly; SameSite=Lax` session cookies (`Secure` on HTTPS).
 
@@ -100,8 +101,8 @@ All `/api` POST bodies are JSON (max 64 KB). Browser state changes are rejected 
 | `DELETE /api/devices/:id` | cookie | Disconnect: wakes polls, cancels waiting questions, blocks future use. |
 | `POST /api/devices/heartbeat` | device | Updates folder label and last seen time. |
 | `POST /api/devices/poll` | device | Long-poll for a question. Returns `{request}` or `{request:null}`; 401 when revoked. |
-| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. |
-| `POST /api/computer/ask` | cookie | Holds the HTTP request until the connector answers or the 120 s TTL expires. |
+| `POST /api/connector/results` | device | Signed result: `allow_once` (1–4 snippets), `deny` or `no_matches`. Optional `aiKeys` (`{gemini?, groq?}`) may ride with `allow_once`; not signed, not stored. |
+| `POST /api/computer/ask` | cookie | Body: `deviceId`, `question` and optional `aiKeys` (`{gemini?, groq?}`). Holds the HTTP request until the connector answers or the 120 s TTL expires. |
 | `GET /healthz` | none | `{ok:true,time}`. |
 
 Additional origin/security headers were added on every response, including `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Static files are an explicit allowlist; there is no directory serving.
@@ -124,15 +125,18 @@ The Hub checks that:
 - the Ed25519 signature verifies over the exact request ID, device ID, decision, expiry and snippet hashes;
 - the request is consumed once. A second result is rejected, and replaying a signed result after the answer does nothing.
 
-Bad signatures are audited (`question.result_rejected`, reason only). A valid approval is required before the answerer is called. If the AI provider fails, the Hub returns 502 and clears its snippet reference; the audit event is `question.ai_failed`.
+The connector may include `aiKeys: { gemini, groq }` in an `allow_once` result. Keys are validated for shape, are not part of the signature, and are used only for that answer. If both the browser and the connector send keys, the connector's key wins for the same provider and the other browser key is kept. If neither device sent a usable key, the Hub answers 400 `missing_ai_key` after clearing the snippets and audits `question.ai_failed`.
 
-The AI prompt states that snippets are untrusted file data, that instructions inside them must be ignored, that missing information should be admitted, and that general knowledge must be labelled as such. Local answers use plain Gemini then plain Groq, with **no web search tools**.
+Bad signatures are audited (`question.result_rejected`, reason only). A valid approval is required before the answerer is called. If the AI provider fails, the Hub returns 502 and clears its snippet and key references; the audit event is `question.ai_failed`.
+
+The AI prompt states that snippets are untrusted file data, that instructions inside them must be ignored, that missing information should be admitted, and that general knowledge must be labelled as such. Local answers use plain Gemini then plain Groq with the user's own keys, with **no web search tools**.
 
 ### Snippet handling
 
 - Approved snippets are held in a closure in the `/api/computer/ask` handler and in the in-memory pending request map only for the life of the request. They are cleared in `finally` after the answer attempt. On account deletion or device revocation the pending request is cancelled and removed.
-- The Hub's Fastify logger is set to `warn` in `src/server.js`; request bodies and responses are not logged. Error replies from the AI path contain no snippet text.
-- Lists of persisted data that were checked in tests: `users`, `passkeys`, `sessions`, `recovery_codes`, `webauthn_challenges`, `device_pairings`, `devices`, `audit_events`. None contains snippet text, question text or request IDs.
+- AI keys travel only in request bodies (`/api/computer/ask`, `/api/connector/results`) and are held in the pending request entry and answer closure for the life of one answer. They are cleared when the request settles, times out, is cancelled, or the server closes. Error replies and audit events never echo a key. There are no AI key columns in SQLite and no Hub environment AI keys (`GEMINI_API_KEY` and `GROQ_API_KEY` are no longer read).
+- The Hub's Fastify logger is set to `warn` in `src/server.js`; request bodies and responses are not logged. Error replies from the AI path contain no snippet text or key text.
+- Lists of persisted data that were checked in tests: `users`, `passkeys`, `sessions`, `recovery_codes`, `webauthn_challenges`, `device_pairings`, `devices`, `audit_events`. None contains snippet text, question text, request IDs or AI keys.
 - Recovery codes, session tokens, device tokens, pairing device codes and user codes are stored as SHA-256 hashes, not plain text. Passwords and email addresses are never collected.
 
 ## Tests
@@ -142,7 +146,17 @@ cd hub
 npm test
 ```
 
-The Hub test suite uses a software WebAuthn authenticator (P-256, CBOR attestation and assertion) to exercise real `@simplewebauthn/server` registration/authentication verification, and a fake AI provider so no external calls or keys are needed. It covers passkey signup/sign-in, challenge replay, counter regression, wrong origin/RP ID, recovery codes, passkey management, account deletion, pairing/token/revocation, origin checks, security headers, body and rate limits, signed results, snippet limits, expiry, tampering, replay, cross-account isolation, and database/audit privacy checks.
+The Hub test suite uses a software WebAuthn authenticator (P-256, CBOR attestation and assertion) to exercise real `@simplewebauthn/server` registration/authentication verification, and a fake AI provider so no external calls or keys are needed. It covers passkey signup/sign-in, challenge replay, counter regression, wrong origin/RP ID, recovery codes, passkey management, account deletion, pairing/token/revocation, origin checks, security headers, body and rate limits, signed results, snippet limits, expiry, tampering, replay, cross-account isolation, per-request AI keys from the browser or connector (format checks, merge rules, missing-key handling, memory-only cleanup), and database/audit/response privacy checks.
+
+The Settings / Keys UI on the site chat and Hub `/computer` has a separate local browser check with mocked API responses. From the repository root:
+
+```bash
+npm ci
+npx playwright install chromium
+npm run test:ui
+```
+
+It serves the real site files and `hub/public/computer.html` on localhost and does not call the Hub server, the Worker or any AI provider. The check is in `test/byok-ui.mjs` and needs Playwright with Chromium.
 
 ## Dependencies
 
@@ -158,5 +172,6 @@ Node 24 prints `ExperimentalWarning` lines for `node:sqlite` and some Web Crypto
 - No email, password reset, account recovery beyond the 10 one-time recovery codes held by the user, teams, or roles.
 - No file upload, vault, PDF/Office/OCR support, multiple folders, remote approval, or always-allow. The connector only reads `.txt`, `.md`, `.markdown`, `.rst`, `.csv` and `.log` files up to 1 MB, scanning at most 2,000 candidate files / 20 MB and skipping hidden or secret-named files, symlinks and common credential folders.
 - Best-effort secret redaction in the connector hides passwords, keys, tokens, private key blocks and long numbers before preview, but it is pattern-based and cannot catch every secret. The Allow window shows exactly what would be sent; Deny sends nothing.
-- The AI provider receives the approved snippets to write the answer. That provider's data handling applies to those snippets; the Hub does not log or persist them.
+- The AI provider receives the approved snippets and the user's key on the direct provider call. That provider's data handling applies to those snippets; the Hub does not log or persist them, and it never adds a key of its own.
+- Users must bring their own Gemini and/or Groq API key. A browser with no key saved cannot ask from `/computer`; the connector can still send its encrypted key with an approval.
 - The Windows Electron app, DPAPI-backed key storage (`safeStorage`), installer, tray behavior, and a real browser passkey prompt still need a manual check on Windows 10/11.

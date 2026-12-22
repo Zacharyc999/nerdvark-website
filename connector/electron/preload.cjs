@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('connectorBridge', {
   getState: () => ipcRenderer.invoke('connector:get-state'),
   chooseFolder: () => ipcRenderer.invoke('connector:choose-folder'),
   startPairing: (input) => ipcRenderer.invoke('connector:start-pairing', input),
+  saveAiKeys: (input) => ipcRenderer.invoke('connector:save-ai-keys', input),
+  removeAiKey: (provider) => ipcRenderer.invoke('connector:remove-ai-key', provider),
   openExternal: (url) => ipcRenderer.invoke('connector:open-external', url),
   onState: (callback) => {
     const listener = (_event, snapshot) => callback(snapshot);

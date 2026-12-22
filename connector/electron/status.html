@@ -53,6 +53,28 @@
     </section>
 
     <section class="panel">
+      <h2>Settings / Keys</h2>
+      <p class="lede">Questions from your Hub are answered with your own Gemini or Groq API key. It is stored encrypted on this computer with Windows DPAPI (Electron safeStorage). It is sent only when you press <strong>Allow once</strong>, kept in the Hub’s memory for that one answer, and never written to logs or state files.</p>
+
+      <label for="key-gemini">Gemini key</label>
+      <div class="key-row">
+        <input id="key-gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza)">
+        <button id="remove-gemini" type="button" class="secondary">Remove key</button>
+      </div>
+
+      <label for="key-groq">Groq key (fallback)</label>
+      <div class="key-row">
+        <input id="key-groq" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Groq key (starts with gsk_)">
+        <button id="remove-groq" type="button" class="secondary">Remove key</button>
+      </div>
+
+      <p id="key-message" class="message info" role="status" hidden></p>
+
+      <button id="save-keys" type="button" class="primary">Save keys</button>
+      <p class="hint center" id="ai-key-note">Saved on this device only, encrypted by the operating system. Keys are never logged or written to the state file. Get a free Gemini key at aistudio.google.com/app/apikey.</p>
+    </section>
+
+    <section class="panel">
       <h2>Status</h2>
       <p id="running-status" class="status-line">Starting…</p>
       <p id="activity" class="activity" role="status">Not started yet.</p>

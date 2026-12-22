@@ -5,9 +5,112 @@
   const $ = (id) => document.getElementById(id);
   const SECTIONS = ['chat-loading', 'chat-signin', 'chat-error', 'chat-view'];
   const DEFAULT_HINT = 'Nothing is shared until you press Allow once on your computer.';
+  const KEY_STORE = 'nerdvark.hub.keys';
+  const SAVED_PLACEHOLDER = 'Saved on this device only \u2014 paste a new key to replace';
+  const KEY_RULES = {
+    gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/, hint: 'It should start with AIza.', empty: 'Paste your Gemini key (starts with AIza)', saved: SAVED_PLACEHOLDER },
+    groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER }
+  };
+  const KEY_NAMES = Object.keys(KEY_RULES);
+  const keyInputs = Array.from(document.querySelectorAll('[data-key-input]'));
+  const keyRemoves = Array.from(document.querySelectorAll('[data-remove-key]'));
 
   let devices = [];
   let asking = false;
+
+  function loadStoredKeys() {
+    const keys = {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(KEY_STORE) || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const name of KEY_NAMES) {
+          const value = typeof parsed[name] === 'string' ? parsed[name].trim() : '';
+          if (value && KEY_RULES[name].pattern.test(value)) keys[name] = value;
+        }
+      }
+    } catch (error) {
+      return {};
+    }
+    return keys;
+  }
+
+  let storedKeys = loadStoredKeys();
+
+  function hasAnyKey() {
+    return Boolean(storedKeys.gemini || storedKeys.groq);
+  }
+
+  function storeKeys(keys) {
+    try {
+      if (Object.keys(keys).length) window.localStorage.setItem(KEY_STORE, JSON.stringify(keys));
+      else window.localStorage.removeItem(KEY_STORE);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function setKeyMessage(text, kind) {
+    const box = $('key-message');
+    box.textContent = text || '';
+    box.hidden = !text;
+    box.className = `message ${kind || 'ok'}`;
+  }
+
+  function refreshKeyUi() {
+    for (const name of KEY_NAMES) {
+      const saved = Boolean(storedKeys[name]);
+      const input = keyInputs.find((item) => item.dataset.keyInput === name);
+      const remove = keyRemoves.find((item) => item.dataset.removeKey === name);
+      if (input) input.placeholder = saved ? KEY_RULES[name].saved : KEY_RULES[name].empty;
+      if (remove) remove.disabled = !saved;
+    }
+  }
+
+  function saveKeys() {
+    const next = { ...storedKeys };
+    let changed = false;
+    for (const input of keyInputs) {
+      const name = input.dataset.keyInput;
+      const value = input.value.trim();
+      if (!value) continue;
+      if (!KEY_RULES[name].pattern.test(value)) {
+        setKeyMessage(`That ${KEY_RULES[name].label} key does not look valid. ${KEY_RULES[name].hint}`, 'error');
+        input.focus();
+        return;
+      }
+      next[name] = value;
+      changed = true;
+    }
+    if (!changed) {
+      setKeyMessage(hasAnyKey() ? 'No new key was entered. Paste a key to replace a saved one, or use Remove key.' : 'Paste at least one key first.', 'error');
+      return;
+    }
+    if (!storeKeys(next)) {
+      setKeyMessage('This browser would not save the keys. Check that site storage is allowed and try again.', 'error');
+      return;
+    }
+    storedKeys = next;
+    keyInputs.forEach((input) => { input.value = ''; });
+    refreshKeyUi();
+    syncAskState();
+    setKeyMessage('Saved on this device only.', 'ok');
+  }
+
+  function removeKey(name) {
+    const next = { ...storedKeys };
+    delete next[name];
+    if (!storeKeys(next)) {
+      setKeyMessage('This browser would not update the saved keys. Check that site storage is allowed and try again.', 'error');
+      return;
+    }
+    storedKeys = next;
+    const input = keyInputs.find((item) => item.dataset.keyInput === name);
+    if (input) input.value = '';
+    refreshKeyUi();
+    syncAskState();
+    setKeyMessage(`${KEY_RULES[name].label} key removed from this browser.`, 'ok');
+  }
 
   function show(id) {
     for (const section of SECTIONS) $(section).hidden = section !== id;
@@ -19,7 +122,7 @@
 
   function syncAskState() {
     const hasDevice = devices.length > 0;
-    $('ask-button').disabled = asking || !hasDevice;
+    $('ask-button').disabled = asking || !hasDevice || !hasAnyKey();
     $('device-select').disabled = asking || !hasDevice;
     $('refresh-devices').disabled = asking;
   }
@@ -131,7 +234,7 @@
     $('ask-hint').textContent = 'Keep the connector window open until you press Allow once or Deny on your computer.';
     showResponse('waiting', 'Waiting for your computer', `A window should be open on "${device.name}". Press Allow once or Deny there. This request expires in about 2 minutes.`, { waiting: true });
     try {
-      const result = await api('/api/computer/ask', { method: 'POST', body: { deviceId: device.id, question: question } });
+      const result = await api('/api/computer/ask', { method: 'POST', body: { deviceId: device.id, question: question, aiKeys: { ...storedKeys } } });
       if (result.status === 'answered') {
         const count = Number(result.snippetCount) || 0;
         showResponse('answered', 'Answer', result.reply, {
@@ -178,6 +281,8 @@
   }
 
   async function init() {
+    refreshKeyUi();
+    syncAskState();
     try {
       const loaded = await loadDevices();
       if (loaded) show('chat-view');
@@ -188,6 +293,10 @@
   }
 
   $('ask-form').addEventListener('submit', handleAsk);
+  $('save-keys').addEventListener('click', saveKeys);
+  keyRemoves.forEach((button) => {
+    button.addEventListener('click', () => removeKey(button.dataset.removeKey));
+  });
   $('refresh-devices').addEventListener('click', handleRefresh);
   $('device-select').addEventListener('change', updateSummary);
   $('question').addEventListener('input', updateCounter);

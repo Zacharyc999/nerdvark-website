@@ -1,6 +1,6 @@
 # Nerdvark deployment
 
-Last updated: December 21, 2026
+Last updated: December 22, 2026
 
 ## Public URL
 
@@ -31,20 +31,33 @@ own trigger buttons in the header, main area, and footer. Both pages load the sa
   intro. The chips are “What is Nerdvark?”, “What can you do?”, “What’s new in AI this week?” (asks
   for three updates with sources), and “How do you research?”. If the health check fails, the panel
   shows “Unavailable”, disables the input, send button, and starter buttons, and shows a short note.
-- Browser calls `POST /api/chat` on the same origin and gets `{ reply, sources, researched,
-  researchUnavailable, searchSuggestions }`. Each source is `{ title, url }` with an http/https URL
-  only, max 10. `searchSuggestions` holds Google’s rendered Search Suggestions HTML (empty unless
-  Gemini grounding ran).
-- `worker.js` checks the request origin, content type, body size, message count and message length.
-- `worker.js` calls the AI providers from the server. API keys never go to the browser.
+- **Bring your own key (December 22, 2026):** the chat uses the visitor’s own Gemini and/or Groq key
+  (Exa optional). A key icon button in the chat header opens **Settings / Keys**. Keys are checked for
+  basic format (Gemini starts with `AIza`, Groq starts with `gsk_`, Exa is 16–200 URL-safe characters),
+  saved only in the browser’s `localStorage` under `nerdvark.chat.keys`, and shown with a “Saved on
+  this device only” note and a Remove key button for each provider. Without a Gemini or Groq key the
+  panel shows “Add a key”, opens Keys when the chat opens, disables the input, send button, and
+  starter buttons, and shows a plain prompt with a link to get a free Gemini key
+  (`https://aistudio.google.com/app/apikey`). Keys go in the POST body (`keys: {gemini, groq, exa}`)
+  with each question and are never sent anywhere else.
+- Browser calls `POST /api/chat` on the same origin with `{ messages, keys }` and gets `{ reply,
+  sources, researched, researchUnavailable, searchSuggestions }`. Each source is `{ title, url }`
+  with an http/https URL only, max 10. `searchSuggestions` holds Google’s rendered Search Suggestions
+  HTML (empty unless Gemini grounding ran).
+- `worker.js` checks the request origin, content type, body size, message count, message length and
+  key format. Missing or badly formed keys return HTTP 400 with a plain message and no provider call.
+- `worker.js` uses the keys from that request body for that one call only. It never reads
+  `env.GEMINI_API_KEY`, `env.GROQ_API_KEY` or `env.EXA_API_KEY`, never falls back to server keys, and
+  never stores or logs a key. Upstream error logs contain only the provider label and short error
+  message.
 - Research order (first success wins):
-  1. Exa `/answer` (`EXA_API_KEY`, optional): sends the current question plus recent chat context and
+  1. Exa `/answer` (visitor’s optional Exa key): sends the current question plus recent chat context and
      a Nerdvark system prompt, and returns an answer with citations. Exa is skipped for small talk and
      Nerdvark/self questions, which use the chain below. Any Exa error, empty answer, or timeout
      (30 s) falls through to the next step.
-  2. Gemini `gemini-3.5-flash-lite` (`GEMINI_API_KEY`) with the `google_search` and `url_context`
+  2. Gemini `gemini-3.5-flash-lite` (visitor’s Gemini key) with the `google_search` and `url_context`
      tools. Returns a grounded answer, web sources, and Google’s Search Suggestions HTML.
-  3. Groq `openai/gpt-oss-120b` with Groq’s `browser_search` tool (`GROQ_API_KEY`), then
+  3. Groq `openai/gpt-oss-120b` with Groq’s `browser_search` tool (visitor’s Groq key), then
      `openai/gpt-oss-20b` with the same tool. `max_completion_tokens` is 4096 and reasoning effort is
      medium. The model decides whether a question needs the web.
   4. Plain Gemini `gemini-3.5-flash-lite` (no `google_search`; `url_context` is added only when the
@@ -93,9 +106,9 @@ own trigger buttons in the header, main area, and footer. Both pages load the sa
   - If every search path fails and a plain model answers, `researchUnavailable` is `true` and the panel
     shows: “Web research was unavailable, so this answer uses Nerdvark’s own knowledge and may be out
     of date.” with the “Live answer” tag. The reply itself also says it could not check the web.
-- `GET /api/health` returns `{"ok":true,"chat":true}` when at least one answering provider key
-  (`GEMINI_API_KEY` or `GROQ_API_KEY`) is set. `EXA_API_KEY` alone does not make chat ready because
-  the plain fallbacks and site questions still need Gemini or Groq.
+- `GET /api/health` returns `{"ok":true,"chat":true}` when the Worker is up. It no longer depends on
+  server keys; the browser decides readiness from the visitor’s saved Gemini or Groq key (an Exa-only
+  setup is not ready because plain fallbacks and site questions still need Gemini or Groq).
 - Limits: 32 KB request body, 1–12 messages, 1,500 characters per message, 16,000 characters total.
   The browser keeps at most the last 10 messages and 15,000 characters of history.
 - Rate limit: 30 chat requests per IP per 10 minutes. This uses in-memory counters per Worker isolate;
@@ -120,10 +133,11 @@ own trigger buttons in the header, main area, and footer. Both pages load the sa
     do not roll over. A 402 (out of credits), 429, 5xx, timeout or empty answer moves to the next
     research path without a second Exa call.
 
-Worker secret names set in both preview and production (values never written to the repo):
-`GEMINI_API_KEY`, `GROQ_API_KEY`. Optional: `EXA_API_KEY` (not set as of 21:47 UTC on December 21,
-2026). Add it in Sites → Secrets. When an environment has it, that environment tries Exa first. Add it
-to production; add it to preview too only if you want the hidden preview to use it.
+Worker secrets: since the BYOK change on December 22, 2026, the Worker ignores `GEMINI_API_KEY`,
+`GROQ_API_KEY` and `EXA_API_KEY`. The old `GEMINI_API_KEY` and `GROQ_API_KEY` secrets may still exist
+in preview and production from earlier builds; they are harmless but can be deleted in Sites →
+Secrets so no shared key exists on the server. Visitors’ keys come from their browser and are never
+written to the repo.
 
 ## Share tags and SEO
 
@@ -156,7 +170,7 @@ The image is 1200 × 630 pixels (166,763 bytes).
   `404.html`, `robots.txt`, `sitemap.xml`, `assets/fonts/`, and `assets/share/`.
 - Root copies of `index.html`, `app.js`, `styles.css`, `404.html`, `robots.txt`, and `sitemap.xml` must
   stay in sync with `dist/`. `server.js` serves the root files locally and uses `404.html` for misses. It
-  does not run the chat API; the live chat needs the Worker and provider keys.
+  does not run the chat API; the live chat needs the Worker and keys saved in the visitor’s browser.
 - `site-id.txt` stores the site ID used for deploy operations.
 
 ## Publish records (December 21, 2026)
@@ -896,3 +910,109 @@ installs it (`/S`), launches the installed executable with `--smoke-test`, and u
 
 Still not covered: a manual interactive install, and the tray menu, keyboard and DPI behavior on a
 real Windows 10/11 desktop. The installer is unsigned; code signing is not set up.
+
+## Bring-your-own-key (BYOK) changes (December 22, 2026)
+
+Not committed, pushed or deployed. The live site still serves build `l2` with the earlier Worker-key
+chat, and the published Windows installer is still the one from run 51039120529.
+
+### What changed
+
+- **Site chat:** `worker.js` takes `{ gemini, groq, exa }` only from the request body (`keys`), checks
+  their format, and uses them for that one call. All `env.*_API_KEY` reads are removed;
+  `/api/health` returns `{ok:true, chat:true}` without checking server keys. Provider order is
+  unchanged: Exa → Gemini search → Groq search (120b, 20b) → plain Gemini → plain Groq.
+- `app.js` adds the header **Settings / Keys** button and panel (Gemini, Groq fallback, optional Exa),
+  format checks, `localStorage` persistence (`nerdvark.chat.keys`), “Saved on this device only” note,
+  Remove key buttons, an “Add a key” state, and a setup prompt with the free Gemini key link
+  (`https://aistudio.google.com/app/apikey`). No key is sent anywhere except `/api/chat`.
+- `index.html`/`404.html` gained the key icon symbol; the `index.html` FAQ explains the visitor key.
+  `styles.css` adds compact key-panel and setup styles. Root and `dist/` copies match.
+- **Hub:** `GEMINI_API_KEY`/`GROQ_API_KEY` are removed from `config.js`, `ai.js`, `server.js`,
+  `.env.example` and the README. `/api/computer/ask` accepts optional `aiKeys`; `/api/connector/results`
+  accepts optional `aiKeys` on `allow_once` only. Keys are format-checked, merged (the connector wins
+  for the same provider and keeps the other browser key), held only in the pending entry and answer
+  closure for one answer, and cleared on settle, timeout, cancel, deny, AI failure or server close. If
+  no key arrives, the Hub clears snippets, audits `question.ai_failed`, and returns 400
+  `missing_ai_key`. `/computer` adds a Settings / Keys card backed by `localStorage`
+  (`nerdvark.hub.keys`) with format checks, the “Saved on this device only” note and Remove key
+  buttons, and sends `aiKeys` with every ask.
+- **Connector:** The status window adds Settings / Keys with password fields, format checks, the
+  “Saved on this device only” note and Remove key buttons. `SecureStore` encrypts `aiKeys` in
+  `secrets.json` with `safeStorage` (DPAPI on Windows); `config.json` never holds them, and the
+  renderer only receives booleans showing which keys are saved. `Connector.submitSigned` sends
+  `aiKeys` only with `allow_once`; deny and no_matches never carry a key. The CLI accepts
+  `--gemini-key`/`--groq-key` for one run in memory only; `state-file.js` strips `aiKeys` on save and
+  load, so the plain CLI state file never contains a key. Audit events, status events and logs never
+  contain keys. The status window's `[hidden]` rule is needed: Chromium lets an author `display:flex`
+  override the plain `hidden` attribute (checked in Chromium), so it also keeps the hidden pairing box
+  hidden.
+- **Fresh-eyes review:** removed the unused `hasAnyAiKey` helper and `has-keys` class toggle, dead
+  no-key guards in site `sendMessage` and Hub `handleAsk`, and unused `aiKey` state cleanup. The Hub
+  now reads connector `aiKeys` only when the decision is `allow_once`. Key placeholders share one
+  constant per UI, and the site keys panel clears an old message when it opens. Added
+  `test/byok-ui.mjs` and the root `npm run test:ui` script.
+- Docs updated: `DEPLOYMENT.md`, `hub/README.md`, `connector/README.md`, `hub/.env.example`.
+
+### Checks run (December 22, 2026)
+
+- Hub `npm test`: **29 passed, 0 failed** (new tests cover valid, invalid and missing AI keys from the
+  browser and the connector, merge rules, missing-key cleanup, and keys never in responses, audit,
+  SQLite or pending memory).
+- Connector `npm test`: **23 passed, 0 failed** (new tests cover SecureStore encryption of AI keys,
+  CLI state stripping and load cleanup, key format checks, key sent only with `allow_once` over a
+  live local Hub, key absent from state file, status events and audit).
+- Worker BYOK mock check (inline Node script with mocked provider fetch and decoy env keys): **50
+  checks passed**. Covers `/api/health`, missing/invalid keys (400, no provider call), Exa alone
+  rejected, wrong origin (403), Exa first, small talk skipping Exa, Gemini search next, Groq 120b →
+  20b fallback, plain Gemini fallback with `researchUnavailable`, request keys only, and no keys in
+  responses or failure logs.
+- Browser Settings / Keys check (`npm run test:ui`, Playwright 1.66.1 Chromium headless, no visible
+  window): **passed** for both pages. It serves the real site files and `hub/public/computer.html`
+  from small localhost static servers, blocks external requests, and mocks `/api/health`, `/api/chat`,
+  `/api/devices` and `/api/computer/ask`. Site checks: no-key prompt, keys panel auto-open, free
+  Gemini link, device-only note, disabled input/send, invalid key error, saving Gemini + Groq + Exa,
+  placeholders and Remove key state, `localStorage` (`nerdvark.chat.keys`), request body carries
+  `keys`, mocked reply, persistence after reload, panel stays closed on reopen with a key, stale
+  message cleared, Remove Exa/Gemini/Groq with Groq-only still live and no-key state after the last
+  removal. Hub checks: mocked device loads, Ask disabled without a key, invalid key error, saving
+  Gemini + Groq, `localStorage` (`nerdvark.hub.keys`), Ask request carries `aiKeys`, mocked answer and
+  snippet meta, persistence after reload, Remove Gemini keeps Ask enabled, Remove Groq disables Ask
+  and clears storage. Both pages had no console or page errors and no unexpected requests. Chromium
+  was installed once with `npx playwright install chromium`; missing Linux system libraries were
+  supplied temporarily under `/tmp`, not in the repo.
+- `node --check` on all site, Hub, connector, Electron, test and CLI JS/CJS files, including
+  `test/byok-ui.mjs`: passed.
+- Site build: root static files copied to `dist/` (`cmp` matched all six); `nerdvark-website.zip`
+  rebuilt with the same `README.txt` and updated `app.js`/`package.json` (657,038 bytes; SHA-256
+  `44ccc277027707c710298a37e27350f6ad0ebad3fccc2b7f60c72e4e6d67373d`). Sizes: `worker.js` 28,357 bytes;
+  `app.js` 29,215; `styles.css` 60,115; `index.html` 25,638; `404.html` 5,856; `package.json` 334.
+- `hub/` and `connector/` dependencies: only `hub/` needed `npm ci` (74 packages) to run tests;
+  connector tests use Node built-ins and the Hub app. Root `node_modules` was installed from the
+  existing lockfile (`npm ci`) for Playwright; it is gitignored.
+
+### Not verified yet
+
+- The browser check uses mocked API responses on localhost. It does not test the real deployed
+  site, the real Hub HTTP server, passkey sign-in, a real connector, Firefox/Safari/mobile, or a real
+  key with a live provider.
+- Electron was not launched in this VM (not installed, no display). The smoke test now checks the
+  keys panel, the new preload bridge methods and an encrypted key save/remove round-trip, but it has
+  not run since the change. It needs the Windows CI workflow or a local `npm run test:electron`.
+- No live provider call was made with the new BYOK Worker (mocked fetch only).
+
+### What Zach must do next
+
+1. Deploy the new site build (`dist/` + `worker.js`) to preview/production when ready; the live URL
+   stays `https://nerdvark-zh4cle.freebuff.site/`.
+2. Delete the old `GEMINI_API_KEY` and `GROQ_API_KEY` Worker secrets in Sites → Secrets (optional;
+   the new Worker ignores them).
+3. Rebuild and redeploy the Hub (Docker image) with the new code, and remove `GEMINI_API_KEY` /
+   `GROQ_API_KEY` from the Hub `.env` if present.
+4. Re-run the Windows CI workflow to rebuild and smoke-test the connector installer; the previous
+   installer from run 51039120529 does not include Settings / Keys or encrypted key sending.
+5. Do a short real check with a personal Gemini key: site chat (web search, plain fallback, Remove
+   key, no-key prompt), Hub `/computer` ask, and the Windows connector Allow once flow. After deploy,
+   open both pages in a normal browser and confirm the keys panel fits the layout.
+6. Optional local UI check: from the repository root run `npm ci`, `npx playwright install chromium`,
+   then `npm run test:ui`.

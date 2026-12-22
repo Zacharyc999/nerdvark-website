@@ -6,7 +6,11 @@ import path from 'node:path';
 import { loadStateFile, saveStateFile } from '../src/state-file.js';
 import { SecureStore } from '../electron/secure-store.js';
 import { HubApi, HubApiError } from '../src/api.js';
+import { aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys, validateAiKey } from '../src/ai-keys.js';
 import { generateDeviceKeys } from '../src/signer.js';
+
+const GEMINI_KEY = 'AIzaSySecureStoreGeminiKey1234567890abcd';
+const GROQ_KEY = 'gsk_securestoregroqkey1234567890abcdef';
 
 const makeTempDir = async (t, prefix = 'nerdvark-state-') => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -37,7 +41,7 @@ test('CLI state file round-trips and uses owner-only permissions', async (t) => 
   assert.deepEqual(leftovers, []);
 });
 
-test('SecureStore keeps config in the clear and encrypts the private key, device token and pending pairing', async (t) => {
+test('SecureStore keeps config in the clear and encrypts the private key, device token, pending pairing and AI keys', async (t) => {
   const dir = await makeTempDir(t);
   const backend = {
     available: true,
@@ -63,7 +67,8 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
     publicKey: keys.publicKey,
     privateKeyPem: keys.privateKeyPem,
     deviceToken: 'secret-device-token-value',
-    pendingPairing: { userCode: 'ABCD-EFGH', verificationUrl: 'https://hub.example.com/connect?code=ABCD-EFGH', expiresAt: 123 }
+    pendingPairing: { userCode: 'ABCD-EFGH', verificationUrl: 'https://hub.example.com/connect?code=ABCD-EFGH', expiresAt: 123 },
+    aiKeys: { gemini: GEMINI_KEY, groq: GROQ_KEY }
   };
   await store.save(state);
   const configRaw = await fs.readFile(path.join(dir, 'config.json'), 'utf8');
@@ -74,10 +79,15 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
   assert.equal('privateKeyPem' in config, false);
   assert.equal('deviceToken' in config, false);
   assert.equal('pendingPairing' in config, false);
+  assert.equal('aiKeys' in config, false);
   assert.equal(configRaw.includes(keys.privateKeyPem), false);
+  assert.equal(configRaw.includes(GEMINI_KEY), false);
+  assert.equal(configRaw.includes(GROQ_KEY), false);
   assert.equal(secretsRaw.includes(keys.privateKeyPem), false);
   assert.equal(secretsRaw.includes('secret-device-token-value'), false);
   assert.equal(secretsRaw.includes('ABCD-EFGH'), false);
+  assert.equal(secretsRaw.includes(GEMINI_KEY), false);
+  assert.equal(secretsRaw.includes(GROQ_KEY), false);
   assert.equal((await fs.readFile(path.join(dir, 'secrets.json'))).length > 0, true);
   if (process.platform !== 'win32') {
     assert.equal((await fs.stat(path.join(dir, 'secrets.json'))).mode & 0o777, 0o600);
@@ -90,6 +100,7 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
   assert.equal(loaded.privateKeyPem, state.privateKeyPem);
   assert.equal(loaded.deviceToken, state.deviceToken);
   assert.deepEqual(loaded.pendingPairing, state.pendingPairing);
+  assert.deepEqual(loaded.aiKeys, state.aiKeys);
 
   // A missing secrets file or corrupt ciphertext must not crash; only non-secret config comes back.
   await fs.writeFile(path.join(dir, 'secrets.json'), JSON.stringify({ version: 1, ciphertext: 'not-valid' }));
@@ -97,6 +108,7 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
   assert.equal(degraded.hubUrl, state.hubUrl);
   assert.equal(degraded.deviceToken, undefined);
   assert.equal(degraded.privateKeyPem, undefined);
+  assert.equal(degraded.aiKeys, undefined);
 
   // Without OS encryption the store refuses to save secrets instead of writing them in the clear.
   backend.available = false;
@@ -108,6 +120,50 @@ test('SecureStore keeps config in the clear and encrypts the private key, device
   const blockedStore = new SecureStore({ directory: missingDir, backend });
   await assert.rejects(() => blockedStore.save(state), /Operating system encryption/);
   await assert.rejects(() => fs.stat(missingDir));
+});
+
+test('CLI state file never writes AI keys in plain text and strips any found on load', async (t) => {
+  const dir = await makeTempDir(t);
+  const file = path.join(dir, 'state.json');
+  const keys = generateDeviceKeys();
+  await saveStateFile(file, {
+    hubUrl: 'http://localhost:8787',
+    deviceName: 'Test PC',
+    folder: '/tmp/docs',
+    deviceId: 'device-1',
+    deviceToken: 'token-value',
+    publicKey: keys.publicKey,
+    privateKeyPem: keys.privateKeyPem,
+    aiKeys: { gemini: GEMINI_KEY, groq: GROQ_KEY }
+  });
+  const raw = await fs.readFile(file, 'utf8');
+  assert.equal(raw.includes(GEMINI_KEY), false);
+  assert.equal(raw.includes(GROQ_KEY), false);
+  assert.equal(raw.includes('aiKeys'), false);
+  const loaded = await loadStateFile(file);
+  assert.equal(loaded.aiKeys, undefined);
+  assert.equal(loaded.deviceId, 'device-1');
+
+  // An edited file with a plain key is cleaned when loaded.
+  await fs.writeFile(file, JSON.stringify({ ...loaded, aiKeys: { gemini: GEMINI_KEY } }));
+  const cleaned = await loadStateFile(file);
+  assert.equal(cleaned.aiKeys, undefined);
+});
+
+test('AI key validation accepts Gemini and Groq formats and rejects junk', () => {
+  assert.equal(validateAiKey('gemini', GEMINI_KEY), true);
+  assert.equal(validateAiKey('gemini', GROQ_KEY), false);
+  assert.equal(validateAiKey('groq', GROQ_KEY), true);
+  assert.equal(validateAiKey('groq', 'gsk_short'), false);
+  assert.equal(validateAiKey('unknown', GEMINI_KEY), false);
+  assert.deepEqual(mergeAiKeyInput({ gemini: GEMINI_KEY }, {}).keys, { gemini: GEMINI_KEY });
+  assert.deepEqual(mergeAiKeyInput({ gemini: '', groq: GROQ_KEY }, { gemini: GEMINI_KEY }).keys, { gemini: GEMINI_KEY, groq: GROQ_KEY });
+  assert.deepEqual(mergeAiKeyInput({}, { gemini: GEMINI_KEY }).keys, { gemini: GEMINI_KEY });
+  assert.match(mergeAiKeyInput({ gemini: 'bad' }, {}).error, /Gemini key does not look valid/);
+  assert.match(mergeAiKeyInput({}, {}).error, /at least one key/);
+  assert.deepEqual(normalizeStoredAiKeys({ gemini: GEMINI_KEY, groq: 'bad', extra: 'x' }), { gemini: GEMINI_KEY });
+  assert.equal(aiKeysForRequest(null), null);
+  assert.deepEqual(aiKeysForRequest({ groq: GROQ_KEY }), { groq: GROQ_KEY });
 });
 
 test('Hub API validates the Hub address and reports friendly network errors', async () => {

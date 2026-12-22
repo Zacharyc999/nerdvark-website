@@ -34,6 +34,10 @@ const MAX_TOTAL_SNIPPET_CHARS = 1500;
 const RECOVERY_CODE_COUNT = 10;
 const MAX_PASSKEYS = 10;
 const MAX_QUESTION_CHARS = 1000;
+const AI_KEY_RULES = {
+  gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/ },
+  groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ }
+};
 
 const CSP = [
   "default-src 'self'",
@@ -105,6 +109,28 @@ const isValidUsername = (username) => typeof username === 'string' && USERNAME_P
 const isValidFolderLabel = (label) => typeof label === 'string'
   && label.length <= 200
   && !CONTROL_CHARS.test(label);
+
+// Keys come from the user's device with one request. They are checked here and returned as plain
+// strings for that one in-memory call only; callers must never store or log them.
+const parseAiKeys = (raw) => {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(400, 'invalid_ai_key', 'The AI key was not in the expected format.');
+  }
+  const keys = {};
+  for (const [name, rule] of Object.entries(AI_KEY_RULES)) {
+    const value = raw[name];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value !== 'string' || value.length > 300) {
+      fail(400, 'invalid_ai_key', `That ${rule.label} key does not look valid.`);
+    }
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    if (!rule.pattern.test(trimmed)) fail(400, 'invalid_ai_key', `That ${rule.label} key does not look valid.`);
+    keys[name] = trimmed;
+  }
+  return keys.gemini || keys.groq ? keys : null;
+};
 
 const isValidFileLabel = (file) => {
   if (typeof file !== 'string' || file.length < 1 || file.length > 160) return false;
@@ -367,6 +393,7 @@ export function buildApp(options = {}) {
     } else if (outcome.kind === 'cancelled') {
       audit(entry.userId, entry.deviceId, 'question.cancelled', { reason: outcome.reason });
     }
+    entry.aiKeys = null;
     entry.resolve(outcome);
   }
 
@@ -436,6 +463,7 @@ export function buildApp(options = {}) {
     for (const entry of [...pendingRequests.values()]) {
       if (entry.timer) clearTimeout(entry.timer);
       entry.settled = true;
+      entry.aiKeys = null;
       entry.resolve({ kind: 'cancelled', reason: 'server_closed' });
     }
     pendingRequests.clear();
@@ -1014,7 +1042,11 @@ export function buildApp(options = {}) {
     }
 
     if (decision === 'allow_once') {
-      settlePending(entry, { kind: 'allow', snippets });
+      // The connector can send the user's AI key with its approved result. It is not signed, not
+      // stored and only kept in the in-memory outcome until the answer call finishes.
+      const connectorKeys = parseAiKeys(body.aiKeys);
+      const aiKeys = connectorKeys ? { ...(entry.aiKeys || {}), ...connectorKeys } : (entry.aiKeys || null);
+      settlePending(entry, { kind: 'allow', snippets, aiKeys });
     } else {
       settlePending(entry, { kind: decision });
     }
@@ -1037,8 +1069,9 @@ export function buildApp(options = {}) {
     }
     const device = db.prepare('SELECT * FROM devices WHERE id = ? AND user_id = ? AND revoked_at IS NULL').get(deviceId, user.id);
     if (!device) fail(404, 'device_not_found', 'That computer is not connected to your account. Pair it again or pick another computer.');
-    if (!answerer.configured) {
-      fail(503, 'ai_not_configured', 'Local research is not configured on this Hub yet. The Hub server needs a Gemini or Groq API key.');
+    const askerKeys = parseAiKeys(body.aiKeys);
+    if (body.aiKeys !== undefined && body.aiKeys !== null && !askerKeys) {
+      fail(400, 'missing_ai_key', 'Add your own Gemini or Groq API key first. It stays in your browser only.');
     }
 
     const requestId = randomId();
@@ -1050,6 +1083,7 @@ export function buildApp(options = {}) {
         userId: user.id,
         deviceId: device.id,
         question,
+        aiKeys: askerKeys,
         createdAt: now,
         expiresAt,
         delivered: false,
@@ -1068,8 +1102,19 @@ export function buildApp(options = {}) {
 
     if (outcome.kind === 'allow') {
       let snippets = outcome.snippets;
+      let aiKeys = outcome.aiKeys;
       try {
-        const answer = await answerer.answer({ question, snippets });
+        if (!aiKeys || (!aiKeys.gemini && !aiKeys.groq)) {
+          audit(user.id, device.id, 'question.ai_failed');
+          if (!reply.raw.writableEnded) {
+            reply.code(400).send({
+              error: 'No AI key was available for this answer. Add your Gemini or Groq key on this device and try again. The approved snippets were cleared.',
+              code: 'missing_ai_key'
+            });
+          }
+          return;
+        }
+        const answer = await answerer.answer({ question, snippets, aiKeys });
         audit(user.id, device.id, 'question.answered', { provider: answer.provider || 'unknown', snippetCount: snippets.length });
         if (!reply.raw.writableEnded) {
           reply.send({
@@ -1089,7 +1134,9 @@ export function buildApp(options = {}) {
         }
       } finally {
         snippets = null;
+        aiKeys = null;
         outcome.snippets = null;
+        outcome.aiKeys = null;
       }
       return;
     }

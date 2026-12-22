@@ -31,14 +31,12 @@ export const buildLocalPrompt = ({ question, snippets }) => ({
 });
 
 export function createAnswerer(config, { fetchImpl = globalThis.fetch } = {}) {
-  const configured = Boolean(config.geminiApiKey || config.groqApiKey);
-
-  const callGemini = async (prompt) => {
+  const callGemini = async (prompt, apiKey) => {
     const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-goog-api-key': config.geminiApiKey
+        'x-goog-api-key': apiKey
       },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: prompt.system }] },
@@ -58,12 +56,12 @@ export function createAnswerer(config, { fetchImpl = globalThis.fetch } = {}) {
     return reply;
   };
 
-  const callGroq = async (prompt) => {
+  const callGroq = async (prompt, apiKey) => {
     const response = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.groqApiKey}`
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
         model: config.groqModel,
@@ -83,20 +81,22 @@ export function createAnswerer(config, { fetchImpl = globalThis.fetch } = {}) {
     return reply;
   };
 
-  const answer = async ({ question, snippets }) => {
-    if (!configured) throw new Error('No AI provider is configured for local research.');
+  const answer = async ({ question, snippets, aiKeys }) => {
+    const geminiKey = typeof aiKeys?.gemini === 'string' ? aiKeys.gemini.trim() : '';
+    const groqKey = typeof aiKeys?.groq === 'string' ? aiKeys.groq.trim() : '';
+    if (!geminiKey && !groqKey) throw new Error('No AI key was provided for local research.');
     const prompt = buildLocalPrompt({ question, snippets });
     const failures = [];
-    if (config.geminiApiKey) {
+    if (geminiKey) {
       try {
-        return { reply: await callGemini(prompt), provider: 'gemini' };
+        return { reply: await callGemini(prompt, geminiKey), provider: 'gemini' };
       } catch (error) {
         failures.push(error instanceof Error ? error.message : 'gemini failed');
       }
     }
-    if (config.groqApiKey) {
+    if (groqKey) {
       try {
-        return { reply: await callGroq(prompt), provider: 'groq' };
+        return { reply: await callGroq(prompt, groqKey), provider: 'groq' };
       } catch (error) {
         failures.push(error instanceof Error ? error.message : 'groq failed');
       }
@@ -104,5 +104,5 @@ export function createAnswerer(config, { fetchImpl = globalThis.fetch } = {}) {
     throw new Error(failures.join('; ') || 'local AI provider failed');
   };
 
-  return { answer, configured };
+  return { answer };
 }

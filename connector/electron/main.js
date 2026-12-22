@@ -14,6 +14,7 @@ import {
   shell
 } from 'electron';
 import { Connector } from '../src/connector.js';
+import { aiKeysForRequest, mergeAiKeyInput, normalizeStoredAiKeys } from '../src/ai-keys.js';
 import { resolveAllowedFolder } from '../src/search.js';
 import { SecureStore } from './secure-store.js';
 import { runElectronSmokeTest } from './smoke.js';
@@ -74,6 +75,7 @@ const snapshot = () => ({
   folder: state.folder || '',
   folderLabel: folderLabelFor(state.folder),
   paired: Boolean(state.deviceId && state.deviceToken && state.privateKeyPem),
+  aiKeyStatus: { gemini: Boolean(state.aiKeys && state.aiKeys.gemini), groq: Boolean(state.aiKeys && state.aiKeys.groq) },
   pairing: uiState.pairing,
   running: uiState.running,
   busy: uiState.busy,
@@ -438,6 +440,50 @@ ipcMain.handle('connector:start-pairing', async (_event, input) => {
   }
 });
 
+ipcMain.handle('connector:save-ai-keys', async (_event, input) => {
+  const merged = mergeAiKeyInput(input, state.aiKeys || {});
+  if (merged.error) return { ok: false, error: merged.error };
+  const nextKeys = merged.keys;
+  const nextState = { ...state, aiKeys: nextKeys };
+  try {
+    await store.save(nextState);
+  } catch (error) {
+    return { ok: false, error: readableError(error) };
+  }
+  state = nextState;
+  if (connector) connector.setAiKeys(nextKeys);
+  uiState.lastEvent = 'AI keys saved encrypted on this computer only. They are sent only when you press Allow once.';
+  broadcast();
+  return { ok: true, aiKeyStatus: { gemini: Boolean(nextKeys.gemini), groq: Boolean(nextKeys.groq) } };
+});
+
+ipcMain.handle('connector:remove-ai-key', async (_event, provider) => {
+  if (!['gemini', 'groq', 'all'].includes(provider)) return { ok: false, error: 'Unknown key.' };
+  const nextKeys = normalizeStoredAiKeys(state.aiKeys || {});
+  if (provider === 'all') {
+    delete nextKeys.gemini;
+    delete nextKeys.groq;
+  } else {
+    delete nextKeys[provider];
+  }
+  const nextState = { ...state };
+  if (nextKeys.gemini || nextKeys.groq) nextState.aiKeys = nextKeys;
+  else delete nextState.aiKeys;
+  try {
+    await store.save(nextState);
+  } catch (error) {
+    return { ok: false, error: readableError(error) };
+  }
+  state = nextState;
+  if (connector) connector.setAiKeys(nextKeys);
+  const label = provider === 'gemini' ? 'Gemini' : (provider === 'groq' ? 'Groq' : 'AI');
+  uiState.lastEvent = provider === 'all'
+    ? 'AI keys removed from this computer.'
+    : `${label} key removed from this computer.`;
+  broadcast();
+  return { ok: true, aiKeyStatus: { gemini: Boolean(nextKeys.gemini), groq: Boolean(nextKeys.groq) } };
+});
+
 ipcMain.handle('connector:open-external', (_event, rawUrl) => {
   if (!isHubVerificationUrl(rawUrl)) return false;
   return openVerificationUrl(rawUrl);
@@ -469,6 +515,9 @@ if (!app.requestSingleInstanceLock()) {
     } catch {
       state = {};
     }
+    const storedAiKeys = aiKeysForRequest(state.aiKeys);
+    if (storedAiKeys) state.aiKeys = storedAiKeys;
+    else delete state.aiKeys;
     try {
       buildConnector();
     } catch (error) {

@@ -754,6 +754,22 @@ button.link-danger:hover:not(:disabled) {
   flex: 0 0 auto;
 }
 
+.key-row .field {
+  flex: 1 1 260px;
+}
+
+.key-row .field label {
+  margin-top: 0.55rem;
+}
+
+.key-actions {
+  margin-top: 0.75rem;
+}
+
+.key-actions a {
+  font-size: 0.9rem;
+}
+
 .device-summary {
   font-size: 0.86rem;
   color: var(--muted);

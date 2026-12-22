@@ -9,6 +9,9 @@ export { generateDeviceKeys };
 
 export const TEST_ORIGIN = 'http://localhost:8787';
 export const TEST_RP_ID = 'localhost';
+export const TEST_GEMINI_KEY = 'AIzaSyTestGeminiKey1234567890abcdefgh';
+export const TEST_GROQ_KEY = 'gsk_testgroqkey1234567890abcdefghijkl';
+export const TEST_AI_KEYS = { gemini: TEST_GEMINI_KEY };
 
 const b64u = (value) => Buffer.from(value).toString('base64url');
 
@@ -135,17 +138,18 @@ export const cookieFrom = (response) => {
   return first ? first.split(';')[0] : '';
 };
 
-export const makeFakeAi = ({ configured = true, fail = false, reply = null } = {}) => {
+export const makeFakeAi = ({ fail = false, reply = null } = {}) => {
   const calls = [];
   return {
-    configured,
     calls,
-    async answer({ question, snippets }) {
+    async answer({ question, snippets, aiKeys }) {
       calls.push({
         question,
-        snippets: snippets.map((snippet) => ({ file: snippet.file, text: snippet.text }))
+        snippets: snippets.map((snippet) => ({ file: snippet.file, text: snippet.text })),
+        aiKeys: aiKeys ? { ...aiKeys } : null
       });
       if (fail) throw new Error('fake AI failure');
+      if (!aiKeys || (!aiKeys.gemini && !aiKeys.groq)) throw new Error('No AI key was provided for local research.');
       return {
         reply: reply || `Fake answer from ${snippets.length} local snippet${snippets.length === 1 ? '' : 's'}.`,
         provider: 'fake'

@@ -63,6 +63,21 @@
     $('device-name').disabled = Boolean(snapshot.busy);
     $('open-hub').disabled = !snapshot.pairing;
 
+    const keyStatus = snapshot.aiKeyStatus || {};
+    const geminiSaved = Boolean(keyStatus.gemini);
+    const groqSaved = Boolean(keyStatus.groq);
+    $('key-gemini').disabled = Boolean(snapshot.busy);
+    $('key-groq').disabled = Boolean(snapshot.busy);
+    $('save-keys').disabled = Boolean(snapshot.busy);
+    $('key-gemini').placeholder = geminiSaved
+      ? 'Saved on this device only \u2014 paste a new key to replace'
+      : 'Paste your Gemini key (starts with AIza)';
+    $('key-groq').placeholder = groqSaved
+      ? 'Saved on this device only \u2014 paste a new key to replace'
+      : 'Paste your Groq key (starts with gsk_)';
+    $('remove-gemini').disabled = !geminiSaved || Boolean(snapshot.busy);
+    $('remove-groq').disabled = !groqSaved || Boolean(snapshot.busy);
+
     const runningStatus = $('running-status');
     if (snapshot.running) {
       runningStatus.textContent = 'Running. Waiting for questions from your Hub.';
@@ -113,6 +128,54 @@
   $('open-hub').addEventListener('click', async () => {
     if (!snapshot || !snapshot.pairing || !snapshot.pairing.verificationUrl) return;
     await bridge.openExternal(snapshot.pairing.verificationUrl);
+  });
+
+  function showKeyMessage(text, isError) {
+    const box = $('key-message');
+    box.textContent = text || '';
+    box.hidden = !text;
+    box.className = `message ${isError ? 'error' : 'info'}`;
+  }
+
+  $('save-keys').addEventListener('click', async () => {
+    const gemini = $('key-gemini').value.trim();
+    const groq = $('key-groq').value.trim();
+    const hasSaved = Boolean(snapshot && (snapshot.aiKeyStatus?.gemini || snapshot.aiKeyStatus?.groq));
+    if (!gemini && !groq && !hasSaved) {
+      showKeyMessage('Paste at least one key first.', true);
+      $('key-gemini').focus();
+      return;
+    }
+    const button = $('save-keys');
+    button.disabled = true;
+    try {
+      const result = await bridge.saveAiKeys({ gemini, groq });
+      if (!result || !result.ok) {
+        showKeyMessage((result && result.error) || 'Could not save the keys.', true);
+        return;
+      }
+      $('key-gemini').value = '';
+      $('key-groq').value = '';
+      if (snapshot) snapshot.aiKeyStatus = result.aiKeyStatus;
+      render();
+      showKeyMessage('Saved on this device only. Keys are sent only when you press Allow once.', false);
+    } finally {
+      button.disabled = Boolean(snapshot && snapshot.busy);
+    }
+  });
+
+  ['gemini', 'groq'].forEach((provider) => {
+    $(`remove-${provider}`).addEventListener('click', async () => {
+      const result = await bridge.removeAiKey(provider);
+      if (!result || !result.ok) {
+        showKeyMessage((result && result.error) || 'Could not remove the key.', true);
+        return;
+      }
+      $(`key-${provider}`).value = '';
+      if (snapshot) snapshot.aiKeyStatus = result.aiKeyStatus;
+      render();
+      showKeyMessage(`${provider === 'gemini' ? 'Gemini' : 'Groq'} key removed from this computer.`, false);
+    });
   });
 
   $('hub-url').addEventListener('input', () => {

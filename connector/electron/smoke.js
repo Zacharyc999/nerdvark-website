@@ -147,7 +147,11 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
     pairButton: document.getElementById('pair-button')?.textContent || '',
     folderBox: document.getElementById('folder-path')?.textContent || '',
     errorHidden: Boolean(document.getElementById('error-message')?.hidden),
-    bridgeOk: ['getState', 'chooseFolder', 'startPairing', 'openExternal', 'onState', 'onApproval', 'respondApproval']
+    keyInputsPassword: ['key-gemini', 'key-groq'].every((id) => document.getElementById(id)?.type === 'password'),
+    keyButtons: Boolean(document.getElementById('save-keys') && document.getElementById('remove-gemini') && document.getElementById('remove-groq')),
+    keyNote: (document.getElementById('ai-key-note')?.textContent || '').includes('Saved on this device only'),
+    keyMessageHidden: Boolean(document.getElementById('key-message')?.hidden),
+    bridgeOk: ['getState', 'chooseFolder', 'startPairing', 'saveAiKeys', 'removeAiKey', 'openExternal', 'onState', 'onApproval', 'respondApproval']
       .every((key) => typeof window.connectorBridge?.[key] === 'function'),
     noNodeGlobals: typeof require === 'undefined' && typeof process === 'undefined' && typeof Buffer === 'undefined'
   }))()`);
@@ -156,6 +160,9 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
   assert(statusUi.pairButton.trim() === 'Pair this computer', `Unexpected pair button: ${statusUi.pairButton}`);
   assert(statusUi.folderBox === 'No folder chosen yet', `Unexpected folder box: ${statusUi.folderBox}`);
   assert(statusUi.errorHidden, 'Status window showed an error before pairing.');
+  assert(statusUi.keyInputsPassword && statusUi.keyButtons, 'Settings / Keys controls are missing from the status window.');
+  assert(statusUi.keyNote, 'Settings / Keys is missing the saved-on-this-device note.');
+  assert(statusUi.keyMessageHidden, 'Settings / Keys showed a message before any key was entered.');
   assert(statusUi.bridgeOk, 'Status preload bridge is incomplete.');
   assert(statusUi.noNodeGlobals, 'Status renderer exposes Node globals.');
   console.log('[electron-smoke] status window rendered with sandboxed preload bridge');
@@ -173,18 +180,37 @@ export async function runElectronSmokeTest({ store, requestApproval, getStatusWi
       deviceToken: 'smoke-device-token-plaintext',
       publicKey: 'smoke-public-key',
       privateKeyPem: '-----BEGIN PRIVATE KEY-----\nSMOKE-PRIVATE-KEY\n-----END PRIVATE KEY-----',
-      pendingPairing: null
+      pendingPairing: null,
+      aiKeys: {
+        gemini: 'AIzaSySmokeTestGeminiKey1234567890abcd',
+        groq: 'gsk_smoketestgroqkey1234567890abcdef'
+      }
     };
+
+    // Save and remove a key through the real preload bridge and IPC handler.
+    const keySaved = await execute(statusWin, `window.connectorBridge.saveAiKeys({ gemini: ${JSON.stringify(sample.aiKeys.gemini)}, groq: '' })`);
+    assert(keySaved && keySaved.ok && keySaved.aiKeyStatus?.gemini === true, 'Saving an AI key through the status bridge failed.');
+    await waitFor(async () => {
+      const saved = await execute(statusWin, `(() => ({ placeholder: document.getElementById('key-gemini')?.placeholder || '', removeDisabled: Boolean(document.getElementById('remove-gemini')?.disabled) }))()`);
+      return saved.placeholder.includes('Saved on this device only') && saved.removeDisabled === false;
+    }, 'saved AI key status');
+    const keyRemoved = await execute(statusWin, `window.connectorBridge.removeAiKey('gemini')`);
+    assert(keyRemoved && keyRemoved.ok && keyRemoved.aiKeyStatus?.gemini === false, 'Removing an AI key through the status bridge failed.');
+    console.log('[electron-smoke] AI key saved and removed through the status bridge');
+
     await store.save(sample);
     const configText = await fs.readFile(path.join(userDataDir, 'config.json'), 'utf8');
     const secretsText = await fs.readFile(path.join(userDataDir, 'secrets.json'), 'utf8');
     assert(!configText.includes(sample.deviceToken) && !configText.includes('BEGIN PRIVATE KEY'), 'config.json leaked secret material.');
     assert(!secretsText.includes(sample.deviceToken) && !secretsText.includes('BEGIN PRIVATE KEY'), 'secrets.json stored plaintext secret material.');
+    assert(!configText.includes('SmokeTestGeminiKey') && !configText.includes('smoketestgroqkey'), 'config.json leaked AI keys.');
+    assert(!secretsText.includes('SmokeTestGeminiKey') && !secretsText.includes('smoketestgroqkey'), 'secrets.json stored plaintext AI keys.');
     const storedSecrets = JSON.parse(secretsText);
     assert(typeof storedSecrets.ciphertext === 'string' && storedSecrets.ciphertext.length > 20, 'secrets.json has no ciphertext.');
     const loaded = await store.load();
     assert(loaded.deviceName === sample.deviceName && loaded.hubUrl === sample.hubUrl, 'SecureStore did not restore config.');
     assert(loaded.deviceToken === sample.deviceToken && loaded.privateKeyPem === sample.privateKeyPem, 'SecureStore did not restore encrypted secrets.');
+    assert(loaded.aiKeys?.gemini === sample.aiKeys.gemini && loaded.aiKeys?.groq === sample.aiKeys.groq, 'SecureStore did not restore encrypted AI keys.');
     console.log('[electron-smoke] secure store encrypted and restored state');
   } else {
     console.log('[electron-smoke] secure store round-trip skipped (no OS encryption on this host)');

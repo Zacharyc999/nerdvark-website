@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { HubApi } from './api.js';
+import { aiKeysForRequest } from './ai-keys.js';
 import { resolveAllowedFolder, searchFolder } from './search.js';
 import { derivePublicKey, generateDeviceKeys, signApproval } from './signer.js';
 
@@ -79,6 +80,12 @@ export class Connector {
   async persistState() {
     if (this.persistError) throw this.persistError;
     await this.persistCallback({ ...this.state });
+  }
+
+  setAiKeys(aiKeys) {
+    const safe = aiKeysForRequest(aiKeys);
+    if (safe) this.state.aiKeys = safe;
+    else delete this.state.aiKeys;
   }
 
   async pair({ onCode = null, signal = null } = {}) {
@@ -161,7 +168,7 @@ export class Connector {
     return Date.now() + this.resultTtlMs;
   }
 
-  async submitSigned({ requestId, decision, snippets, signal = null }) {
+  async submitSigned({ requestId, decision, snippets, aiKeys = null, signal = null }) {
     const expiresAt = this.freshExpiry();
     const payload = {
       requestId,
@@ -169,6 +176,12 @@ export class Connector {
       expiresAt,
       snippets: decision === 'allow_once' ? snippets : []
     };
+    // The user's AI key rides along only with an approved result, for that one answer. It is not
+    // signed, persisted, logged or written to status events.
+    if (decision === 'allow_once') {
+      const safeKeys = aiKeysForRequest(aiKeys);
+      if (safeKeys) payload.aiKeys = safeKeys;
+    }
     const signature = signApproval({
       privateKeyPem: this.state.privateKeyPem,
       deviceId: this.state.deviceId,
@@ -239,7 +252,7 @@ export class Connector {
       }
 
       if (choice === 'allow_once') {
-        await this.submitSigned({ requestId, decision: 'allow_once', snippets, signal });
+        await this.submitSigned({ requestId, decision: 'allow_once', snippets, aiKeys: this.state.aiKeys, signal });
         this.onStatus({ type: 'result', requestId, decision: 'allow_once', snippetCount: snippets.length, stats });
         return { decision: 'allow_once', snippetCount: snippets.length };
       }

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { aiKeysForRequest } from '../src/ai-keys.js';
 
 const writeAtomic = async (file, text) => {
   const temporary = `${file}.${process.pid}.tmp`;
@@ -55,17 +56,23 @@ export class SecureStore {
 
   async save(state) {
     if (!(await this.isAvailable())) {
-      throw new Error('Operating system encryption is not available, so the connector will not save its private key or device token. Pairing is blocked until protected storage works.');
+      throw new Error('Operating system encryption is not available, so the connector will not save its private key, device token or AI keys. Pairing and key saving are blocked until protected storage works.');
     }
     const {
       privateKeyPem = null,
       deviceToken = null,
       pendingPairing = null,
+      aiKeys = null,
       ...config
     } = state || {};
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
     await writeAtomic(this.configFile, `${JSON.stringify(config, null, 2)}\n`);
-    const ciphertext = await this.backend.encryptString(JSON.stringify({ privateKeyPem, deviceToken, pendingPairing }));
+    const ciphertext = await this.backend.encryptString(JSON.stringify({
+      privateKeyPem,
+      deviceToken,
+      pendingPairing,
+      aiKeys: aiKeysForRequest(aiKeys)
+    }));
     await writeAtomic(this.secretsFile, `${JSON.stringify({ version: 1, ciphertext }, null, 2)}\n`);
   }
 }

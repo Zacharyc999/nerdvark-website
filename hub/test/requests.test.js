@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  TEST_AI_KEYS,
+  TEST_GEMINI_KEY,
+  TEST_GROQ_KEY,
   VirtualAuthenticator,
   createTestHub,
   deviceHeaders,
@@ -22,7 +25,7 @@ async function setupUserWithDevice(hub, username = 'alice') {
   return { ...signup, device };
 }
 
-async function beginFlow(app, cookie, device, question) {
+async function beginFlow(app, cookie, device, question, { aiKeys = TEST_AI_KEYS } = {}) {
   const pollPromise = app.inject({
     method: 'POST',
     url: '/api/devices/poll',
@@ -34,7 +37,7 @@ async function beginFlow(app, cookie, device, question) {
     method: 'POST',
     url: '/api/computer/ask',
     headers: { cookie },
-    payload: { deviceId: device.deviceId, question }
+    payload: { deviceId: device.deviceId, question, ...(aiKeys ? { aiKeys } : {}) }
   });
   const pollResponse = await pollPromise;
   assert.equal(pollResponse.statusCode, 200, pollResponse.body);
@@ -108,14 +111,17 @@ test('an approved question sends only approved snippets to the AI, returns the a
   assert.equal(auditText.includes(secretText), false);
   assert.equal(auditText.includes('launch date'), false);
   assert.equal(auditText.includes('notes/launch.md'), false);
+  assert.equal(auditText.includes(TEST_GEMINI_KEY), false);
+  assert.equal(JSON.stringify(answer).includes(TEST_GEMINI_KEY), false);
 
-  // No table in SQLite holds the snippet text, question, or request ID after the answer.
+  // No table in SQLite holds the snippet text, question, request ID or AI key after the answer.
   for (const table of ['audit_events', 'devices', 'users', 'sessions', 'passkeys', 'recovery_codes', 'device_pairings', 'webauthn_challenges']) {
     const rows = db.prepare(`SELECT * FROM ${table}`).all();
     const dump = JSON.stringify(rows);
     assert.equal(dump.includes(secretText), false, `${table} must not contain snippet text`);
     assert.equal(dump.includes('launch date'), false, `${table} must not contain the question`);
     assert.equal(dump.includes(request.requestId), false, `${table} must not contain the request ID`);
+    assert.equal(dump.includes(TEST_GEMINI_KEY), false, `${table} must not contain the AI key`);
   }
   assert.equal(app.hub.pendingRequests.size, 0, 'pending request must be removed from memory');
   await app.close();
@@ -338,7 +344,7 @@ test('disconnecting a computer cancels its waiting question and wakes a waiting 
   await app.close();
 });
 
-test('ask validates the question, device ownership and AI configuration', async () => {
+test('ask validates the question, device ownership and AI key format', async () => {
   const ai = makeFakeAi();
   const hub = await createTestHub({ ai });
   const { app, db } = hub;
@@ -346,38 +352,127 @@ test('ask validates the question, device ownership and AI configuration', async 
   const bob = await setupUserWithDevice(hub, 'bob');
 
   const cases = [
-    [{ deviceId: alice.device.deviceId, question: '   ' }, 400, 'invalid_question'],
-    [{ deviceId: alice.device.deviceId, question: 'x'.repeat(1001) }, 400, 'invalid_question'],
-    [{ deviceId: alice.device.deviceId, question: 'bad\u0000char' }, 400, 'invalid_question'],
-    [{ deviceId: 'nope', question: 'What is in my notes?' }, 404, 'device_not_found'],
-    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?' }, 404, 'device_not_found'] // bob using alice's device id
+    [{ deviceId: alice.device.deviceId, question: '   ' }, alice.cookie, 400, 'invalid_question'],
+    [{ deviceId: alice.device.deviceId, question: 'x'.repeat(1001) }, alice.cookie, 400, 'invalid_question'],
+    [{ deviceId: alice.device.deviceId, question: 'bad\u0000char' }, alice.cookie, 400, 'invalid_question'],
+    [{ deviceId: 'nope', question: 'What is in my notes?' }, alice.cookie, 404, 'device_not_found'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?' }, bob.cookie, 404, 'device_not_found'], // bob using alice's device id
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { gemini: 'not-a-key' } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: { groq: TEST_GEMINI_KEY } }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: TEST_GEMINI_KEY }, alice.cookie, 400, 'invalid_ai_key'],
+    [{ deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: {} }, alice.cookie, 400, 'missing_ai_key']
   ];
-  for (let index = 0; index < cases.length; index += 1) {
-    const [payload, status, code] = cases[index];
-    const cookie = index === cases.length - 1 ? bob.cookie : alice.cookie;
+  for (const [payload, cookie, status, code] of cases) {
     const response = await app.inject({ method: 'POST', url: '/api/computer/ask', headers: { cookie }, payload });
     assert.equal(response.statusCode, status, `${code}: ${response.body}`);
     assert.equal(response.json().code, code);
   }
-  const withoutSession = await app.inject({ method: 'POST', url: '/api/computer/ask', payload: { deviceId: alice.device.deviceId, question: 'Hi?' } });
+  const withoutSession = await app.inject({ method: 'POST', url: '/api/computer/ask', payload: { deviceId: alice.device.deviceId, question: 'Hi?', aiKeys: TEST_AI_KEYS } });
   assert.equal(withoutSession.statusCode, 401);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE event_type = 'question.asked'").get().count, 0);
+  assert.equal(app.hub.pendingRequests.size, 0);
 
   // Revoked device cannot be asked.
   await app.inject({ method: 'DELETE', url: `/api/devices/${alice.device.deviceId}`, headers: { cookie: alice.cookie } });
-  const revoked = await app.inject({ method: 'POST', url: '/api/computer/ask', headers: { cookie: alice.cookie }, payload: { deviceId: alice.device.deviceId, question: 'What is in my notes?' } });
+  const revoked = await app.inject({ method: 'POST', url: '/api/computer/ask', headers: { cookie: alice.cookie }, payload: { deviceId: alice.device.deviceId, question: 'What is in my notes?', aiKeys: TEST_AI_KEYS } });
   assert.equal(revoked.statusCode, 404);
+  await app.close();
+});
 
-  // No AI provider configured: fail before contacting a computer.
-  const aiOff = makeFakeAi({ configured: false });
-  const hubOff = await createTestHub({ ai: aiOff });
-  const carol = await setupUserWithDevice(hubOff, 'carol');
-  const offResponse = await hubOff.app.inject({ method: 'POST', url: '/api/computer/ask', headers: { cookie: carol.cookie }, payload: { deviceId: carol.device.deviceId, question: 'What is in my notes?' } });
-  assert.equal(offResponse.statusCode, 503);
-  assert.equal(offResponse.json().code, 'ai_not_configured');
-  assert.equal(hubOff.app.hub.pendingRequests.size, 0);
-  assert.equal(aiOff.calls.length, 0);
-  await hubOff.app.close();
+test('AI keys come from the device with the request, stay in memory only, and never reach responses, audit or SQLite', async () => {
+  const ai = makeFakeAi();
+  const hub = await createTestHub({ ai });
+  const { app, db } = hub;
+  const alice = await setupUserWithDevice(hub, 'alice');
+  const secretText = 'The launch date is 14 March.';
+  const connectorKey = { gemini: 'AIzaSyConnectorGeminiKey1234567890abcde', groq: TEST_GROQ_KEY };
+
+  // A browser-provided key goes to the AI for that one call and is never stored or echoed.
+  const browserFlow = await beginFlow(app, alice.cookie, alice.device, 'When is the launch date?');
+  const browserPayload = signedResult(alice.device, alice.device.deviceId, {
+    requestId: browserFlow.request.requestId,
+    decision: 'allow_once',
+    snippets: [{ file: 'notes/launch.md', text: secretText }]
+  });
+  assert.equal((await submitResult(app, alice.device, browserPayload)).statusCode, 200);
+  const browserAnswer = await browserFlow.askPromise;
+  assert.equal(browserAnswer.statusCode, 200, browserAnswer.body);
+  assert.deepEqual(ai.calls[0].aiKeys, TEST_AI_KEYS);
+  assert.equal(browserAnswer.body.includes(TEST_GEMINI_KEY), false);
+  assert.equal(app.hub.pendingRequests.size, 0);
+
+  // A connector-provided key is used when the browser sent none.
+  const connectorFlow = await beginFlow(app, alice.cookie, alice.device, 'Summarize my notes.', { aiKeys: null });
+  const connectorPayload = signedResult(alice.device, alice.device.deviceId, {
+    requestId: connectorFlow.request.requestId,
+    decision: 'allow_once',
+    snippets: [{ file: 'notes/launch.md', text: secretText }]
+  });
+  connectorPayload.aiKeys = connectorKey;
+  assert.equal((await submitResult(app, alice.device, connectorPayload)).statusCode, 200);
+  const connectorAnswer = await connectorFlow.askPromise;
+  assert.equal(connectorAnswer.statusCode, 200, connectorAnswer.body);
+  assert.deepEqual(ai.calls[1].aiKeys, connectorKey);
+  assert.equal(connectorAnswer.body.includes(TEST_GROQ_KEY), false);
+  assert.equal(connectorAnswer.body.includes(connectorKey.gemini), false);
+
+  // A connector key wins for the same provider and keeps the other key the browser sent.
+  const mixedFlow = await beginFlow(app, alice.cookie, alice.device, 'And the budget?');
+  const mixedPayload = signedResult(alice.device, alice.device.deviceId, {
+    requestId: mixedFlow.request.requestId,
+    decision: 'allow_once',
+    snippets: [{ file: 'notes/launch.md', text: secretText }]
+  });
+  mixedPayload.aiKeys = { groq: TEST_GROQ_KEY };
+  assert.equal((await submitResult(app, alice.device, mixedPayload)).statusCode, 200);
+  assert.equal((await mixedFlow.askPromise).statusCode, 200);
+  assert.deepEqual(ai.calls[2].aiKeys, { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY });
+
+  // No key from either device: the request is cleared, snippets are dropped and no AI call is made.
+  const noKeyFlow = await beginFlow(app, alice.cookie, alice.device, 'Any key at all?', { aiKeys: null });
+  const noKeyResult = await submitResult(app, alice.device, signedResult(alice.device, alice.device.deviceId, {
+    requestId: noKeyFlow.request.requestId,
+    decision: 'allow_once',
+    snippets: [{ file: 'notes/launch.md', text: secretText }]
+  }));
+  assert.equal(noKeyResult.statusCode, 200);
+  const noKeyResponse = await noKeyFlow.askPromise;
+  assert.equal(noKeyResponse.statusCode, 400, noKeyResponse.body);
+  assert.equal(noKeyResponse.json().code, 'missing_ai_key');
+  assert.match(noKeyResponse.json().error, /cleared/i);
+  assert.equal(noKeyResponse.body.includes(secretText), false);
+  assert.equal(ai.calls.length, 3);
+  assert.equal(app.hub.pendingRequests.size, 0);
+
+  // An invalid key on a signed result is rejected without consuming the pending request.
+  const badKeyFlow = await beginFlow(app, alice.cookie, alice.device, 'Bad key test?', { aiKeys: null });
+  const badPayload = signedResult(alice.device, alice.device.deviceId, {
+    requestId: badKeyFlow.request.requestId,
+    decision: 'allow_once',
+    snippets: [{ file: 'notes/launch.md', text: secretText }]
+  });
+  badPayload.aiKeys = { gemini: 'plainly-not-valid' };
+  const badResponse = await submitResult(app, alice.device, badPayload);
+  assert.equal(badResponse.statusCode, 400);
+  assert.equal(badResponse.json().code, 'invalid_ai_key');
+  assert.equal(app.hub.pendingRequests.size, 1);
+  const retry = await submitResult(app, alice.device, signedResult(alice.device, alice.device.deviceId, {
+    requestId: badKeyFlow.request.requestId,
+    decision: 'deny'
+  }));
+  assert.equal(retry.statusCode, 200);
+  assert.equal((await badKeyFlow.askPromise).json().status, 'denied');
+  assert.equal(app.hub.pendingRequests.size, 0);
+  assert.equal(ai.calls.length, 3);
+
+  // Keys never appear in the audit log, any SQLite table, or pending memory after the answer.
+  const audit = await app.inject({ method: 'GET', url: '/api/audit', headers: { cookie: alice.cookie } });
+  const allKeys = [TEST_GEMINI_KEY, TEST_GROQ_KEY, connectorKey.gemini, connectorKey.groq];
+  for (const key of allKeys) assert.equal(audit.body.includes(key), false, 'audit must not contain AI keys');
+  for (const table of ['audit_events', 'devices', 'users', 'sessions', 'passkeys', 'recovery_codes', 'device_pairings', 'webauthn_challenges']) {
+    const dump = JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all());
+    for (const key of allKeys) assert.equal(dump.includes(key), false, `${table} must not contain AI keys`);
+  }
   await app.close();
 });
 

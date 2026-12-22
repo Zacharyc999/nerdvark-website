@@ -49,6 +49,32 @@
         <span><strong>Files stay on your computer.</strong> No uploads, no full-file copies, no cloud index. At most 4 snippets, up to 600 characters each and 1,500 characters in total. Approved text lives in memory only, is never logged, and is cleared after the answer.</span>
       </div>
 
+      <section class="card spaced" aria-labelledby="keys-title">
+        <h2 id="keys-title">Settings / Keys</h2>
+        <p class="hint">Answers use your own Gemini or Groq API key. Keys stay in this browser only and go with each question. The Hub keeps a key in memory only while it writes that one answer, and never writes it to the database or logs.</p>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-gemini">Gemini key</label>
+            <input id="key-gemini" data-key-input="gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza)">
+          </div>
+          <button type="button" class="secondary" data-remove-key="gemini">Remove key</button>
+        </div>
+        <div class="device-row key-row">
+          <div class="field">
+            <label for="key-groq">Groq key (fallback)</label>
+            <input id="key-groq" data-key-input="groq" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Groq key (starts with gsk_)">
+          </div>
+          <button type="button" class="secondary" data-remove-key="groq">Remove key</button>
+        </div>
+        <p id="key-message" class="message" role="status" hidden></p>
+        <div class="row key-actions">
+          <button type="button" class="secondary" id="save-keys">Save keys</button>
+          <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
+          <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a Groq key</a>
+        </div>
+        <p class="hint" id="key-note">Saved on this device only. Keys are never stored on the Hub.</p>
+      </section>
+
       <div class="card">
         <form id="ask-form" novalidate>
           <div class="device-row">

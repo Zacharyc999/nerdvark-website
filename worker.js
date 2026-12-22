@@ -81,7 +81,38 @@ const jsonResponse = (data, status = 200, extraHeaders = {}) => new Response(JSO
   headers: { ...JSON_HEADERS, ...extraHeaders }
 });
 
-const hasProvider = (env) => Boolean(env.GROQ_API_KEY || env.GEMINI_API_KEY);
+const KEY_RULES = {
+  gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/ },
+  groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/ },
+  exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/ }
+};
+
+const MISSING_KEY_ERROR = 'Add your own Gemini or Groq API key first. Open Settings / Keys to paste one.';
+
+const extractKeys = (body) => {
+  const raw = body && typeof body === 'object' ? body.keys : null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { keys: null, error: MISSING_KEY_ERROR };
+  }
+  const keys = {};
+  for (const [name, rule] of Object.entries(KEY_RULES)) {
+    const value = raw[name];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value !== 'string' || value.length > 300) {
+      return { keys: null, error: 'One of the API keys was not in the expected format. Check it in Settings / Keys.' };
+    }
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    if (!rule.pattern.test(trimmed)) {
+      return { keys: null, error: `That ${rule.label} key does not look valid. Check it in Settings / Keys and try again.` };
+    }
+    keys[name] = trimmed;
+  }
+  if (!keys.gemini && !keys.groq) {
+    return { keys: null, error: MISSING_KEY_ERROR };
+  }
+  return { keys, error: null };
+};
 
 const getClientKey = (request) => request.headers.get('CF-Connecting-IP') || 'local';
 
@@ -242,7 +273,7 @@ const cleanExaReply = (text) => normalizeReplySpaces(text)
   .replace(/\n{3,}/g, '\n\n')
   .trim();
 
-const requestGroq = async (env, messages, model, { search = false } = {}) => {
+const requestGroq = async (apiKey, messages, model, { search = false } = {}) => {
   const payload = {
     model,
     messages: [{ role: 'system', content: search ? getSystemPrompt() : getFallbackSystemPrompt() }, ...messages],
@@ -259,7 +290,7 @@ const requestGroq = async (env, messages, model, { search = false } = {}) => {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${env.GROQ_API_KEY}`
+      'Authorization': `Bearer ${apiKey}`
     },
     body: serialized,
     signal: AbortSignal.timeout(search ? RESEARCH.groqSearchTimeoutMs : RESEARCH.groqTimeoutMs)
@@ -311,19 +342,19 @@ const requestGroq = async (env, messages, model, { search = false } = {}) => {
   };
 };
 
-const callGroq = async (env, messages, { search = true } = {}) => {
-  const defaultModel = env.GROQ_MODEL || 'openai/gpt-oss-20b';
-  if (!search) return requestGroq(env, messages, defaultModel, { search: false });
+const callGroq = async (apiKey, env, messages, { search = true } = {}) => {
+  const defaultModel = env?.GROQ_MODEL || 'openai/gpt-oss-20b';
+  if (!search) return requestGroq(apiKey, messages, defaultModel, { search: false });
 
-  const models = env.GROQ_MODEL
+  const models = env?.GROQ_MODEL
     ? (GROQ_SEARCH_MODELS.includes(env.GROQ_MODEL) ? [env.GROQ_MODEL] : [])
     : GROQ_SEARCH_MODELS;
-  if (!models.length) return requestGroq(env, messages, defaultModel, { search: false });
+  if (!models.length) return requestGroq(apiKey, messages, defaultModel, { search: false });
 
   const failures = [];
   for (const model of models) {
     try {
-      return await requestGroq(env, messages, model, { search: true });
+      return await requestGroq(apiKey, messages, model, { search: true });
     } catch (error) {
       failures.push(`${model} (${error instanceof Error ? error.message : 'unknown error'})`);
     }
@@ -331,8 +362,8 @@ const callGroq = async (env, messages, { search = true } = {}) => {
   throw new Error(failures.join('; '));
 };
 
-const callGemini = async (env, messages, { search = true } = {}) => {
-  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const callGemini = async (apiKey, env, messages, { search = true } = {}) => {
+  const model = env?.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const payload = {
     systemInstruction: { parts: [{ text: search ? getSystemPrompt() : getFallbackSystemPrompt() }] },
     contents: messages.map((message) => ({
@@ -354,7 +385,7 @@ const callGemini = async (env, messages, { search = true } = {}) => {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-goog-api-key': env.GEMINI_API_KEY
+      'x-goog-api-key': apiKey
     },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(RESEARCH.geminiTimeoutMs)
@@ -419,12 +450,12 @@ const skipExa = (messages) => {
   return /^(?:what can you do|what do you do|how do you (?:research|work|search|use the web)|who are you|what are you|what(?:'s|’s| is) your name)(?: for me)?\s*[?.!]*$/i.test(latest);
 };
 
-const callExa = async (env, messages) => {
+const callExa = async (apiKey, messages) => {
   const response = await fetch('https://api.exa.ai/answer', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-api-key': env.EXA_API_KEY
+      'x-api-key': apiKey
     },
     body: JSON.stringify({
       query: buildExaQuery(messages),
@@ -454,42 +485,42 @@ const callExa = async (env, messages) => {
   };
 };
 
-const generateReply = async (env, messages) => {
-  if (env.EXA_API_KEY && !skipExa(messages)) {
+const generateReply = async (env, keys, messages) => {
+  if (keys.exa && !skipExa(messages)) {
     try {
-      return await callExa(env, messages);
+      return await callExa(keys.exa, messages);
     } catch (error) {
       logProviderError('Exa answer request', error);
     }
   }
 
-  if (env.GEMINI_API_KEY) {
+  if (keys.gemini) {
     try {
-      return await callGemini(env, messages, { search: true });
+      return await callGemini(keys.gemini, env, messages, { search: true });
     } catch (error) {
       logProviderError('Gemini search request', error);
     }
   }
 
-  if (env.GROQ_API_KEY) {
+  if (keys.groq) {
     try {
-      return await callGroq(env, messages, { search: true });
+      return await callGroq(keys.groq, env, messages, { search: true });
     } catch (error) {
       logProviderError('Groq search request', error);
     }
   }
 
-  if (env.GEMINI_API_KEY) {
+  if (keys.gemini) {
     try {
-      return { ...(await callGemini(env, messages, { search: false })), researchUnavailable: true };
+      return { ...(await callGemini(keys.gemini, env, messages, { search: false })), researchUnavailable: true };
     } catch (error) {
       logProviderError('Gemini chat request', error);
     }
   }
 
-  if (env.GROQ_API_KEY) {
+  if (keys.groq) {
     try {
-      return { ...(await callGroq(env, messages, { search: false })), researchUnavailable: true };
+      return { ...(await callGroq(keys.groq, env, messages, { search: false })), researchUnavailable: true };
     } catch (error) {
       logProviderError('Groq chat request', error);
     }
@@ -538,13 +569,15 @@ const handleChat = async (request, env) => {
     return jsonResponse({ error: validated.error }, 400);
   }
 
-  if (!hasProvider(env)) {
-    return jsonResponse({ error: 'The chat is not set up yet. Please try again later.' }, 503);
+  const keyCheck = extractKeys(body);
+  if (keyCheck.error) {
+    return jsonResponse({ error: keyCheck.error, code: 'missing_ai_key' }, 400);
   }
+  const keys = keyCheck.keys;
 
-  const result = await generateReply(env, validated.messages);
+  const result = await generateReply(env, keys, validated.messages);
   if (!result) {
-    return jsonResponse({ error: 'Nerdvark could not answer just now. Please try again in a moment.' }, 502);
+    return jsonResponse({ error: 'Nerdvark could not answer just now. Check your API key in Settings / Keys and try again in a moment.' }, 502);
   }
 
   return jsonResponse({
@@ -596,7 +629,7 @@ export default {
         if (request.method !== 'GET' && request.method !== 'HEAD') {
           return jsonResponse({ error: 'Use GET for health.' }, 405, { Allow: 'GET' });
         }
-        const data = { ok: true, chat: hasProvider(env) };
+        const data = { ok: true, chat: true };
         return request.method === 'HEAD'
           ? new Response(null, { status: 200, headers: JSON_HEADERS })
           : jsonResponse(data);

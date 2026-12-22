@@ -9,6 +9,7 @@ Local, read-only helper that connects **one folder** on a Windows 10/11 computer
 - At most **4 snippets**, **600 characters each**, **1,500 characters total**, from at most **3 files**. Each snippet is one matching line, whitespace-normalised and clipped with ellipses when long.
 - Common secrets are redacted before preview: private key blocks are removed as a whole, and passwords, API keys, bearer/basic tokens, common key formats and 13–19 digit numbers become `[redacted]`. This is pattern-based best effort; the preview shows exactly what would be sent.
 - Snippets exist only in memory while the window is open and are cleared after the signed decision is sent.
+- The user's own Gemini and/or Groq API key is stored encrypted with Electron `safeStorage` (DPAPI on Windows) in `secrets.json`. It never goes into `config.json`, the CLI state file, logs, status events or the audit log. It is sent only with an `allow_once` result, and the Hub keeps it in memory for that one answer.
 
 ## What was reworked, and why
 
@@ -26,13 +27,14 @@ The build environment is Linux with no display, no Wine and no Windows runner. T
 | `src/signer.js` | Ed25519 device keys and canonical approval signing. |
 | `src/api.js` | Hub HTTP client (no redirects, JSON only, bearer device token, abort/timeout support). |
 | `src/connector.js` | Pairing, long-poll loop, heartbeat, request handling, error/retry logic. |
-| `src/state-file.js` | CLI state file with mode 0600. |
+| `src/ai-keys.js` | Basic Gemini/Groq key format checks and merge helpers; shared by the core, IPC handlers and CLI. |
+| `src/state-file.js` | CLI state file with mode 0600; never writes AI keys and strips any found on load. |
 | `cli.js` | Headless harness with an interactive `Allow once` / `Deny` text prompt. Used for local testing on any OS. |
 | `electron/main.js` | Electron main process: tray, status window, pairing, approval windows, run loop. |
 | `electron/preload.cjs` | Sandboxed preload exposing narrow IPC methods only. |
 | `electron/smoke.js` | Built-in Electron smoke test used by `npm run test:electron` and the Windows workflow. |
-| `electron/secure-store.js` | Splits non-secret config from secrets encrypted with `safeStorage`. |
-| `electron/status.html`, `status.js`, `ui.css` | Local status and pairing window. |
+| `electron/secure-store.js` | Splits non-secret config from secrets (private key, device token, pending pairing, AI keys) encrypted with `safeStorage`. |
+| `electron/status.html`, `status.js`, `ui.css` | Local status, pairing and Settings / Keys window. |
 | `electron/approval.html`, `approval.js`, `ui.css` | Local Allow once / Deny window. |
 | `electron/assets/` | Generated tray and app icons (PNG). |
 | `electron-builder.yml` | Windows NSIS installer configuration. |
@@ -52,11 +54,12 @@ cd connector
 node cli.js pair --hub http://localhost:8787 --name "Test PC" --folder /path/to/one/folder
 
 # 3. The CLI prints a code and a Hub URL. Open the URL, sign in (or create an account), approve the computer.
-#    When pairing finishes, start the connector:
-node cli.js run --folder /path/to/one/folder
+#    When pairing finishes, start the connector with your own AI key (kept in memory only):
+node cli.js run --folder /path/to/one/folder --gemini-key YOUR_GEMINI_KEY
 ```
 
-- `node cli.js status` shows hub URL, computer name, folder, paired yes/no, device ID and a key fingerprint. It never prints the private key or device token.
+- `run` accepts `--gemini-key KEY` and/or `--groq-key KEY`. They are used for that run only, stay in memory, and are never written to the state file. Without a key the connector still pairs and approves, but the Hub reports that no AI key was available for the answer.
+- `node cli.js status` shows hub URL, computer name, folder, paired yes/no, device ID and a key fingerprint. It never prints the private key, device token or AI keys.
 - State defaults to `%APPDATA%\nerdvark-connector\state.json` on Windows, or `~/.config/nerdvark-connector/state.json` elsewhere; override with `--state FILE` or `NERDVARK_CONNECTOR_STATE`.
 - `run` prints each question and its snippets locally and asks: type `allow` and press Enter to Allow once, or press Enter to Deny. There is no always-allow shortcut.
 - The Hub's `/connect` page needs an account. If you use a different Hub address, pass `--hub` to `run` or pair again.
@@ -75,17 +78,18 @@ The Electron binary downloads on the first `electron` command.
 Expected flow on Windows 10/11:
 
 1. Status window opens. Enter the Hub address and a computer name, then **Choose folder…** and pick exactly one folder. That folder is stored locally; only its base name (the folder label) is sent to the Hub.
-2. Press **Pair this computer**. The app generates an Ed25519 key pair, asks the Hub for a pairing code, displays the code, and opens the Hub approval page in the default browser. Approve it while signed in to your account.
-3. The status window shows **Paired** and **Running**. The app stays in the system tray when the window is closed; use the tray menu to quit.
-4. When a question arrives, a new always-on-top window opens with **Deny** focused. It shows the computer name, folder label, question, request expiry countdown and every snippet. **Allow once** sends only those snippets; **Deny**, Escape, or closing the window sends `deny`. The Allow button is disabled if the request expires. Pressing Enter never approves unless the Allow once button itself has focus.
-5. If the computer is disconnected from the Hub account, the next poll/heartbeat returns 401 and the app stops, clears the device token, shows the status window and asks you to pair again.
+2. In **Settings / Keys**, paste your own Gemini and/or Groq API key and press **Save keys**. Keys are checked for basic format, stored encrypted with `safeStorage` (DPAPI on Windows), and shown as "Saved on this device only". **Remove key** deletes a saved key. Without a saved key, questions can still be approved, but the Hub has no key to write the answer.
+3. Press **Pair this computer**. The app generates an Ed25519 key pair, asks the Hub for a pairing code, displays the code, and opens the Hub approval page in the default browser. Approve it while signed in to your account.
+4. The status window shows **Paired** and **Running**. The app stays in the system tray when the window is closed; use the tray menu to quit.
+5. When a question arrives, a new always-on-top window opens with **Deny** focused. It shows the computer name, folder label, question, request expiry countdown and every snippet. **Allow once** sends only those snippets plus your AI key (so the Hub can write one answer); **Deny**, Escape, or closing the window sends `deny` with no snippets and no key. The Allow button is disabled if the request expires. Pressing Enter never approves unless the Allow once button itself has focus.
+6. If the computer is disconnected from the Hub account, the next poll/heartbeat returns 401 and the app stops, clears the device token, shows the status window and asks you to pair again. Saved AI keys stay encrypted on the computer.
 
 Electron hardening in the app:
 
 - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` for both windows.
 - Both windows load only local `file://` HTML with a strict CSP meta tag (`default-src 'none'; script-src 'self'; style-src 'self'`).
 - Navigation (`will-navigate`) and new windows (`setWindowOpenHandler`) are denied. External URLs are opened only when their origin matches the configured Hub URL.
-- The renderer gets no filesystem, key or token access. The private key and device token are encrypted with `safeStorage` (DPAPI on Windows) in `secrets.json` under Electron's `userData` folder; non-secret config is in `config.json`. If `safeStorage` is unavailable, pairing refuses to save secrets.
+- The renderer gets no filesystem, key or token access and never receives saved key values back. The private key, device token and AI keys are encrypted with `safeStorage` (DPAPI on Windows) in `secrets.json` under Electron's `userData` folder; non-secret config is in `config.json`. The status window only receives booleans that show whether each key is saved. If `safeStorage` is unavailable, pairing and key saving refuse to write secrets. Keys are never written to the audit log, status events or state files in plain text.
 - Only one approval window can exist at a time; an unexpected second concurrent request is denied, never auto-approved. Pending requests are denied on quit.
 
 ### Installer and Windows CI
@@ -128,7 +132,7 @@ Redaction examples covered by tests: `password = "…"`, `db_password=…`, `api
 2. The connector polls `POST /api/devices/pair/token` every 1.5 s (configurable in code/tests) until `{status:"approved", token, deviceId, deviceName}` or an expiry/consumed error. The token is returned once and stored locally.
 3. `POST /api/devices/heartbeat` every 20 s with `{folderLabel}`; `POST /api/devices/poll` is a long-poll (server holds it up to 25 s) that returns `{request:{requestId, question, expiresAt}}` or `{request:null}`.
 4. On a request: search locally. No matches → sign and submit `no_matches` with `[]`. Otherwise show the local approval window. `allow_once` sends exactly the snippets shown; any other answer, window close or error sends `deny` with `[]`.
-5. `POST /api/connector/results` with `{requestId, decision, expiresAt, snippets, signature}`. `expiresAt` is 120 s from signing; the Hub also enforces the original request TTL and accepts result expiry up to 15 minutes ahead.
+5. `POST /api/connector/results` with `{requestId, decision, expiresAt, snippets, signature}` and, on `allow_once` only, `aiKeys: { gemini?, groq? }` from the encrypted store. `expiresAt` is 120 s from signing; the Hub also enforces the original request TTL and accepts result expiry up to 15 minutes ahead. Keys are not part of the signature and are never stored, logged or audited; the Hub holds them in memory for that one answer and drops them when the answer finishes.
 
 Signature (Ed25519, base64url, SPKI DER public key registered at pairing):
 
@@ -136,7 +140,7 @@ Signature (Ed25519, base64url, SPKI DER public key registered at pairing):
 JSON.stringify([requestId, deviceId, decision, expiresAt, snippets.map(s => sha256(JSON.stringify([s.file, s.text])))])
 ```
 
-Changing any field, the snippet text/file, the order or the count invalidates the signature. The Hub verifies against the device public key for the bearer token, consumes the pending request once, and only then calls the AI. A revoked device token gets 401 immediately; long-polls are woken with 401 so the app can stop promptly.
+Changing any field, the snippet text/file, the order or the count invalidates the signature. The optional `aiKeys` field is outside the signature; it is format-checked by the Hub and used only with a valid signature for a waiting request. The Hub verifies against the device public key for the bearer token, consumes the pending request once, and only then calls the AI with the user's key. A revoked device token gets 401 immediately; long-polls are woken with 401 so the app can stop promptly.
 
 ## Tests
 
@@ -149,8 +153,8 @@ Tests need no install in `connector/` (Node built-ins only) but they import the 
 
 - `test/search.test.js` — allowed extensions, blocked names/dirs, symlinks, read-only behavior, caps, clipping, 1,500-total drop rule, redaction (including private key blocks), stopwords/stemming/boundaries, binary/large files, scan-limit truncation, folder guard, whitespace normalisation.
 - `test/signer.test.js` — Ed25519 key generation, canonical signing, cross-verification with the Hub verifier, tamper checks, malformed signatures.
-- `test/state.test.js` — CLI state round-trip and permissions, SecureStore config/secrets split with fake encryption, corrupt secrets and unavailable encryption, Hub API URL and error handling.
-- `test/connector.test.js` — live local Hub over HTTP: pairing, state persistence, allow / deny / no_matches / non-exact answer / approver error / redaction, online heartbeat, snippet-free status/state/audit, device revocation stopping the loop, signed-result tampering over HTTP, pairing cancellation and error cases.
+- `test/state.test.js` — CLI state round-trip and permissions, SecureStore config/secrets split with fake encryption (including AI keys), corrupt secrets and unavailable encryption, AI key format checks and merge rules, CLI state never writing or loading AI keys, Hub API URL and error handling.
+- `test/connector.test.js` — live local Hub over HTTP: pairing, state persistence, allow / deny / no_matches / non-exact answer / approver error / redaction, online heartbeat, snippet-free and key-free status/state/audit, AI key sent only with `allow_once` and dropped when absent, device revocation stopping the loop, signed-result tampering over HTTP, pairing cancellation and error cases.
 
 ## Not verified here
 

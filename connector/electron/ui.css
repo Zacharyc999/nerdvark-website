@@ -17,6 +17,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -132,7 +136,8 @@ label {
 }
 
 input[type="url"],
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
   width: 100%;
   min-height: 40px;
   padding: 0.55rem 0.7rem;
@@ -222,6 +227,22 @@ button.secondary:hover:not(:disabled) {
 }
 
 .folder-row button {
+  flex: 0 0 auto;
+}
+
+.key-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+.key-row input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.key-row button {
   flex: 0 0 auto;
 }
 

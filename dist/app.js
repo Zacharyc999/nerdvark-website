@@ -109,6 +109,9 @@
           </div>
         </div>
         <div class="chat-head-actions">
+          <button class="chat-icon-btn" id="chat-keys-toggle" type="button" aria-label="Settings and keys" title="Settings / Keys" aria-expanded="false" aria-controls="chat-keys">
+            <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>
+          </button>
           <button class="chat-icon-btn" id="new-chat" type="button" aria-label="Start a new chat" title="New chat">
             <svg class="icon" aria-hidden="true"><use href="#i-replay"></use></svg>
           </button>
@@ -118,6 +121,44 @@
         </div>
       </header>
 
+      <section class="chat-keys" id="chat-keys" aria-labelledby="chat-keys-title" hidden>
+        <div class="chat-keys-head">
+          <h3 id="chat-keys-title">Settings / Keys</h3>
+          <button class="chat-keys-done" id="chat-keys-done" type="button">Done</button>
+        </div>
+        <p class="chat-keys-intro">Use your own AI keys. They stay in this browser only and go with each question to make that one answer. The server does not save or log them.</p>
+        <form id="chat-keys-form" novalidate>
+          <div class="chat-key-field">
+            <label for="key-gemini">Gemini key</label>
+            <div class="chat-key-row">
+              <input id="key-gemini" data-key-input="gemini" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Gemini key (starts with AIza)">
+              <button class="chat-key-remove" type="button" data-remove-key="gemini">Remove key</button>
+            </div>
+          </div>
+          <div class="chat-key-field">
+            <label for="key-groq">Groq key (fallback)</label>
+            <div class="chat-key-row">
+              <input id="key-groq" data-key-input="groq" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Groq key (starts with gsk_)">
+              <button class="chat-key-remove" type="button" data-remove-key="groq">Remove key</button>
+            </div>
+          </div>
+          <div class="chat-key-field">
+            <label for="key-exa">Exa key (optional)</label>
+            <div class="chat-key-row">
+              <input id="key-exa" data-key-input="exa" type="password" autocomplete="off" spellcheck="false" maxlength="240" placeholder="Paste your Exa key (optional)">
+              <button class="chat-key-remove" type="button" data-remove-key="exa">Remove key</button>
+            </div>
+          </div>
+          <p class="chat-key-message" id="chat-key-message" role="status" hidden></p>
+          <div class="chat-keys-actions">
+            <button class="btn btn-primary chat-keys-save" type="submit">Save keys</button>
+            <a class="chat-key-get" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
+            <a class="chat-key-get" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a Groq key</a>
+          </div>
+          <p class="chat-keys-note" id="chat-keys-note">Saved on this device only. Keys are never stored on the server.</p>
+        </form>
+      </section>
+
       <div class="chat-body">
         <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat with Nerdvark" tabindex="0"></div>
         <div class="chat-compose">
@@ -126,6 +167,13 @@
             <button class="chat-chip" type="button" data-prompt="What can you help me with?">What can you do?</button>
             <button class="chat-chip" type="button" data-prompt="What’s new in AI this week? Give me three updates with sources.">What’s new in AI this week?</button>
             <button class="chat-chip" type="button" data-prompt="How do you research an answer and check your sources?">How do you research?</button>
+          </div>
+          <div class="chat-setup" id="chat-setup" hidden>
+            <p><strong>Add your own AI key to chat.</strong> Paste a Gemini and/or Groq key under Keys. It stays in this browser only, and there is no shared site key.</p>
+            <div class="chat-setup-actions">
+              <button class="chat-setup-btn" id="chat-setup-keys" type="button">Open Keys</button>
+              <a class="chat-key-get" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a>
+            </div>
           </div>
           <p class="chat-note" id="chat-note" role="alert" hidden></p>
           <form class="chat-form" id="chat-form" novalidate>
@@ -158,8 +206,17 @@
     state: $('#chat-state'),
     stateText: $('#chat-state-text'),
     launcher: $('.chat-launcher'),
-    suggestions: $$('.chat-chip'),
-    triggers: $$('[data-chat-open]')
+    suggestions: $$('#chat-starters .chat-chip'),
+    triggers: $$('[data-chat-open]'),
+    keysToggle: $('#chat-keys-toggle'),
+    keysPanel: $('#chat-keys'),
+    keysForm: $('#chat-keys-form'),
+    keysDone: $('#chat-keys-done'),
+    keyInputs: $$('[data-key-input]'),
+    keyRemoves: $$('[data-remove-key]'),
+    keyMessage: $('#chat-key-message'),
+    setup: $('#chat-setup'),
+    setupKeys: $('#chat-setup-keys')
   };
 
   chatEls.triggers.forEach((trigger) => {
@@ -169,6 +226,15 @@
 
   const GREETING = 'Hi, I’m Nerdvark. Ask me anything — a quick fact, a stubborn bug, a messy plan. I’ll search the web when it helps, show my sources and tell you what I can’t check.';
   const ERROR_MESSAGE = 'Nerdvark could not answer just now. Please try again in a moment.';
+  const HEALTH_NOTE = 'Chat is not available right now. Please try again soon.';
+  const KEY_STORE = 'nerdvark.chat.keys';
+  const SAVED_PLACEHOLDER = 'Saved on this device only — paste a new key to replace';
+  const KEY_RULES = {
+    gemini: { label: 'Gemini', pattern: /^AIza[0-9A-Za-z_-]{20,120}$/, hint: 'It should start with AIza.', empty: 'Paste your Gemini key (starts with AIza)', saved: SAVED_PLACEHOLDER },
+    groq: { label: 'Groq', pattern: /^gsk_[0-9A-Za-z]{20,200}$/, hint: 'It should start with gsk_.', empty: 'Paste your Groq key (starts with gsk_)', saved: SAVED_PLACEHOLDER },
+    exa: { label: 'Exa', pattern: /^[0-9A-Za-z_-]{16,200}$/, hint: 'Check the key and try again.', empty: 'Paste your Exa key (optional)', saved: SAVED_PLACEHOLDER }
+  };
+  const KEY_NAMES = Object.keys(KEY_RULES);
   const MAX_HISTORY = 10;
   const MAX_HISTORY_CHARS = 15000;
   const MAX_INPUT_HEIGHT = 120;
@@ -178,9 +244,39 @@
   const chat = {
     messages: [],
     busy: false,
-    ready: false
+    ready: false,
+    serviceOk: false
   };
   let lastTrigger = null;
+
+  const loadStoredKeys = () => {
+    const keys = {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(KEY_STORE) || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const name of KEY_NAMES) {
+          const value = typeof parsed[name] === 'string' ? parsed[name].trim() : '';
+          if (value && KEY_RULES[name].pattern.test(value)) keys[name] = value;
+        }
+      }
+    } catch {
+      return {};
+    }
+    return keys;
+  };
+
+  const storeKeys = (keys) => {
+    try {
+      if (Object.keys(keys).length) window.localStorage.setItem(KEY_STORE, JSON.stringify(keys));
+      else window.localStorage.removeItem(KEY_STORE);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  let storedKeys = loadStoredKeys();
+  const hasAnyKey = () => Boolean(storedKeys.gemini || storedKeys.groq);
 
   const inlineFormat = (value) => value
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -362,6 +458,32 @@
     chatEls.note.hidden = true;
   };
 
+  const setKeyMessage = (text, isError) => {
+    chatEls.keyMessage.textContent = text || '';
+    chatEls.keyMessage.hidden = !text;
+    chatEls.keyMessage.classList.toggle('is-error', Boolean(isError));
+  };
+
+  const refreshKeyUi = () => {
+    for (const name of KEY_NAMES) {
+      const saved = Boolean(storedKeys[name]);
+      const input = chatEls.keyInputs.find((item) => item.dataset.keyInput === name);
+      const remove = chatEls.keyRemoves.find((item) => item.dataset.removeKey === name);
+      if (input) input.placeholder = saved ? KEY_RULES[name].saved : KEY_RULES[name].empty;
+      if (remove) remove.disabled = !saved;
+    }
+  };
+
+  const setKeysOpen = (open) => {
+    chatEls.keysPanel.hidden = !open;
+    chatEls.keysToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      setKeyMessage('');
+      const first = chatEls.keyInputs.find((input) => !storedKeys[input.dataset.keyInput]) || chatEls.keysDone;
+      if (first) first.focus({ preventScroll: true });
+    }
+  };
+
   const updateStarters = () => {
     chatEls.starters.hidden = chat.messages.length > 0;
   };
@@ -382,12 +504,15 @@
     chatEls.sendLabel.textContent = busy ? 'Digging…' : 'Dig in';
   };
 
-  const setReady = (ready) => {
+  const applyReadiness = () => {
+    const ready = chat.serviceOk && hasAnyKey();
     chat.ready = ready;
     chatEls.state.classList.toggle('is-live', ready);
     chatEls.state.classList.toggle('is-off', !ready);
-    chatEls.stateText.textContent = ready ? 'Live now' : 'Unavailable';
-    if (!ready) showNote('Chat is not available right now. Please try again soon.');
+    chatEls.stateText.textContent = ready ? 'Live now' : (chat.serviceOk ? 'Add a key' : 'Unavailable');
+    chatEls.setup.hidden = ready || !chat.serviceOk;
+    if (!chat.serviceOk) showNote(HEALTH_NOTE);
+    else if (chatEls.note.textContent === HEALTH_NOTE) hideNote();
     setBusy(false);
   };
 
@@ -406,6 +531,7 @@
     document.documentElement.classList.add('chat-open');
     chatEls.dialog.showModal();
     autoGrow();
+    if (chat.serviceOk && !hasAnyKey() && chatEls.keysPanel.hidden) setKeysOpen(true);
     focusInput();
   };
 
@@ -472,7 +598,7 @@
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify({ messages: buildHistory() })
+        body: JSON.stringify({ messages: buildHistory(), keys: { ...storedKeys } })
       });
 
       let data = null;
@@ -486,7 +612,9 @@
         const message = response.status === 429
           ? 'Too many questions just now. Please wait a few minutes and try again.'
           : (typeof data?.error === 'string' ? data.error : ERROR_MESSAGE);
-        throw new Error(message);
+        const failure = new Error(message);
+        failure.code = data?.code || '';
+        throw failure;
       }
 
       pending.remove();
@@ -502,6 +630,7 @@
       const message = error instanceof TypeError ? ERROR_MESSAGE : (error.message || ERROR_MESSAGE);
       addMessage('assistant', message, { error: true });
       showNote(message);
+      if (error.code === 'missing_ai_key') setKeysOpen(true);
     } finally {
       setBusy(false);
       focusInput();
@@ -533,6 +662,71 @@
     });
   });
 
+  chatEls.keysToggle.addEventListener('click', () => {
+    const open = chatEls.keysPanel.hidden;
+    setKeysOpen(open);
+    if (!open) chatEls.keysToggle.focus({ preventScroll: true });
+  });
+
+  chatEls.keysDone.addEventListener('click', () => {
+    setKeysOpen(false);
+    chatEls.keysToggle.focus({ preventScroll: true });
+    focusInput();
+  });
+
+  chatEls.setupKeys.addEventListener('click', () => setKeysOpen(true));
+
+  chatEls.keysForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const next = { ...storedKeys };
+    let changed = false;
+    for (const input of chatEls.keyInputs) {
+      const name = input.dataset.keyInput;
+      const value = input.value.trim();
+      if (!value) continue;
+      if (!KEY_RULES[name].pattern.test(value)) {
+        setKeyMessage(`That ${KEY_RULES[name].label} key does not look valid. ${KEY_RULES[name].hint}`, true);
+        input.focus();
+        return;
+      }
+      next[name] = value;
+      changed = true;
+    }
+    if (!changed) {
+      setKeyMessage(hasAnyKey() ? 'No new key was entered. Paste a key to replace a saved one, or use Remove key.' : 'Paste at least one key first.', true);
+      return;
+    }
+    if (!storeKeys(next)) {
+      setKeyMessage('This browser would not save the keys. Check that site storage is allowed and try again.', true);
+      return;
+    }
+    storedKeys = next;
+    chatEls.keyInputs.forEach((input) => { input.value = ''; });
+    refreshKeyUi();
+    applyReadiness();
+    setKeyMessage('Saved on this device only.', false);
+  });
+
+  chatEls.keyRemoves.forEach((button) => {
+    button.addEventListener('click', () => {
+      const name = button.dataset.removeKey;
+      const next = { ...storedKeys };
+      delete next[name];
+      if (!storeKeys(next)) {
+        setKeyMessage('This browser would not update the saved keys. Check that site storage is allowed and try again.', true);
+        return;
+      }
+      storedKeys = next;
+      const input = chatEls.keyInputs.find((item) => item.dataset.keyInput === name);
+      if (input) input.value = '';
+      refreshKeyUi();
+      applyReadiness();
+      setKeyMessage(`${KEY_RULES[name].label} key removed from this browser.`, false);
+      if (chat.serviceOk) hideNote();
+      if (chatEls.dialog.open) focusInput();
+    });
+  });
+
   const checkHealth = async () => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
@@ -544,9 +738,11 @@
       });
       if (!response.ok) throw new Error('Health check failed');
       const data = await response.json();
-      setReady(data?.chat === true);
+      chat.serviceOk = data?.chat === true;
+      applyReadiness();
     } catch {
-      setReady(false);
+      chat.serviceOk = false;
+      applyReadiness();
     } finally {
       window.clearTimeout(timer);
     }
@@ -555,6 +751,7 @@
   addGreeting();
   autoGrow();
   updateStarters();
+  refreshKeyUi();
   setBusy(false);
   checkHealth();
 })();

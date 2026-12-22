@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../../hub/src/app.js';
 import { loadConfig } from '../../hub/src/config.js';
-import { HIGH_LIMITS, createDirectSession, makeFakeAi, sleep } from '../../hub/test/helpers.js';
+import { HIGH_LIMITS, TEST_GEMINI_KEY, TEST_GROQ_KEY, createDirectSession, makeFakeAi, sleep } from '../../hub/test/helpers.js';
 import { Connector, ConnectorError } from '../src/connector.js';
 import { HubApi, HubApiError } from '../src/api.js';
 import { loadStateFile, saveStateFile } from '../src/state-file.js';
-import { signApproval } from '../src/signer.js';
+import { generateDeviceKeys, signApproval } from '../src/signer.js';
 
 async function startHub({ ai = makeFakeAi() } = {}) {
   const app = buildApp({
@@ -133,7 +133,7 @@ test('connector pairs with a live Hub, searches locally, asks Allow once / Deny,
     hubUrl: hub.baseUrl,
     folder: docs,
     deviceName: 'Test Laptop',
-    state: saved,
+    state: { ...saved, aiKeys: { gemini: TEST_GEMINI_KEY } },
     persist: async (nextState) => saveStateFile(stateFile, nextState),
     approver,
     onStatus: (event) => events.push(event)
@@ -171,16 +171,22 @@ test('connector pairs with a live Hub, searches locally, asks Allow once / Deny,
   assert.equal(hub.ai.calls.length, 1);
   assert.deepEqual(hub.ai.calls[0].snippets, localSnippets, 'the AI must receive exactly the snippets shown for approval');
   assert.equal(hub.ai.calls[0].question, 'When is the launch date?');
+  assert.deepEqual(hub.ai.calls[0].aiKeys, { gemini: TEST_GEMINI_KEY }, 'the AI must receive the key the connector stored encrypted');
 
   // Status events, state file and Hub audit never contain snippet text or the question.
   const eventText = JSON.stringify(events);
   assert.equal(eventText.includes('14 March'), false);
   assert.equal(eventText.includes('hunter2'), false);
   assert.equal(eventText.includes('launch'), false);
-  assert.equal((await fs.readFile(stateFile, 'utf8')).includes('14 March'), false);
+  assert.equal(eventText.includes(TEST_GEMINI_KEY), false);
+  const stateRaw = await fs.readFile(stateFile, 'utf8');
+  assert.equal(stateRaw.includes('14 March'), false);
+  assert.equal(stateRaw.includes(TEST_GEMINI_KEY), false);
+  assert.equal(stateRaw.includes('aiKeys'), false);
   const audit = await hub.app.inject({ method: 'GET', url: '/api/audit', headers: { cookie } });
   assert.equal(audit.body.includes('14 March'), false);
   assert.equal(audit.body.includes('hunter2'), false);
+  assert.equal(audit.body.includes(TEST_GEMINI_KEY), false);
   assert.ok(audit.json().events.some((event) => event.type === 'question.answered'));
 
   // 2. Deny: snippets were found locally and shown to the approver, but nothing is sent.
@@ -261,6 +267,61 @@ test('connector pairs with a live Hub, searches locally, asks Allow once / Deny,
   controller.abort();
 });
 
+test('connector sends AI keys only with an allow_once result, drops unknown fields, and never persists them to the CLI state file', async (t) => {
+  const { root, docs } = await makeDocs(t);
+  const sent = [];
+  const api = {
+    baseUrl: 'http://127.0.0.1',
+    setDeviceToken() {},
+    async submitResult(payload) {
+      sent.push(payload);
+      return { ok: true };
+    }
+  };
+  const keys = generateDeviceKeys();
+  const stateFile = path.join(root, 'state', 'state.json');
+  const statuses = [];
+  const connector = new Connector({
+    hubUrl: 'http://127.0.0.1',
+    folder: docs,
+    deviceName: 'Key Test PC',
+    state: {
+      deviceId: 'dev_key_test',
+      deviceToken: 'token_key_test',
+      publicKey: keys.publicKey,
+      privateKeyPem: keys.privateKeyPem,
+      aiKeys: { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY }
+    },
+    api,
+    persist: async (nextState) => saveStateFile(stateFile, nextState),
+    approver: async ({ question }) => (question.startsWith('DENY') ? 'deny' : 'allow_once'),
+    onStatus: (event) => statuses.push(event)
+  });
+
+  const allowed = await connector.handleRequest({ requestId: 'req-allow-1', question: 'When is the launch date?', expiresAt: Date.now() + 60_000 });
+  assert.equal(allowed.decision, 'allow_once');
+  assert.deepEqual(sent[0].aiKeys, { gemini: TEST_GEMINI_KEY, groq: TEST_GROQ_KEY });
+
+  const denied = await connector.handleRequest({ requestId: 'req-deny-1', question: 'DENY the launch date?', expiresAt: Date.now() + 60_000 });
+  assert.equal(denied.decision, 'deny');
+  assert.equal('aiKeys' in sent[1], false, 'deny results must never carry AI keys');
+
+  connector.setAiKeys({ gemini: TEST_GEMINI_KEY, unknown: 'not-a-key' });
+  await connector.handleRequest({ requestId: 'req-allow-2', question: 'Tell me the launch date.', expiresAt: Date.now() + 60_000 });
+  assert.deepEqual(sent[2].aiKeys, { gemini: TEST_GEMINI_KEY });
+
+  connector.setAiKeys({});
+  await connector.handleRequest({ requestId: 'req-allow-3', question: 'Tell me the launch date again.', expiresAt: Date.now() + 60_000 });
+  assert.equal('aiKeys' in sent[3], false, 'no key is sent when none is stored');
+
+  await connector.persistState();
+  const rawState = await fs.readFile(stateFile, 'utf8');
+  assert.equal(rawState.includes(TEST_GEMINI_KEY), false);
+  assert.equal(rawState.includes(TEST_GROQ_KEY), false);
+  assert.equal(rawState.includes('aiKeys'), false);
+  assert.equal(JSON.stringify(statuses).includes(TEST_GEMINI_KEY), false);
+});
+
 test('signed decisions are verified over real HTTP: tampering is rejected and a valid result still answers', async (t) => {
   const hub = await startHub();
   const { root, docs } = await makeDocs(t);
@@ -297,6 +358,7 @@ test('signed decisions are verified over real HTTP: tampering is rejected and a 
     decision: 'allow_once',
     expiresAt,
     snippets,
+    aiKeys: { groq: TEST_GROQ_KEY },
     signature: sign('allow_once', snippets)
   };
   assert.equal(good.signature, connector.state ? good.signature : null);
@@ -319,6 +381,8 @@ test('signed decisions are verified over real HTTP: tampering is rejected and a 
   assert.equal(asked.data.snippetCount, 1);
   assert.equal(hub.ai.calls.length, 1);
   assert.deepEqual(hub.ai.calls[0].snippets, snippets);
+  assert.deepEqual(hub.ai.calls[0].aiKeys, { groq: TEST_GROQ_KEY });
+  assert.equal(JSON.stringify(asked.data).includes(TEST_GROQ_KEY), false);
 
   await assert.rejects(
     () => api.submitResult(good),
