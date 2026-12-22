@@ -1,10 +1,8 @@
 node_modules/
 dist/
-hub/data/
-hub/.env
-connector/dist/
-hub-desktop/dist/
-hub-desktop/runtime/
-nerdvark-website.zip
+hub/server/data/
+hub/server/.env
+hub/desktop/runtime/
+*.zip
 *.tmp
 *.log

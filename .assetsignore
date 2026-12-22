@@ -1,4 +1,4 @@
-# Safety net: public assets must come from dist/ only.
+# Safety net: public assets must come from site/dist/ only.
 .git
 .gitignore
 .assetsignore
@@ -8,8 +8,11 @@
 .dev.vars.*
 .wrangler
 node_modules
-/worker.js
-/server.js
+/site/worker.js
+/site/server.js
+/site/scripts
+/site/test
+/site/assets
 /package.json
 /package-lock.json
 /freebuff-site.json
@@ -17,7 +20,6 @@ node_modules
 /wrangler.jsonc
 /hub
 /connector
-/test
 /.github
-/dist
+/site/dist
 *.zip

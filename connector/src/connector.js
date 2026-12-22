@@ -250,8 +250,7 @@ export class Connector {
           deviceName: this.deviceName,
           folderLabel: this.folderLabel(),
           snippets: shown,
-          expiresAt: request.expiresAt,
-          requestExpiresAt: request.expiresAt
+          expiresAt: request.expiresAt
         });
         if (answer === 'allow_once') choice = 'allow_once';
       } catch {
@@ -296,7 +295,7 @@ export class Connector {
             await this.handleRequest(polled.request, { signal });
           }
         } catch (error) {
-          if (signal?.aborted || (error?.aborted && signal?.aborted)) break;
+          if (signal?.aborted) break;
           if (error && error.status === 401) {
             this.onStatus({ type: 'unpaired', code: error.code || 'device_unauthenticated', message: 'This computer was disconnected from the Hub. Pair it again to continue.' });
             throw new ConnectorError('This computer was disconnected from the Hub. Pair it again to continue.', 'device_unauthenticated');

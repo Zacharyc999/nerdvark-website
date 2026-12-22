@@ -51,7 +51,7 @@ Requires Node.js 24+ (only built-ins are used by the core and CLI; no `npm insta
 
 ```bash
 # 1. Start a Hub locally (from the repo root):
-cd hub && npm install && HUB_ORIGIN=http://localhost:8787 npm start
+cd hub/server && npm install && HUB_ORIGIN=http://localhost:8787 npm start
 
 # 2. Pair this computer (from the repo root, second terminal):
 cd connector
@@ -108,7 +108,7 @@ npm run dist:win
 
 The workflow in `.github/workflows/connector-windows.yml` runs on `windows-latest` when connector or Hub files change, on pull requests, and on manual dispatch. It:
 
-1. Runs `npm ci` in `hub/` and `connector/`, then `npm test` in `connector/`.
+1. Runs `npm ci` in `hub/server/` and `connector/`, then `npm test` in `connector/`.
 2. Runs `npm run test:electron` against the unpackaged app.
 3. Runs `npm run dist:win` to build the NSIS installer.
 4. Installs the installer silently (`/S`) and runs `--smoke-test` on the installed executable.
@@ -164,7 +164,7 @@ cd connector
 npm test
 ```
 
-Tests need no install in `connector/` (Node built-ins only) but they import the Hub app from `../hub`, so run `npm install` in `hub/` first. Coverage:
+Tests need no install in `connector/` (Node built-ins only) but they import the Hub app from `../hub/server`, so run `npm install` in `hub/server/` first. Coverage:
 
 - `test/search.test.js` — allowed extensions, blocked names/dirs, symlinks, read-only behavior, caps, clipping, 1,500-total drop rule, redaction (including private key blocks), stopwords/stemming/boundaries, binary/large files, scan-limit truncation, folder guard, whitespace normalisation.
 - `test/signer.test.js` — Ed25519 key generation, canonical signing, cross-verification with the Hub verifier, tamper checks, malformed signatures.

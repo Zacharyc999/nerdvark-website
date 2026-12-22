@@ -260,7 +260,7 @@ async function collectCandidateFiles(root, limits, stats) {
         stats.skippedBlocked += 1;
         continue;
       }
-      files.push({ absPath: real, relPath, size: entry.isFile() ? undefined : 0 });
+      files.push({ absPath: real, relPath });
     }
   }
 
