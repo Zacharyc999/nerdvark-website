@@ -17,7 +17,7 @@ The build environment is Linux with no display, no Wine and no Windows runner. T
 
 - **Connector core and CLI are complete and tested** headlessly against a live local Hub HTTP server.
 - **The Electron app has a built-in smoke mode** (`npm run test:electron`). It launches the real app with a temporary profile and checks the status window, encrypted state store, and approval window (`Escape`, `Deny`, `Allow once`, concurrent request denial). It passes on Linux with a virtual display; on Windows it also requires DPAPI-backed `safeStorage` to be available.
-- **Windows verification is automated by GitHub Actions** (`.github/workflows/connector-windows.yml`). It runs the connector tests on `windows-latest`, launches the Electron smoke test, builds the NSIS installer with `electron-builder`, silently installs it, launches the installed-app smoke test, and uploads the installer. The workflow is verified on a `windows-latest` runner (run 51039120529): all steps passed, including the installed-app smoke test and installer upload.
+- **Windows verification is automated by GitHub Actions** (`.github/workflows/connector-windows.yml`). It runs the connector tests on `windows-latest`, launches the Electron smoke test, builds the NSIS installer with `electron-builder`, silently installs it, launches the installed-app smoke test, and uploads the installer. The workflow is verified on a `windows-latest` runner (latest run 51052259443 with OpenRouter, Anthropic and Tavily keys): all steps passed, including the installed-app smoke test and installer upload. The installer is a per-user NSIS wizard with Desktop and Start Menu shortcuts.
 
 ## Files
 

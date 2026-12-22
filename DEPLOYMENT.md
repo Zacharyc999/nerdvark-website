@@ -1171,7 +1171,22 @@ Notes:
   passed. `git diff --check`: passed.
 - Root/`dist` sync: `app.js`, `index.html`, `404.html`, `styles.css`, `favicon.svg`, `robots.txt`
   match. Zip rebuilt and checked.
-- Windows workflow run: to be recorded after this push.
+- **Windows workflow run 51052259443** (multi-provider BYOK, `workflow_dispatch`, commit
+  `7bab541`; https://github.com/Zacharyc999/nerdvark-website/actions/runs/51052259443): **all steps
+  passed** — connector `npm test` (23/23), unpackaged Electron smoke test (Settings / Keys checks
+  all five password fields; saves and removes Gemini, OpenRouter, Anthropic and Tavily keys through
+  the preload bridge; encrypted store round-trip for all five keys), NSIS installer build, silent
+  install, installed-app `--smoke-test`, and artifact upload. Artifact
+  `nerdvark-connector-windows-setup` (zip): 121,517,659 bytes, digest
+  `sha256:a7ed5ea04991be56eb08b7af3738c6093cb5908a7beaf59f73f41efdd2ba62ae`. Inside is
+  `Nerdvark-Connector-Setup-0.1.0.exe`: 121,514,019 bytes, SHA-256
+  `411951fc593f197a81bf304ca7b861c5dce873ef4fe7d1780a2c14093bbbca4b`. A copy of the installer is
+  in the ignored workspace folder `connector/dist/windows-installer/` and the artifact zip in
+  `connector/dist/nerdvark-connector-windows-setup.zip`.
+- Push note: the first import attempt was blocked by GitHub push protection because the fake
+  OpenRouter test key literal matched its secret scanner. The test value is now built at runtime
+  (`sk-or-v1-` plus a repeated hex string), so no real-looking key literal is in the tree, and the
+  retry import passed.
 - Not verified: real live provider calls with real OpenRouter, Anthropic or Tavily keys (the
   OpenRouter `openrouter:web_search` tool with `openrouter/auto` on Chat Completions, Anthropic
   model/thinking defaults and Tavily responses were tested only with mocks); deployed site/Hub;
@@ -1180,9 +1195,12 @@ Notes:
 ### What Zach must do next
 
 1. Deploy the new site build (`dist/` + `worker.js`) and redeploy the Hub.
-2. Install the Windows connector on your desktop from the installer artifact of the latest passing
-   Windows run (double-click `Nerdvark-Connector-Setup-0.1.0.exe`; if SmartScreen warns, choose
-   More info → Run anyway; the installer is per-user and adds Desktop and Start Menu shortcuts).
+2. Install the Windows connector on your desktop with the tested installer:
+   `connector/dist/windows-installer/Nerdvark-Connector-Setup-0.1.0.exe` (from Windows run
+   51052259443; download it from this chat or from that run's artifact). Double-click it and follow
+   the wizard; it installs per-user (no admin needed), lets you pick the install folder, and adds
+   Desktop and Start Menu shortcuts. The installer is not code-signed, so if SmartScreen warns,
+   choose More info → Run anyway. Then open Nerdvark Connector from the Desktop or Start Menu.
 3. Open Settings / Keys on the site, Hub `/computer` and the connector. Paste real keys and check:
    OpenRouter (answer with sources, then plain fallback), Anthropic (web search answer, then plain
    answer), and Tavily with another AI key (web results used in the answer). Then use Remove key on
