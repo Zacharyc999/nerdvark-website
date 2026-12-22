@@ -21,13 +21,12 @@
   let snapshot = null;
   let formDirty = false;
   let modelsDirty = false;
-  let lastPairingCode = '';
   let updateResult = null;
 
   function formatTime(ms) {
     try {
       return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    } catch (error) {
+    } catch {
       return '';
     }
   }
@@ -78,10 +77,8 @@
       pairingBox.hidden = false;
       $('pairing-code').textContent = snapshot.pairing.userCode;
       $('pairing-expiry').textContent = snapshot.pairing.expiresAt ? `Expires around ${formatTime(snapshot.pairing.expiresAt)}` : '';
-      lastPairingCode = snapshot.pairing.userCode;
     } else {
       pairingBox.hidden = true;
-      lastPairingCode = '';
     }
 
     const errorBox = $('error-message');
@@ -273,7 +270,7 @@
         const result = await bridge.testAiKey({ provider: field.name, key, model });
         const ok = Boolean(result && result.ok === true);
         showKeyMessage((result && result.message) || (ok ? `${field.label} key works.` : `${field.label} key check failed. Try again.`), !ok);
-      } catch (error) {
+      } catch {
         showKeyMessage(`Could not check your ${field.label} key. Try again.`, true);
       } finally {
         button.disabled = Boolean(snapshot && snapshot.busy);
@@ -302,7 +299,7 @@
       const result = await bridge.checkUpdates();
       updateResult = result || { ok: false, error: 'Could not check for updates.' };
       showUpdate(updateResult);
-    } catch (error) {
+    } catch {
       updateResult = { ok: false, error: 'Could not check for updates. Try again later.' };
       showUpdate(updateResult);
     } finally {

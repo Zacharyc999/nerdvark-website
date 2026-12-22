@@ -73,7 +73,7 @@ export const checkForUpdates = async ({
   let data;
   try {
     data = await response.json();
-  } catch (error) {
+  } catch {
     return { ok: false, error: 'The update service sent an unexpected answer.' };
   }
   const latestVersion = String(data?.tag_name || data?.name || '').trim().replace(/^v/i, '');

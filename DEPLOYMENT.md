@@ -2,6 +2,16 @@
 
 Last updated: December 22, 2026
 
+## Repo layout (December 22, 2026)
+
+- `site/` — public site files, Worker, local server, `assets/`, `site/scripts/build-site.mjs`, and site tests.
+- `hub/server/` — Hub server source, public pages, tests, Docker/Compose files, deploy script, and README.
+- `hub/desktop/` — Hub desktop app source, Electron files, tests, and README.
+- `connector/` — Connector app source, Electron files, tests, and README.
+- Root keeps the shared tooling and docs: `.github/workflows/`, `DEPLOYMENT.md`, `package.json`, `package-lock.json`, `wrangler.jsonc`, `freebuff-site.json`, `.assetsignore`, `.gitignore`, and `site-id.txt`.
+
+Older records below may name files by their old paths; current commands and paths use this layout.
+
 ## Public URL
 
 - Final public site (production, published): https://nerdvark-zh4cle.freebuff.site/
@@ -172,38 +182,43 @@ The image is 1200 × 630 pixels (166,763 bytes).
 
 ## Deployment files
 
-- `worker.js` is the server entrypoint. It handles `/api/chat` and `/api/health`, passes other requests
-  to `env.ASSETS.fetch(request)`, and serves `404.html` with status 404 for missing assets.
+- `site/worker.js` is the server entrypoint. It handles `/api/chat` and `/api/health`, passes other
+  requests to `env.ASSETS.fetch(request)`, and serves `site/404.html` with status 404 for missing
+  assets.
 - `freebuff-site.json` is the manifest used by the current Freebuff Sites deploy. It sets
-  `entrypoint` to `worker.js`, `assetsDirectory` to `dist`, and `spa` to `false`. Sites uploads only
-  public files from `dist/` and does not upload the root source files. It stays in place during the
-  Cloudflare Pages cutover; the live Freebuff site is untouched until the Pages custom-domain/DNS
-  cutover. Do not edit it for Pages.
-- `scripts/build-site.mjs` and `npm run build` generate `dist/` from the allowlisted root site files
-  (`index.html`, `app.js`, `quick-answers.js`, `guided-flows.js`, `key-guides.js`, `styles.css`,
-  `favicon.svg`, `404.html`, `robots.txt`, `sitemap.xml`), everything under `assets/`, and
-  `worker.js` copied unchanged to `dist/_worker.js`. `dist/` is gitignored and no longer tracked. It
-  must not contain hidden files; the build rejects symlinks and replaces any stale output.
-- `dist/.assetsignore` was removed in commit `c03a04f` because Freebuff Sites rejects hidden files in
-  the public upload folder. The root `.assetsignore` stays as a safety net.
-- `wrangler.jsonc` now targets Cloudflare Pages: `name` `nerdvark-site`, `compatibility_date`
-  `2026-12-21`, and `pages_build_output_dir` `./dist`. The earlier Worker configuration used
-  `site-af73e7af597d42a4bf678635f8b8d17e`; that name and Worker details remain in the historical
-  deploy records below. `.github/workflows/site-pages.yml` Direct Uploads `dist/` to the `nerdvark-site`
-  Pages project with `wrangler pages deploy dist --project-name=nerdvark-site --branch=main` after
-  Worker and site-build tests pass. Wrangler was not signed in here, so no Pages deploy or custom
-  domain was run from this VM.
-- Root copies of the site files are the sources for the build. `server.js` serves the root files
-  locally and uses `404.html` for misses. It does not run the chat API; the live chat needs the Worker
-  and the visitor’s browser keys.
+  `entrypoint` to `worker.js` (module name), the module path to `site/worker.js`, `assetsDirectory`
+  to `site/dist`, and `spa` to `false`. Sites uploads only public files from `site/dist/` and does not
+  upload the source files under `site/`. It stays in place during the Cloudflare Pages cutover; the
+  live Freebuff site is untouched until the Pages custom-domain/DNS cutover. Do not edit it for Pages.
+- `site/scripts/build-site.mjs` and `npm run build` generate `site/dist/` from the allowlisted site
+  files under `site/` (`site/index.html`, `site/app.js`, `site/quick-answers.js`,
+  `site/guided-flows.js`, `site/key-guides.js`, `site/styles.css`, `site/favicon.svg`,
+  `site/404.html`, `site/robots.txt`, `site/sitemap.xml`), everything under `site/assets/`, and
+  `site/worker.js` copied unchanged to `site/dist/_worker.js`. `site/dist/` is gitignored and no
+  longer tracked. It must not contain hidden files; the build rejects symlinks and replaces any stale
+  output.
+- `site/dist/.assetsignore` was removed in commit `c03a04f` because Freebuff Sites rejects hidden
+  files in the public upload folder. The root `.assetsignore` stays as a safety net.
+- `wrangler.jsonc` at the repo root targets Cloudflare Pages: `name` `nerdvark-site`,
+  `compatibility_date` `2026-12-21`, and `pages_build_output_dir` `./site/dist`. The earlier Worker
+  configuration used `site-af73e7af597d42a4bf678635f8b8d17e`; that name and Worker details remain in the
+  historical deploy records below. `.github/workflows/site-pages.yml` Direct Uploads `site/dist/` to
+  the `nerdvark-site` Pages project with
+  `wrangler pages deploy site/dist --project-name=nerdvark-site --branch=main` after Worker and
+  site-build tests pass. Wrangler was not signed in here, so no Pages deploy or custom domain was run
+  from this VM.
+- Files under `site/` are the sources for the build. `site/server.js` serves those files locally and
+  uses `site/404.html` for misses. It does not run the chat API; the live chat needs the Worker and the
+  visitor’s browser keys. Root `package.json`, `package-lock.json`, `wrangler.jsonc`,
+  `freebuff-site.json`, and `.assetsignore` stay at the root for the site tooling and services.
 - `site-id.txt` stores the Freebuff site ID used for the historical deploy operations.
 
 ## Sites deployment (December 22, 2026)
 
 Current deployment uses the Freebuff Sites tool with `freebuff-site.json`:
 
-- Entrypoint: `worker.js`
-- Assets: `dist/` only (`spa: false`)
+- Entrypoint: `worker.js` (module path `site/worker.js`)
+- Assets: `site/dist/` only (`spa: false`)
 - Production URL: `https://nerdvark-zh4cle.freebuff.site/`
 
 Confirmed Worker names (from Sites inspect):
@@ -215,8 +230,8 @@ Confirmed Worker names (from Sites inspect):
 - `wrangler.jsonc` used the confirmed production Worker name for the historical Worker configuration.
   It is now the Pages config described above. Wrangler CLI was not signed in, so the Freebuff deploy
   ran through Sites, not `wrangler deploy`.
-- `dist/.assetsignore` was removed in commit `c03a04f` because Sites rejects hidden files in `dist/`.
-  The root `.assetsignore` remains.
+- `site/dist/.assetsignore` was removed in commit `c03a04f` because Sites rejects hidden files in
+  `site/dist/`. The root `.assetsignore` remains.
 
 ### Deploy records
 
@@ -230,8 +245,8 @@ Times are UTC.
 
 ### Checks after deploy
 
-- Tested source paths (`/server.js`, `/worker.js`, `/wrangler.jsonc`, `/freebuff-site.json`,
-  `/dist/index.html`, `/.assetsignore`, and others) return HTTP 404 with the custom 404 page.
+- Tested source paths (`/site/server.js`, `/site/worker.js`, `/wrangler.jsonc`, `/freebuff-site.json`,
+  `/site/dist/index.html`, `/.assetsignore`, and others) return HTTP 404 with the custom 404 page.
 - Public paths (`/`, `/app.js`, `/styles.css`, `/quick-answers.js`, `/guided-flows.js`,
   `/key-guides.js`, `/favicon.svg`, `/robots.txt`, `/sitemap.xml`, share image and font) return HTTP
   200.
@@ -399,7 +414,7 @@ Times are UTC.
 
 ## CSS cleanup check (December 21, 2026, 19:45 UTC)
 
-Removed the unused task-lab demo CSS from `styles.css` and `dist/styles.css`. The live chat and the rest
+Removed the unused task-lab demo CSS from `site/styles.css` and `site/dist/styles.css`. The live chat and the rest
 of the page still use a shared shell of legacy-named classes (`lab`, `picker-label`, `lab-footnote`,
 `workbench-wrap`, `case-folder-tab`, `workbench`, `wb-topline`, `wb-id`, `wb-actions`, `chip-btn`,
 `status-dot`, `pending-spinner`, `wb-foot`, `noscript-note`), so those rules were kept.
@@ -425,7 +440,7 @@ Size and reference check:
 - A class check across `index.html`, `app.js`, and `404.html` found 0 CSS classes without a markup or
   script reference (ignoring URL fragments in comments and font format names).
 - Braces balance: 451 opening and 451 closing.
-- Root `styles.css` matches `dist/styles.css`. Production `/styles.css` serves the exact 55,854-byte
+- `site/styles.css` matches `site/dist/styles.css`. Production `/styles.css` serves the exact 55,854-byte
   file (`cmp` passed), with 0 hits for removed demo selectors.
 
 Local check before deploy:
@@ -501,7 +516,7 @@ Production behavior check after redeploy:
   - Removed the unused SVG symbols `i-arrow-down`, `i-info`, and `i-file`.
   - CSS: 453 opening and 453 closing braces; 0 CSS classes without a markup/script reference.
   - File sizes: `styles.css` 55,888 bytes (3,087 lines); `app.js` 14,209 bytes; `index.html` 29,221
-    bytes; `404.html` 9,502 bytes. Root and `dist/` copies match.
+    bytes; `404.html` 9,502 bytes. `site/` and `site/dist/` copies match.
 
 ### Local browser checks before production (preview server, mocked health/chat for front-end only)
 
@@ -662,12 +677,12 @@ Production behavior check after redeploy:
   15,000 characters; footnote says chats are not saved.
 - Copy/FAQ: `index.html` FAQ now says the web chat can search the web and list its sources.
 - Sizes after the upgrade: `index.html` 25,157 bytes; `404.html` 5,561 bytes; `styles.css` 56,508
-  bytes (3,114 lines, 453/453 braces); `app.js` 19,956 bytes; `worker.js` 19,578 bytes. Root and
-  `dist/` copies match.
+  bytes (3,114 lines, 453/453 braces); `app.js` 19,956 bytes; `worker.js` 19,578 bytes. `site/` and
+  `site/dist/` copies match.
 
 ### Local checks
 
-- `node --check worker.js` and `node --check app.js`: pass. Root/`dist` sync: pass.
+- `node --check` on `site/worker.js` and `site/app.js`: pass. `site/`/`site/dist` sync: pass.
 - Worker mock tests (10 groups): 120b → 20b search cascade; 120b success first; Gemini grounding URL
   dedupe/filter, host dedupe, top-10 cap, suggestions pass-through; search-hits fallback and 3-hit
   cap; `viewing lines` title cleanup; 429 short retry and long-wait skip; dynamic UTC date in the
@@ -744,10 +759,11 @@ Production behavior check after redeploy:
 
 ### Package
 
-- `nerdvark-website.zip` rebuilt: 27 files and 7 folders (34 entries; 651,277 bytes): root site files,
-  `worker.js`, `server.js`, `package.json`, `freebuff-site.json`, `README.txt`, `assets/`, and `dist/`.
-  `unzip -t` passes; every archived file matches the local root or `dist/` copy; `README.txt` inside
-  the ZIP describes the web research behavior. SHA-256:
+- `nerdvark-website.zip` rebuilt (pre-move archive layout): 27 files and 7 folders (34 entries;
+  651,277 bytes), with the site files at the archive root, `worker.js`, `server.js`, `package.json`,
+  `freebuff-site.json`, `README.txt`, `assets/`, and the old build-output folder. `unzip -t` passes;
+  every archived file matched the local site files or their old build-output copies; `README.txt`
+  inside the ZIP describes the web research behavior. SHA-256:
   `a83903514cd49d2b2040c55363370d7834006b52db2421644428e1e73be4f9fe`.
 
 ## Optional primary search with Exa (December 21, 2026, 21:47 UTC)
@@ -771,13 +787,13 @@ Production behavior check after redeploy:
 - Added `PLAIN_SYSTEM_PROMPT` and `getFallbackSystemPrompt` so plain fallback replies no longer claim
   to be searching. They now say plainly that web search is not available and that details may be out
   of date; `researchUnavailable: true` and the dashed UI note remain.
-- No client files changed. `worker.js` grew from 19,578 to 27,027 bytes; static files and `dist/`
+- No client files changed. `worker.js` grew from 19,578 to 27,027 bytes; static files and `site/dist/`
   copies are unchanged and in sync.
 - Secret to add: `EXA_API_KEY` (only this one). Keep `GEMINI_API_KEY` and `GROQ_API_KEY`.
 
 ### Local checks
 
-- `node --check worker.js` and `node --check app.js`: pass. Root/`dist` sync: pass.
+- `node --check` on `site/worker.js` and `site/app.js`: pass. `site/`/`site/dist` sync: pass.
 - Worker mock tests (10 groups):
   - Exa first call shape (URL, POST, `x-api-key`, no bearer, query, `stream: false`, `text: false`,
     system prompt content, UTC date), reply cleanup (`[1]`, `[1][2]`, Markdown link, U+202F,
@@ -824,14 +840,15 @@ Production behavior check after redeploy:
 
 ### Package
 
-- `nerdvark-website.zip` rebuilt with the updated `worker.js` and `README.txt` (27 files and 7 folders,
-  34 entries; 652,603 bytes). `unzip -t` passes; every archived file matches the local root, `dist/`
-  or `assets/` copy. `README.txt` inside the ZIP names `EXA_API_KEY` as the optional secret. SHA-256:
+- `nerdvark-website.zip` rebuilt (pre-move archive layout) with the updated `worker.js` and
+  `README.txt` (27 files and 7 folders, 34 entries; 652,603 bytes). `unzip -t` passes; every archived
+  file matched the local site files, the old build-output copies, or `assets/` copies. `README.txt`
+  inside the ZIP names `EXA_API_KEY` as the optional secret. SHA-256:
   `4b21f90d4a934ee250c76dc8b0483e67cdb1ee5f444f8ca9e6db0e59540e7de1`.
 
 ## Local research MVP (Hub + Connector)
 
-Added `hub/` (optional passkey accounts, computer pairing, in-memory question broker, plain AI answer),
+Added `hub/server/` (optional passkey accounts, computer pairing, in-memory question broker, plain AI answer),
 `connector/` (read-only local search, signed approvals, CLI and Electron tray/approval scaffold), and
 `.gitignore`. The public site files, worker and `nerdvark-website.zip` were not touched in this phase;
 the live site stays account-free and has no Hub link because no public Hub URL exists yet.
@@ -968,7 +985,7 @@ step:
 - Run URL: https://github.com/Zacharyc999/nerdvark-website/actions/runs/51039120529
 
 `.github/workflows/connector-windows.yml` runs on `windows-latest` for connector/Hub changes, pull
-requests and manual dispatch. It sets up Node 24, runs `npm ci` in `hub/` and `connector/`, runs
+requests and manual dispatch. It sets up Node 24, runs `npm ci` in `hub/server/` and `connector/`, runs
 connector tests, launches the unpackaged Electron smoke test, builds the NSIS installer, silently
 installs it (`/S`), launches the installed executable with `--smoke-test`, and uploads
 `Nerdvark-Connector-Setup-*.exe` as an artifact.
@@ -992,7 +1009,7 @@ chat, and the published Windows installer is still the one from run 51039120529.
   Remove key buttons, an “Add a key” state, and a setup prompt with the free Gemini key link
   (`https://aistudio.google.com/app/apikey`). No key is sent anywhere except `/api/chat`.
 - `index.html`/`404.html` gained the key icon symbol; the `index.html` FAQ explains the visitor key.
-  `styles.css` adds compact key-panel and setup styles. Root and `dist/` copies match.
+  `styles.css` adds compact key-panel and setup styles. `site/` and `site/dist/` copies match.
 - **Hub:** `GEMINI_API_KEY`/`GROQ_API_KEY` are removed from `config.js`, `ai.js`, `server.js`,
   `.env.example` and the README. `/api/computer/ask` accepts optional `aiKeys`; `/api/connector/results`
   accepts optional `aiKeys` on `allow_once` only. Keys are format-checked, merged (the connector wins
@@ -1016,13 +1033,13 @@ chat, and the published Windows installer is still the one from run 51039120529.
   no-key guards in site `sendMessage` and Hub `handleAsk`, and unused `aiKey` state cleanup. The Hub
   now reads connector `aiKeys` only when the decision is `allow_once`. Key placeholders share one
   constant per UI, and the site keys panel clears an old message when it opens. Added
-  `test/byok-ui.mjs` and the root `npm run test:ui` script.
+  `site/test/byok-ui.mjs` and the root `npm run test:ui` script.
 - **New Gemini auth keys:** Google AI Studio now issues `AQ.` authorization keys by default (`AQ.`
   plus URL-safe characters, 53 characters in current reports) instead of `AIza...` keys. Every key
   check (site chat, Worker, Hub `/computer`, Hub server, connector status window and CLI) now accepts
   both formats and still rejects malformed keys. The connector's snippet redaction also hides `AQ.`
   keys. Existing `AIza` keys keep working.
-- Docs updated: `DEPLOYMENT.md`, `hub/README.md`, `connector/README.md`, `hub/.env.example`.
+- Docs updated: `DEPLOYMENT.md`, `hub/server/README.md`, `connector/README.md`, `hub/server/.env.example`.
 - Pushed to `origin/freebuff/c6ab9b0f6114514ccfe149e6` (commit `6a424c6` for the first BYOK push,
   commit `3839cb2` for the `AQ.` follow-up, and a docs-only commit). `main` was not changed.
 
@@ -1043,7 +1060,7 @@ chat, and the published Windows installer is still the one from run 51039120529.
   120b → 20b fallback, plain Gemini fallback with `researchUnavailable`, request keys only, and no
   keys in responses or failure logs.
 - Browser Settings / Keys check (`npm run test:ui`, Playwright 1.66.1 Chromium headless, no visible
-  window): **passed** for both pages. It serves the real site files and `hub/public/computer.html`
+  window): **passed** for both pages. It serves the real site files and `hub/server/public/computer.html`
   from small localhost static servers, blocks external requests, and mocks `/api/health`, `/api/chat`,
   `/api/devices` and `/api/computer/ask`. Site checks: no-key prompt, keys panel auto-open, free
   Gemini link, device-only note, disabled input/send, invalid key error, saving Gemini + Groq + Exa,
@@ -1058,8 +1075,8 @@ chat, and the published Windows installer is still the one from run 51039120529.
   `npx playwright install chromium`; missing Linux system libraries were supplied temporarily under
   `/tmp`, not in the repo.
 - `node --check` on all site, Hub, connector, Electron, test and CLI JS/CJS files, including
-  `test/byok-ui.mjs`: passed.
-- Site build: root static files copied to `dist/` (`cmp` matched all six); `nerdvark-website.zip`
+  `site/test/byok-ui.mjs`: passed.
+- Site build: `site/` static files copied to `site/dist/` (`cmp` matched all six); `nerdvark-website.zip`
   rebuilt with the same `README.txt` and updated `app.js`/`worker.js` (657,094 bytes; SHA-256
   `ba5104c91b332adc7df83a5c3cc9c010d12813f10ac212d9cf6bec9574dfceb6`). Sizes: `worker.js` 28,389 bytes;
   `app.js` 29,267; `styles.css` 60,115; `index.html` 25,638; `404.html` 5,856; `package.json` 334.
@@ -1078,7 +1095,7 @@ chat, and the published Windows installer is still the one from run 51039120529.
   `sha256:89794cbb685ac7ea59737cc75f0b93b98ae8f34f2ae89e35b943d114f0be79a5`.
 - Push note: pushes made inside GitHub Actions with `GITHUB_TOKEN` do not trigger other workflows, so
   the Windows workflow was started with `workflow_dispatch` on the pushed branch.
-- `hub/` and `connector/` dependencies: only `hub/` needed `npm ci` (74 packages) to run tests;
+- `hub/server/` and `connector/` dependencies: only `hub/server/` needed `npm ci` (74 packages) to run tests;
   connector tests use Node built-ins and the Hub app. Root `node_modules` was installed from the
   existing lockfile (`npm ci`) for Playwright; it is gitignored.
 
@@ -1096,7 +1113,7 @@ chat, and the published Windows installer is still the one from run 51039120529.
 
 ### What Zach must do next
 
-1. Deploy the new site build (`dist/` + `worker.js`) to preview/production when ready; the live URL
+1. Deploy the new site build (`site/dist/` + `site/worker.js`) to preview/production when ready; the live URL
    stays `https://nerdvark-zh4cle.freebuff.site/`.
 2. Delete the old `GEMINI_API_KEY` and `GROQ_API_KEY` Worker secrets in Sites → Secrets (optional;
    the new Worker ignores them).
@@ -1184,7 +1201,7 @@ Notes:
     `search_depth: "basic"`, no raw content or answer. Results are added to a grounded system prompt
     as untrusted web text and passed to the first working LLM without provider search tools. A
     Tavily error or empty result list falls through to the normal chain.
-- **Hub (`hub/src/app.js`, `hub/src/ai.js`, `hub/public/computer.html`, `computer.js`,
+- **Hub (`hub/server/src/app.js`, `hub/server/src/ai.js`, `hub/server/public/computer.html`, `computer.js`,
   `config.js`):** `/computer` Settings / Keys now has Gemini, Groq, OpenRouter, Anthropic and
   optional Tavily fields with the same checks, storage (`nerdvark.hub.keys`) and Remove key buttons;
   the server accepts the same key set in `/api/computer/ask` and `/api/connector/results`, requires
@@ -1202,17 +1219,17 @@ Notes:
 - **Windows desktop install:** `connector/electron-builder.yml` now explicitly enables Desktop and
   Start Menu shortcuts in the per-user NSIS installer (no admin rights needed, install folder can
   be changed). The built installer is unsigned, so SmartScreen can warn.
-- Site build synced (`dist/app.js`, `dist/index.html` match root) and `nerdvark-website.zip`
+- Site build synced (`site/dist/app.js`, `site/dist/index.html` match `site/`) and `nerdvark-website.zip`
   rebuilt with updated `README.txt`: 659,833 bytes, SHA-256
   `fdeac815200f6589502699678230a20e60bec3dfeca30cbf403a3571e4419168`. Sizes: `worker.js` 38,540
   bytes; `app.js` 32,048; `index.html` 25,733; `styles.css` 60,115 (unchanged); `404.html` 5,856;
   `package.json` 334.
-- Docs updated: `DEPLOYMENT.md`, `hub/README.md`, `connector/README.md`, `hub/.env.example`, zip
+- Docs updated: `DEPLOYMENT.md`, `hub/server/README.md`, `connector/README.md`, `hub/server/.env.example`, zip
   `README.txt`.
 
 ### Checks run (December 22, 2026)
 
-- Hub `npm test`: **33 passed, 0 failed** (added `hub/test/ai.test.js`: prompt content, provider
+- Hub `npm test`: **33 passed, 0 failed** (added `hub/server/test/ai.test.js`: prompt content, provider
   order/fallback, OpenRouter/Anthropic request shapes, thinking block handling, Tavily-first web
   results, Tavily failure fallback, missing-key rejection and no key in errors; request tests now
   cover invalid OpenRouter/Anthropic/Tavily keys and accepted connector keys, privacy checks for
@@ -1233,7 +1250,7 @@ Notes:
   them, persistence, removing down to Tavily-only disables Ask, and removing all clears storage.
 - `node --check` on changed site, Worker, Hub, connector, Electron, CLI and test JS files:
   passed. `git diff --check`: passed.
-- Root/`dist` sync: `app.js`, `index.html`, `404.html`, `styles.css`, `favicon.svg`, `robots.txt`
+- `site/`/`site/dist` sync: `app.js`, `index.html`, `404.html`, `styles.css`, `favicon.svg`, `robots.txt`
   match. Zip rebuilt and checked.
 - **Windows workflow run 51052259443** (multi-provider BYOK, `workflow_dispatch`, commit
   `7bab541`; https://github.com/Zacharyc999/nerdvark-website/actions/runs/51052259443): **all steps
@@ -1258,7 +1275,7 @@ Notes:
 
 ### What Zach must do next
 
-1. Deploy the new site build (`dist/` + `worker.js`) and redeploy the Hub.
+1. Deploy the new site build (`site/dist/` + `site/worker.js`) and redeploy the Hub.
 2. Install the Windows connector on your desktop with the tested installer:
    `connector/dist/windows-installer/Nerdvark-Connector-Setup-0.1.0.exe` (from Windows run
    51052259443; download it from this chat or from that run's artifact). Double-click it and follow
@@ -1277,10 +1294,10 @@ Notes:
 
 ### What changed
 
-- **Item 3 (Test key button):** Site chat, Hub `/computer`, and connector Settings / Keys now have a **Test** button per key. Site and Hub call `POST /api/test-key`; the connector uses IPC `connector:test-ai-key`. Each check makes one small live provider request (search checks use one search credit), validates key format first, is rate limited on the Hub, and never returns or logs the key. The connector test can use a typed key or the saved key (the renderer never sees saved values). Tests: `hub/test/byok.test.js`, `connector/test/extras.test.js`, `test/byok-ui.mjs`, connector Electron smoke (local invalid-key rejection, no network).
-- **Item 6 (Browser folder mode for Hub):** `/computer` has a mode switch: **My connected computer** or **A folder in this browser**. Browser mode reads one folder in the tab (`hub/public/local-folder.js`, max 300 plain-text files, 64 KB per file, no uploads), searches locally, shows an **Allow once: review what will be sent** preview with checkboxes, and posts only ticked snippets to `POST /api/computer/ask-local`. Nothing is stored, logged, or indexed; closing the tab clears it. It needs `window.showDirectoryPicker` (Chrome/Edge on HTTPS or localhost). Hub CSP remains `connect-src 'self'`.
+- **Item 3 (Test key button):** Site chat, Hub `/computer`, and connector Settings / Keys now have a **Test** button per key. Site and Hub call `POST /api/test-key`; the connector uses IPC `connector:test-ai-key`. Each check makes one small live provider request (search checks use one search credit), validates key format first, is rate limited on the Hub, and never returns or logs the key. The connector test can use a typed key or the saved key (the renderer never sees saved values). Tests: `hub/server/test/byok.test.js`, `connector/test/extras.test.js`, `site/test/byok-ui.mjs`, connector Electron smoke (local invalid-key rejection, no network).
+- **Item 6 (Browser folder mode for Hub):** `/computer` has a mode switch: **My connected computer** or **A folder in this browser**. Browser mode reads one folder in the tab (`hub/server/public/local-folder.js`, max 300 plain-text files, 64 KB per file, no uploads), searches locally, shows an **Allow once: review what will be sent** preview with checkboxes, and posts only ticked snippets to `POST /api/computer/ask-local`. Nothing is stored, logged, or indexed; closing the tab clears it. It needs `window.showDirectoryPicker` (Chrome/Edge on HTTPS or localhost). Hub CSP remains `connect-src 'self'`.
 - **Item 8 (OpenAI + more search keys):** added OpenAI (Responses API, `gpt-6.1-terra`), Serper (40-hex key, `X-API-KEY`), and Exa alongside the existing keys on the site Worker, Hub, and connector. Search chain: Tavily → Serper → Exa (first available with results); LLM chain: Gemini → Groq → OpenRouter → Anthropic → OpenAI → Freebuff (`FREEBUFF_API_KEY`, server only, no web tools).
-- **Item 9 (Docker Hub package):** `hub` version 0.2.0; `.github/workflows/hub-image.yml` builds and tests the image and publishes `ghcr.io/zacharyc999/nerdvark-hub:0.2.0`, `:latest`, and a SHA tag. `hub/docker-compose.yml` uses that image with `HUB_VERSION:-latest`, optional local `build`, a `/healthz` healthcheck, and `depends_on: service_healthy` for Caddy. `hub/src/backup.js`, `hub/src/backup-cli.js` and `npm run backup` add consistent `VACUUM INTO` backups keeping the newest N (default 7); tests in `hub/test/backup.test.js`. This VM has no Docker, so the container test/push happens in the workflow.
+- **Item 9 (Docker Hub package):** `hub` version 0.2.0; `.github/workflows/hub-image.yml` builds and tests the image and publishes `ghcr.io/zacharyc999/nerdvark-hub:0.2.0`, `:latest`, and a SHA tag. `hub/server/docker-compose.yml` uses that image with `HUB_VERSION:-latest`, optional local `build`, a `/healthz` healthcheck, and `depends_on: service_healthy` for Caddy. `hub/server/src/backup.js`, `hub/server/src/backup-cli.js` and `npm run backup` add consistent `VACUUM INTO` backups keeping the newest N (default 7); tests in `hub/server/test/backup.test.js`. This VM has no Docker, so the container test/push happens in the workflow.
 - **Item 10 (Connector daily-use polish):** tray menu now shows status (waiting / paused / not paired) and has Open Nerdvark Connector, Open Hub, Start when I sign in (default on, starts hidden to tray, skipped in smoke mode), Check for updates / Download update, and Quit. `powerMonitor` pauses the run loop on sleep and restarts it on wake. Update checks call the GitHub latest-release API for `Zacharyc999/nerdvark-website`, compare versions, pick the matching platform asset, and open only allow-listed GitHub release URLs in the browser. Status window adds a Status/updates area, Test buttons, model choices, guide, and sample folder button; connector version is 0.2.0.
 - **Item 13 (Model choice + rough cost):** optional model fields for Gemini, Groq, OpenRouter, Anthropic and OpenAI on the site, Hub and connector (validated model names only; blank means provider default). Stored in browser `localStorage` on the site/Hub and in non-secret connector config; sent with the request (connector sends models with the signed `allow_once` result; Hub merges them for that one answer). Answers include `provider`, `model`, `usage`, and `costUsd` (rough estimate from a small per-1M-token table; OpenRouter reported cost when present; Freebuff null). Site shows “Answered by … · rough cost ~$…”; Hub shows provider/model, input/output tokens and rough cost; connector has the same cost note. These are estimates, not billing.
 - **Item 15 (Guided setup, free-plan table, sample folder):** site Keys panel has a 3-step guide, provider picker buttons, per-provider tip/link, and a free-plan comparison table; Hub has a “Start here: pick a key in 2 minutes” card with provider select, steps, and free-plan table; connector has a guide `<details>` table and a **Create and use a sample folder** button that writes `README.md`, `launch-plan.md`, `travel-notes.txt` to `Documents/Nerdvark-Sample-Notes` (or Electron `userData` in smoke mode) and selects it. Plan limits are rough December 2026 values; check provider pricing.
@@ -1292,7 +1309,7 @@ Notes:
 - **Applied in `worker.js`:** server secrets `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `EXA_API_KEY`, `TAVILY_API_KEY`, `SERPER_API_KEY`, `FREEBUFF_API_KEY` are read from `env`; a visitor key overrides the same provider; `/api/health` returns `serverKeys` names only, never values. Existing production `GEMINI_API_KEY` and `GROQ_API_KEY` now work without changing settings. To add more providers, add the matching secret in Freebuff Sites → Secrets and deploy again. Model env names: `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `FREEBUFF_MODEL`.
 - **Model Providers settings:** Freebuff Sites → Settings → Model Providers can store an Anthropic key, an OpenAI key, an OpenRouter/OpenAI-compatible key with custom base URL and model, and a **Check connection** check. That panel is separate from the site Worker code: it does not automatically feed this custom `/api/chat` Worker. To use those providers here, put the same keys in Sites → Secrets (and optional model variables), or let visitors paste their own keys. Do not paste keys into chat, source files, logs, or this repo.
 - **GitHub connection:** Freebuff project header/Settings → Connections → GitHub connects the Freebuff project to a GitHub repository through the Freebuff hub app (read/write). Agents can then commit and push. This repo's remote work still uses the existing Freebuff branch/import flow; no production deploy was run in this task. Publishing the updated site/Hub requires an explicit production deploy approval from Zach (Freebuff Sites rule). Preview deploy only if preview work is requested.
-- **Site sync:** root `app.js`, `index.html`, `styles.css` were copied to `dist/`; `nerdvark-website.zip` was rebuilt from `dist/` (404.html, app.js, assets, favicon.svg, index.html, robots.txt, sitemap.xml, styles.css).
+- **Site sync:** `site/app.js`, `site/index.html`, `site/styles.css` were copied to `site/dist/`; `nerdvark-website.zip` was rebuilt from `site/dist/` (404.html, app.js, assets, favicon.svg, index.html, robots.txt, sitemap.xml, styles.css).
 
 ### Local checks (December 22, 2026, before CI)
 
@@ -1301,8 +1318,8 @@ Notes:
 - Connector `npm test`: **27 passed, 0 failed** (includes 4 new `extras.test.js` checks for key test, updates, sample folder).
 - Site UI Playwright test `npm run test:ui`: all 4 checks passed (site keys, site server keys, Hub keys, Hub server keys).
 - Workflow YAML parsed with `js-yaml` for `connector-desktop.yml`, `connector-windows.yml`, `hub-image.yml`.
-- Site build synced: `dist/app.js` = root `app.js` (48,215 bytes), `dist/index.html` = root `index.html` (25,861 bytes), `dist/styles.css` = root `styles.css` (63,292 bytes). `worker.js` 57,181 bytes.
-- `nerdvark-website.zip` rebuilt (staging copy with root files, `dist/`, `assets/`, `README.txt`): 27 files, 7 folders, 670,396 bytes, SHA-256 `2a309dad3b7f59ff515b35daace378ae90b00d80954ce29767d5ea78f1d343f9`.
+- Site build synced: `site/dist/app.js` = `site/app.js` (48,215 bytes), `site/dist/index.html` = `site/index.html` (25,861 bytes), `site/dist/styles.css` = `site/styles.css` (63,292 bytes). `site/worker.js` 57,181 bytes.
+- `nerdvark-website.zip` rebuilt (historical staging copy with the site files, the old build-output folder, `assets/`, and `README.txt`): 27 files, 7 folders, 670,396 bytes, SHA-256 `2a309dad3b7f59ff515b35daace378ae90b00d80954ce29767d5ea78f1d343f9`.
 - Electron smoke and OS packaging were not run in this VM; they run in GitHub Actions (`connector-windows.yml`, `connector-desktop.yml`, `hub-image.yml`). Results are recorded below after the push.
 
 ### CI and publish results (December 22, 2026)
@@ -1339,19 +1356,19 @@ Notes:
 - `app.js`: composer key icon, picker/guide markup and rendering, saved status, focus action, Escape/close handling, Freebuff status row, saved-keys summary.
 - `styles.css`: key button, badge, picker, groups, status chips, guide blocks, actions, responsive rules and flex layout fix.
 - `index.html`, `404.html`: load `key-guides.js` before `app.js`; home FAQ mentions the chat-header key icon and the new composer icon with guides.
-- `test/byok-ui.mjs`: covers the icon, two groups, 9 providers and order, one-line purposes, empty and saved status, all 9 guides (5 sections, links, example, free/limit, paste text, status), Back, end button focus for all 8 fields plus Freebuff’s site-key row, saved-key summary and badge after save and after removal, server-key ready status, and zero API requests for all static picker/guide steps.
-- `dist/`: synced `404.html`, `app.js`, `index.html`, `key-guides.js`, `styles.css` (byte-identical to root).
-- `nerdvark-website.zip`: rebuilt with root and `dist/` copies of `key-guides.js` and updated `README.txt`.
+- `site/test/byok-ui.mjs`: covers the icon, two groups, 9 providers and order, one-line purposes, empty and saved status, all 9 guides (5 sections, links, example, free/limit, paste text, status), Back, end button focus for all 8 fields plus Freebuff’s site-key row, saved-key summary and badge after save and after removal, server-key ready status, and zero API requests for all static picker/guide steps.
+- `site/dist/`: synced `404.html`, `app.js`, `index.html`, `key-guides.js`, `styles.css` (byte-identical to `site/`).
+- `nerdvark-website.zip`: rebuilt with `site/` and `site/dist/` copies of `key-guides.js` and updated `README.txt`.
 - `DEPLOYMENT.md`: this section.
 
 ### Checks run (December 22, 2026)
 
-- `node --check app.js`, `node --check key-guides.js`, `node --check test/byok-ui.mjs`: passed.
+- `node --check site/app.js`, `node --check site/key-guides.js`, `node --check site/test/byok-ui.mjs`: passed.
 - `npm run test:ui` (Playwright Chromium headless, local static server with mocked API): **passed** — 4/4 checks: Site chat Settings / Keys, Site chat server keys, Hub `/computer` Settings / Keys, Hub `/computer` server keys. The site check asserts no extra `/api` requests while opening the picker, all 9 guides, Back, each end button and the closed picker.
-- `cd hub && npm test`: **44/44 passed** (no Hub files changed; regression check).
+- `cd hub/server && npm test`: **44/44 passed** (no Hub files changed; regression check).
 - `cd connector && npm test`: **27/27 passed** (no connector files changed; regression check).
 - Visual review with Playwright screenshots at 1280×900 and 390×844: picker, Gemini guide top and bottom, Settings / Keys focus after the end button, and mobile picker/guide checked. Header stays visible, panel scrolls, Done stays at the top, the 9 providers are grouped, and the end button and saved line are reachable at the bottom. Temporary screenshot files were removed.
-- Dist sync checked with `cmp` for `404.html`, `app.js`, `index.html`, `key-guides.js`, `styles.css`: all identical to root. Zip entries `key-guides.js` and `dist/key-guides.js` match the root file.
+- Dist sync checked with `cmp` for `404.html`, `app.js`, `index.html`, `key-guides.js`, `styles.css`: all identical across `site/` and `site/dist/`. The historical zip entries for `key-guides.js` and its old build-output copy match the `site/` file.
 - `nerdvark-website.zip` rebuilt: 29 files and 7 folders (36 zip entries), 687,713 bytes, SHA-256 `f31a564e78b89b2e3f6990c75435df6de1e510b00837c58ba495288c543b0e1b`.
 - No commit, push or deploy was made.
 
@@ -1364,8 +1381,8 @@ Notes:
 
 ### What Zach must do next
 
-1. Read `key-guides.js` and change any wording, links or plan limits you want different. It is plain content and the only file needed for guide text changes. After an edit, also run `npm run test:ui` and copy the file to `dist/key-guides.js`.
-2. When you approve a deploy, publish the site with the root files (`worker.js`, `index.html`, `404.html`, `app.js`, `key-guides.js`, `styles.css`) and the synced `dist/` folder. `worker.js` did not change.
+1. Read `site/key-guides.js` and change any wording, links or plan limits you want different. It is plain content and the only file needed for guide text changes. After an edit, also run `npm run test:ui` and rebuild the site; `npm run build` copies it to `site/dist/key-guides.js`.
+2. When you approve a deploy, publish the built files from `site/dist/` (built from `site/worker.js`, `site/index.html`, `site/404.html`, `site/app.js`, `site/key-guides.js`, and `site/styles.css`). `site/worker.js` did not change.
 3. On the deployed site, open the chat and press the lime key icon beside the message box. Check the picker groups, open a few guides, press “Open Settings and paste it” for a provider with and without a saved key, and check Freebuff’s guide and site-key row.
 4. Paste one real key in Settings / Keys, press Test once (the only live call), save, and confirm the picker and guide show “Saved on this device” without showing the key. Then remove it and confirm the status returns to “Not saved on this device”.
 5. For Freebuff, make sure `FREEBUFF_API_KEY` is set in Freebuff Sites → Secrets; visitors cannot add it in the browser.
@@ -1410,13 +1427,13 @@ Notes:
   actions per owner (`admin_action` 30/5 min).
 - **Owner limits / cleanup:** owners cannot remove themselves or another owner account. Self account
   deletion also removes that account's `login_events`; used setup-code hashes and admin actions stay.
-- **Docs:** `hub/README.md`, `hub/.env.example`, and this file.
-- **Tests:** added `hub/test/admin.test.js`. Updated `hub/test/helpers.js` and
-  `hub/public/index.html` / `index.js` / `common.js` / `hub/public/admin.html` / `admin.js` / `hub.css`.
+- **Docs:** `hub/server/README.md`, `hub/server/.env.example`, and this file.
+- **Tests:** added `hub/server/test/admin.test.js`. Updated `hub/server/test/helpers.js` and
+  `hub/server/public/index.html` / `index.js` / `common.js` / `hub/server/public/admin.html` / `admin.js` / `hub.css`.
 
 ### Checks run (December 22, 2026)
 
-- Hub tests: `cd hub && npm test` — **53 passed, 0 failed** (9 new owner/admin tests).
+- Hub tests: `cd hub/server && npm test` — **53 passed, 0 failed** (9 new owner/admin tests).
 - Site + Hub UI check: `npm run test:ui` — **4/4 passed** (`Settings / Keys: OK`, server keys checks).
 - Connector tests: `cd connector && npm test` — **27 passed, 0 failed**.
 - Live local browser check (Chromium + Playwright, seeded local Hub on `127.0.0.1:8791`):
@@ -1425,12 +1442,13 @@ Notes:
   sign-ins with 3 New device badges, admin action log), settings prefill, refresh logs another
   `Viewed admin page` with device label and IP; `PATCH /api/admin/settings` without re-check returns
   `403 recheck_required`. Screenshot reviewed at desktop width.
-- Production-like build check without Docker: copied `package.json`, `package-lock.json`, `src` and
-  `public` to a temp folder, ran `npm ci --omit=dev` (74 packages), started with `NODE_ENV=production`
+- Production-like build check without Docker: copied `hub/server/package.json`,
+  `hub/server/package-lock.json`, `hub/server/src` and `hub/server/public` to a temp folder, ran
+  `npm ci --omit=dev` (74 packages), started with `NODE_ENV=production`
   on port 8792: `/healthz` returned `{ok:true}`, `/admin` returned `302` with `noindex` and `no-store`,
   `/admin.js` returned `200 text/javascript`; backup CLI created a SQLite backup. Temp files removed.
 - **Docker image build was not run:** `docker` is not installed in this VM. The `hub-image.yml`
-  workflow runs `docker build ./hub` and the container `/healthz`/backup checks on push/PR.
+  workflow runs `docker build ./hub/server` and the container `/healthz`/backup checks on push/PR.
 
 ### Not verified yet
 
@@ -1467,16 +1485,16 @@ What is needed from Zach:
 
 ### What the deploy kit does
 
-- `hub/docker-compose.yml` pulls the pinned published image
+- `hub/server/docker-compose.yml` pulls the pinned published image
   `ghcr.io/zacharyc999/nerdvark-hub:0.2.0` by default (`HUB_VERSION` can override it). It no longer
-  builds locally by default. `hub/docker-compose.build.yml` keeps a local build option:
+  builds locally by default. `hub/server/docker-compose.build.yml` keeps a local build option:
   `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
-- `hub/Caddyfile` gets a TLS certificate for `HUB_DOMAIN` automatically (Caddy serves HTTPS on 443 and
+- `hub/server/Caddyfile` gets a TLS certificate for `HUB_DOMAIN` automatically (Caddy serves HTTPS on 443 and
   redirects HTTP on 80), sends HSTS, and forwards the real client IP with
   `X-Forwarded-For: {remote_host}` plus `X-Forwarded-Proto` and `X-Forwarded-Host`. `TRUST_PROXY=1` makes
   `request.ip`, rate limits, and the admin action log use that address. The Hub port 8787 is only
   exposed on the Compose network; only ports 80 and 443 are published.
-- `hub/.env.example` has every production variable with a comment and placeholders only. The main
+- `hub/server/.env.example` has every production variable with a comment and placeholders only. The main
   production settings are `HUB_DOMAIN`, `HUB_ORIGIN` (`https://` plus the domain, no trailing slash),
   `RP_ID` (the hostname only), `RP_NAME`, `HUB_VERSION`, `HOST`, `PORT`, `DB_PATH`, `TRUST_PROXY`,
   `ADMIN_RECHECK_TTL_MS`, and the owner variables `NERDVARK_OWNER_SETUP_CODE` (alias
@@ -1486,7 +1504,7 @@ What is needed from Zach:
   `TAVILY_API_KEY`, `SERPER_API_KEY`, `FREEBUFF_API_KEY`), model overrides (`GEMINI_MODEL`, `GROQ_MODEL`,
   `OPENROUTER_MODEL`, `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `FREEBUFF_MODEL`), timeouts, and backup
   settings (`BACKUP_KEEP`, `BACKUP_DIR`) are documented there and can stay empty.
-- `hub/deploy.sh` is a POSIX `sh` script for a fresh Ubuntu server with Docker installed. It checks
+- `hub/server/deploy.sh` is a POSIX `sh` script for a fresh Ubuntu server with Docker installed. It checks
   Docker, Docker Compose, curl, and `.env`; copies `.env.example` to `.env` on the first run; sets the
   domain, origin, and relying party ID; generates a random 48-character hex
   `NERDVARK_OWNER_SETUP_CODE` into `.env` when it is empty; sets `.env` to mode `600`; pulls the pinned
@@ -1505,7 +1523,7 @@ Replace `hub.example.com` with the real Hub domain in every command.
 2. **Start the stack:** from the repository on the server:
 
    ```sh
-   cd /path/to/nerdvark-website/hub
+   cd /path/to/nerdvark-website/hub/server
    chmod +x deploy.sh
    sudo ./deploy.sh hub.example.com
    ```
@@ -1584,17 +1602,17 @@ Replace `hub.example.com` with the real Hub domain in every command.
 
 ### Checks run without Docker (December 22, 2026)
 
-- `sh -n hub/deploy.sh` and `dash -n hub/deploy.sh`: passed.
-- Fake Docker/curl test of `hub/deploy.sh`: first run created `.env` (mode 600), replaced the domain,
+- `sh -n hub/server/deploy.sh` and `dash -n hub/server/deploy.sh`: passed.
+- Fake Docker/curl test of `hub/server/deploy.sh`: first run created `.env` (mode 600), replaced the domain,
   origin, and RP ID placeholders, generated a 48-character hex owner setup code, kept the value out of
   stdout/stderr, called `docker compose pull`, `docker compose up -d --remove-orphans`, and requested
   `https://<domain>/healthz`; a second run without arguments kept the same owner code; a fresh run
   without a domain and a run with the placeholder domain both failed safely without starting containers.
 - `.env.example` loaded through `loadConfig`: `host`, `port`, `origin`, `rpId`, `rpName`, `dbPath`,
   `trustProxy`, and `adminRecheckTtlMs` parsed as expected. Env names were cross-checked against
-  `hub/src/config.js`, `hub/src/ai-keys.js`, `hub/src/backup-cli.js`, and `hub/src/server.js`; all
+  `hub/server/src/config.js`, `hub/server/src/ai-keys.js`, `hub/server/src/backup-cli.js`, and `hub/server/src/server.js`; all
   primary production names and owner variables are present (optional aliases are in comments).
-- `cd hub && npm test`: **53 passed, 0 failed**.
+- `cd hub/server && npm test`: **53 passed, 0 failed**.
 - Backup CLI on a temporary database + `PRAGMA integrity_check`: backup saved and returned
   `integrity_check: 'ok'`.
 - **Not tested:** real Docker image pull/start, `docker compose config` (Docker and Docker Compose are
@@ -1606,7 +1624,7 @@ Replace `hub.example.com` with the real Hub domain in every command.
 
 ### What was added
 
-`hub-desktop/` is an Electron tray app for Windows that runs the existing Hub unchanged on this PC
+`hub/desktop/` is an Electron tray app for Windows that runs the existing Hub unchanged on this PC
 and connects it to the internet through a named Cloudflare Tunnel. It needs no Docker, no separate
 Node install, no admin password, and no router port forward.
 
@@ -1632,11 +1650,11 @@ Node install, no admin password, and no router port forward.
   Copy button, address/token form, **Backup now**, Start with Windows, folder paths, and limits. Tray
   menu: status line, **Open Nerdvark Hub**, **Open Hub**, **Copy address**, **Backup now**, **Start
   with Windows** checkbox, **Quit**. Closing the window hides to tray; **Quit** stops children.
-- **Backups:** **Backup now** runs the existing `hub/src/backup-cli.js` with the bundled Node and
+- **Backups:** **Backup now** runs the existing `hub/server/src/backup-cli.js` with the bundled Node and
   keeps the newest 7 files in `%APPDATA%\Nerdvark Hub\backups`.
 - **Installer:** per-user NSIS at `%LOCALAPPDATA%\Programs\Nerdvark Hub\`, desktop and Start Menu
   shortcuts, unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`), uninstall keeps `%APPDATA%\Nerdvark Hub`.
-- **Full runbook:** `hub-desktop/README.md` has the complete steps, troubleshooting, architecture,
+- **Full runbook:** `hub/desktop/README.md` has the complete steps, troubleshooting, architecture,
   and test details.
 
 ### Private release download
@@ -1652,7 +1670,7 @@ installer and then fails with a clear message naming the missing secret.
 3. In `Zacharyc999/nerdvark-website` → **Settings** → **Secrets and variables** → **Actions** → **New
    repository secret**, add `HUB_DESKTOP_RELEASE_TOKEN` with that token. Do not save it in a file or
    paste it into chat.
-4. Run `.github/workflows/hub-desktop-windows.yml` (push under `hub-desktop/`, or **Actions** → **Hub
+4. Run `.github/workflows/hub-desktop-windows.yml` (push under `hub/desktop/`, or **Actions** → **Hub
    Desktop (Windows)** → **Run workflow**). After all checks, the last step publishes
    `Nerdvark-Hub-Setup-0.1.0.exe` to release tag `hub-desktop-v0.1.0` in the private repository using
    `gh` with that token.
@@ -1767,9 +1785,10 @@ inaccessible private repository or insufficient token → `Private release repos
 ### Workflow and checks
 
 `.github/workflows/hub-desktop-windows.yml` runs on `windows-latest` for pushes/PRs touching
-`hub-desktop/**`, `hub/**`, or the workflow, and on manual dispatch. It runs: desktop Node tests and
-syntax checks; Site Updates Hub tests (`node --test hub/test/site-updates.test.js`) and syntax checks
-for the new Hub site modules; staging `runtime/hub`; downloading and SHA-256/version checking Node
+`hub/desktop/**`, `hub/server/**`, or the workflow, and on manual dispatch. It runs: desktop Node tests and
+syntax checks; Site Updates Hub tests (`node --test hub/server/test/site-updates.test.js`) and syntax checks
+for the new Hub site modules; staging `hub/server/{src,public,package.json,node_modules}` into
+`hub/desktop/runtime/hub`; downloading and SHA-256/version checking Node
 24.24.0 and cloudflared 2026.12.2; starting the staged Hub with bundled `node.exe` on 127.0.0.1:8787
 and checking `/healthz`; LAN-unreachable checks on every non-loopback IPv4 address; unpackaged
 Electron smoke; NSIS build; silent install plus resource/shortcut checks; installed-app
@@ -1783,7 +1802,8 @@ Local VM results (December 22, 2026): desktop tests pass (33 tests: settings inc
 validation, secure store including GitHub token encryption, owner code, environment including token
 isolation, health, supervisor, real Hub backup CLI with 7 kept, real Hub child on loopback with LAN
 refusal); Hub tests pass (60 including 7 Site Updates tests); site build tests pass (3); Worker tests
-pass (5); `npm run build` produces the 15 expected files with `worker.js` copied to `_worker.js`;
+pass (5); `npm run build` produces the 15 expected files with `site/worker.js` copied to
+`site/dist/_worker.js`;
 YAML parsing passes for both workflows; `node --check` syntax checks pass; pinned Node and
 cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and GitHub API asset digest.
 
@@ -1816,18 +1836,20 @@ Zach's PC and the real Cloudflare/GitHub setup.
 
 ### What was built
 
-- **Site build:** `scripts/build-site.mjs` and `npm run build`. The build cleans `dist/`, copies the
-  allowlisted root site files and safe `assets/**` files, copies `worker.js` unchanged to
-  `dist/_worker.js`, rejects symlinks, and never copies hidden files or repo files. `dist/` is now in
-  `.gitignore` and removed from git tracking. Site pages and `worker.js` logic were not changed.
+- **Site build:** `site/scripts/build-site.mjs` and `npm run build`. The build cleans `site/dist/`,
+  copies the allowlisted site files under `site/` and safe `site/assets/**` files, copies
+  `site/worker.js` unchanged to `site/dist/_worker.js`, rejects symlinks, and never copies hidden
+  files or repo files. `site/dist/` is now in `.gitignore` and removed from git tracking. Site pages
+  and `site/worker.js` logic were not changed.
 - **Pages workflow:** `.github/workflows/site-pages.yml` runs on pushes to `main` and manual
   `workflow_dispatch`. It installs the root package (including the `wrangler` devDependency), runs
   `npm run test:worker`, `npm run test:site`, and `npm run build`, checks the Cloudflare secrets, then
-  Direct Uploads `dist/` with `wrangler pages deploy dist --project-name=nerdvark-site --branch=main`.
+  Direct Uploads `site/dist/` with `wrangler pages deploy site/dist --project-name=nerdvark-site --branch=main`.
   Missing `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` fails with a plain error naming the secret.
 - **Pages config:** `wrangler.jsonc` is now `{ "name": "nerdvark-site", "compatibility_date":
-  "2026-12-21", "pages_build_output_dir": "./dist" }`. `freebuff-site.json` and `.assetsignore` remain
-  in place; the live Freebuff site is untouched.
+  "2026-12-21", "pages_build_output_dir": "./site/dist" }`. `freebuff-site.json` (module path
+  `site/worker.js`, assets directory `site/dist`) and `.assetsignore` remain at the root; the live
+  Freebuff site is untouched.
 - **Hub Site Updates:** owner-only section at `/admin#site-updates` with a file/zip picker, preview
   table, commit message, **Update site**, build status, update log, and **Roll back last update**.
   Hub API routes are under `/api/admin/site-updates/*`; all use the existing owner gate
@@ -1844,23 +1866,26 @@ Zach's PC and the real Cloudflare/GitHub setup.
   whose parent is the preview head, and updates the ref with `force: false`. Rollback only works when
   the last unrolled update is still the branch head, creates a new commit whose tree is the update's
   parent tree with the current head as parent, and updates the ref with `force: false`. It never
-  force-pushes. Every commit and rollback is recorded in the new `site_updates` SQLite table and in
-  `admin_actions`; failures are logged with codes only.
+  force-pushes. Preview paths stay site-relative in the UI (for example `index.html` and
+  `assets/...`), while every GitHub tree path is written under `site/` in the repository. Every
+  commit and rollback is recorded in the new `site_updates` SQLite table and in `admin_actions`;
+  failures are logged with codes only.
 - **Build status and errors:** build status reads the `site-pages.yml` workflow runs for the commit
   SHA through GitHub Actions and maps queued/in-progress/success/failure/cancelled to plain messages
   and a workflow link. Missing token (`site_token_missing`), GitHub unreachable
   (`github_unavailable`), bad or insufficient token (`github_auth_failed` / `github_forbidden`), rate
   limiting, branch moves, and Pages/Cloudflare workflow failures all show plain messages and preserve
   any committed work.
-- **Limits and file rules:** upload 25 MB, unpacked total 25 MB, 200 files, 10 MB per file. Allowed
-  root site files: `404.html`, `app.js`, `favicon.svg`, `guided-flows.js`, `index.html`,
-  `key-guides.js`, `quick-answers.js`, `robots.txt`, `sitemap.xml`, `styles.css`, `worker.js`, plus
-  safe files under `assets/`. Blocked: `..`, `.` segments, absolute paths, backslashes, drive letters,
-  hidden files/folders, symlinks, `.github/**`, `hub/**`, `hub-desktop/**`, `connector/**`,
-  `package*.json`, `wrangler*`, `freebuff-site.json`, and anything else outside the allowlist. Zips:
-  stored/deflated entries, one common wrapping folder stripped, UTF-8 names, CRC check, encrypted /
-  password-protected zips rejected, malformed/truncated/ZIP64/multi-part zips rejected, unsupported
-  compression rejected, duplicate paths rejected.
+- **Limits and file rules:** upload 25 MB, unpacked total 25 MB, 200 files, 10 MB per file. The UI
+  uses paths relative to the `site/` folder. Allowed site files under `site/`: `404.html`, `app.js`,
+  `favicon.svg`, `guided-flows.js`, `index.html`, `key-guides.js`, `quick-answers.js`, `robots.txt`,
+  `sitemap.xml`, `styles.css`, `worker.js`, plus safe files under `site/assets/`. Blocked: `..`, `.`
+  segments, absolute paths, backslashes, drive letters, hidden files/folders, symlinks, `.github/**`,
+  `hub/**`, `connector/**`, `package*.json`, `wrangler*`, `freebuff-site.json`, `.assetsignore`,
+  `DEPLOYMENT.md`, and anything else outside the allowlist. Zips: stored/deflated entries, one common
+  wrapping folder stripped, UTF-8 names, CRC check, encrypted / password-protected zips rejected,
+  malformed/truncated/ZIP64/multi-part zips rejected, unsupported compression rejected, duplicate
+  paths rejected.
 - **Desktop UI:** status window has **Site Updates** and **Open in browser** buttons plus a **GitHub
   token for site updates** panel with **Save token** and **Remove token**. Tray has **Site Updates**
   and **Open Site Updates in browser**. The app window opens
@@ -1871,7 +1896,7 @@ Zach's PC and the real Cloudflare/GitHub setup.
 
 ### One-time steps for Zach (in order)
 
-These match `hub-desktop/README.md` Parts A–I:
+These match `hub/desktop/README.md` Parts A–I:
 
 1. **GitHub private release:** create private repository `Zacharyc999/nerdvark-hub-desktop-releases`;
    create a fine-grained token for that repository with **Contents: Read and write** (Metadata
@@ -1920,19 +1945,19 @@ These match `hub-desktop/README.md` Parts A–I:
 
 ### Tests run in this VM (December 22, 2026)
 
-- `cd hub && npm test`: **60 passed, 0 failed** (53 earlier tests + 7 Site Updates tests: owner gate,
+- `cd hub/server && npm test`: **60 passed, 0 failed** (53 earlier tests + 7 Site Updates tests: owner gate,
   fresh passkey re-check, allowlist/blocked paths, single-file limits, zip handling including
   stored/deflated/wrapped/encrypted/symlink/CRC/limit cases, GitHub mock preview/commit/build status/
   branch-move/missing-token/auth errors, rollback latest-only and no force push, log and token
   redaction).
-- `cd hub-desktop && npm test`: **33 passed, 0 failed** (existing tests plus GitHub token validation,
+- `cd hub/desktop && npm test`: **33 passed, 0 failed** (existing tests plus GitHub token validation,
   DPAPI storage encryption, inherited environment stripping, site token forwarding only to Hub, and
   cloudflared isolation).
 - `npm run test:site`: **3 passed, 0 failed** (build contents/allowlist, stale dist cleanup, Pages
   config/workflow assertions).
 - `npm run test:worker`: **5 passed, 0 failed**.
-- `npm run build`: **15 files** in `dist/` (`worker.js` copied to `_worker.js`, no hidden or blocked
-  files); `dist/` untracked and ignored.
+- `npm run build`: **15 files** in `site/dist/` (`site/worker.js` copied to `_worker.js`, no hidden or
+  blocked files); `site/dist/` untracked and ignored.
 - YAML parse: `.github/workflows/site-pages.yml` and `.github/workflows/hub-desktop-windows.yml` parse
   with `js-yaml` and have jobs.
 - Syntax checks: `node --check` passed for new Hub modules and all desktop JS/CJS files.

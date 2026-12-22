@@ -3,13 +3,13 @@ name: Hub Desktop (Windows)
 on:
   push:
     paths:
-      - 'hub-desktop/**'
-      - 'hub/**'
+      - 'hub/desktop/**'
+      - 'hub/server/**'
       - '.github/workflows/hub-desktop-windows.yml'
   pull_request:
     paths:
-      - 'hub-desktop/**'
-      - 'hub/**'
+      - 'hub/desktop/**'
+      - 'hub/server/**'
       - '.github/workflows/hub-desktop-windows.yml'
   workflow_dispatch:
 
@@ -40,26 +40,26 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: |
-            hub/package-lock.json
-            hub-desktop/package-lock.json
+            hub/server/package-lock.json
+            hub/desktop/package-lock.json
 
       - name: Install Hub dependencies
-        working-directory: hub
+        working-directory: hub/server
         run: npm ci
 
       - name: Install desktop dependencies
-        working-directory: hub-desktop
+        working-directory: hub/desktop
         run: npm ci
 
       - name: Run desktop tests and syntax checks
-        working-directory: hub-desktop
+        working-directory: hub/desktop
         shell: bash
         run: |
           npm test
           for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$file"; done
 
       - name: Run Site Updates Hub tests and syntax checks
-        working-directory: hub
+        working-directory: hub/server
         shell: bash
         run: |
           node --check src/site-files.js
@@ -70,12 +70,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path 'hub-desktop/runtime/bin', 'hub-desktop/runtime/hub' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'hub/desktop/runtime/bin', 'hub/desktop/runtime/hub' | Out-Null
 
-          Copy-Item -Recurse -Force 'hub/src' 'hub-desktop/runtime/hub/src'
-          Copy-Item -Recurse -Force 'hub/public' 'hub-desktop/runtime/hub/public'
-          Copy-Item -Force 'hub/package.json' 'hub-desktop/runtime/hub/package.json'
-          Copy-Item -Recurse -Force 'hub/node_modules' 'hub-desktop/runtime/hub/node_modules'
+          Copy-Item -Recurse -Force 'hub/server/src' 'hub/desktop/runtime/hub/src'
+          Copy-Item -Recurse -Force 'hub/server/public' 'hub/desktop/runtime/hub/public'
+          Copy-Item -Force 'hub/server/package.json' 'hub/desktop/runtime/hub/package.json'
+          Copy-Item -Recurse -Force 'hub/server/node_modules' 'hub/desktop/runtime/hub/node_modules'
 
           $nodeZip = Join-Path $env:RUNNER_TEMP "node-v$env:NODE_RUNTIME_VERSION-win-x64.zip"
           Invoke-WebRequest -Uri "https://nodejs.org/dist/v$env:NODE_RUNTIME_VERSION/node-v$env:NODE_RUNTIME_VERSION-win-x64.zip" -OutFile $nodeZip
@@ -88,7 +88,7 @@ jobs:
           Expand-Archive -Path $nodeZip -DestinationPath $nodeDir
           $nodeExe = Join-Path $nodeDir "node-v$env:NODE_RUNTIME_VERSION-win-x64\node.exe"
           if (-not (Test-Path $nodeExe)) { throw 'node.exe was not found in the Node runtime zip.' }
-          Copy-Item -Force $nodeExe 'hub-desktop/runtime/bin/node.exe'
+          Copy-Item -Force $nodeExe 'hub/desktop/runtime/bin/node.exe'
 
           $cloudflaredFile = Join-Path $env:RUNNER_TEMP 'cloudflared-windows-amd64.exe'
           Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$env:CLOUDFLARED_VERSION/cloudflared-windows-amd64.exe" -OutFile $cloudflaredFile
@@ -96,19 +96,19 @@ jobs:
           if ($cloudflaredHash -ne $env:CLOUDFLARED_SHA256) {
             throw "cloudflared SHA-256 mismatch: expected $env:CLOUDFLARED_SHA256, got $cloudflaredHash"
           }
-          Copy-Item -Force $cloudflaredFile 'hub-desktop/runtime/bin/cloudflared.exe'
+          Copy-Item -Force $cloudflaredFile 'hub/desktop/runtime/bin/cloudflared.exe'
 
-          $nodeVersion = (& 'hub-desktop/runtime/bin/node.exe' --version).Trim()
+          $nodeVersion = (& 'hub/desktop/runtime/bin/node.exe' --version).Trim()
           if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne "v$env:NODE_RUNTIME_VERSION") {
             throw "Bundled node.exe version mismatch: $nodeVersion"
           }
-          $cloudflaredVersion = (& 'hub-desktop/runtime/bin/cloudflared.exe' --version 2>&1 | Out-String)
+          $cloudflaredVersion = (& 'hub/desktop/runtime/bin/cloudflared.exe' --version 2>&1 | Out-String)
           if ($cloudflaredVersion -notmatch [regex]::Escape($env:CLOUDFLARED_VERSION)) {
             throw "Bundled cloudflared.exe version mismatch: $cloudflaredVersion"
           }
-          if (-not (Test-Path 'hub-desktop/runtime/hub/src/server.js')) { throw 'Staged Hub server.js is missing.' }
-          if (-not (Test-Path 'hub-desktop/runtime/hub/public/index.html')) { throw 'Staged Hub public/index.html is missing.' }
-          if (-not (Test-Path 'hub-desktop/runtime/hub/node_modules/fastify/package.json')) { throw 'Staged Hub node_modules are missing.' }
+          if (-not (Test-Path 'hub/desktop/runtime/hub/src/server.js')) { throw 'Staged Hub server.js is missing.' }
+          if (-not (Test-Path 'hub/desktop/runtime/hub/public/index.html')) { throw 'Staged Hub public/index.html is missing.' }
+          if (-not (Test-Path 'hub/desktop/runtime/hub/node_modules/fastify/package.json')) { throw 'Staged Hub node_modules are missing.' }
           Write-Host "Bundled Node: $nodeVersion"
           Write-Host ($cloudflaredVersion.Trim())
           Write-Host 'Pinned runtime SHA-256 checks passed.'
@@ -128,7 +128,7 @@ jobs:
           $env:HOST = '127.0.0.1'
           $env:PORT = '8787'
           $env:DB_PATH = Join-Path $work 'data\hub.sqlite'
-          $env:PUBLIC_DIR = (Resolve-Path 'hub-desktop/runtime/hub/public').Path
+          $env:PUBLIC_DIR = (Resolve-Path 'hub/desktop/runtime/hub/public').Path
           $env:BACKUP_DIR = Join-Path $work 'backups'
           $env:BACKUP_KEEP = '7'
           $env:TRUST_PROXY = '1'
@@ -137,9 +137,9 @@ jobs:
 
           $stdout = Join-Path $work 'hub.out.log'
           $stderr = Join-Path $work 'hub.err.log'
-          $nodeExe = (Resolve-Path 'hub-desktop/runtime/bin/node.exe').Path
-          $server = (Resolve-Path 'hub-desktop/runtime/hub/src/server.js').Path
-          $proc = Start-Process -FilePath $nodeExe -ArgumentList @($server) -WorkingDirectory (Resolve-Path 'hub-desktop/runtime/hub').Path -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
+          $nodeExe = (Resolve-Path 'hub/desktop/runtime/bin/node.exe').Path
+          $server = (Resolve-Path 'hub/desktop/runtime/hub/src/server.js').Path
+          $proc = Start-Process -FilePath $nodeExe -ArgumentList @($server) -WorkingDirectory (Resolve-Path 'hub/desktop/runtime/hub').Path -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
           try {
             $deadline = (Get-Date).AddSeconds(60)
             $healthy = $false
@@ -186,14 +186,14 @@ jobs:
           }
 
       - name: Launch Electron smoke test (unpackaged)
-        working-directory: hub-desktop
+        working-directory: hub/desktop
         timeout-minutes: 5
         env:
-          NERDVARK_NODE_EXE: ${{ github.workspace }}\hub-desktop\runtime\bin\node.exe
+          NERDVARK_NODE_EXE: ${{ github.workspace }}\hub\desktop\runtime\bin\node.exe
         run: npm run test:electron
 
       - name: Build NSIS installer
-        working-directory: hub-desktop
+        working-directory: hub/desktop
         timeout-minutes: 20
         run: npm run dist:win
 
@@ -202,7 +202,7 @@ jobs:
         timeout-minutes: 15
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = Get-ChildItem -Path 'hub-desktop/dist' -Filter 'Nerdvark-Hub-Setup-*.exe' | Select-Object -First 1
+          $installer = Get-ChildItem -Path 'hub/desktop/dist' -Filter 'Nerdvark-Hub-Setup-*.exe' | Select-Object -First 1
           if (-not $installer) { throw 'NSIS installer was not created.' }
           if ($installer.Length -lt 10MB) { throw "Installer is unexpectedly small: $($installer.Length) bytes" }
           Write-Host "Installer: $($installer.FullName) ($([math]::Round($installer.Length / 1MB, 1)) MB)"
@@ -292,10 +292,10 @@ jobs:
             exit 1
           fi
           export GH_TOKEN="$HUB_DESKTOP_RELEASE_TOKEN"
-          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('hub-desktop/package.json', 'utf8')).version")
-          INSTALLER=$(ls hub-desktop/dist/Nerdvark-Hub-Setup-*.exe | head -n 1)
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('hub/desktop/package.json', 'utf8')).version")
+          INSTALLER=$(ls hub/desktop/dist/Nerdvark-Hub-Setup-*.exe | head -n 1)
           if [ -z "$INSTALLER" ] || [ ! -f "$INSTALLER" ]; then
-            echo "::error title=Installer missing::The NSIS installer was not found in hub-desktop/dist."
+            echo "::error title=Installer missing::The NSIS installer was not found in hub/desktop/dist."
             exit 1
           fi
           TAG="hub-desktop-v${VERSION}"

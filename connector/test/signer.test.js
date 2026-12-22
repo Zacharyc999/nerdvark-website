@@ -8,7 +8,7 @@ import {
   signApproval,
   snippetDigest
 } from '../src/signer.js';
-import { isValidEd25519PublicKey, verifyApprovalSignature } from '../../hub/src/crypto.js';
+import { isValidEd25519PublicKey, verifyApprovalSignature } from '../../hub/server/src/crypto.js';
 
 const base = {
   requestId: 'req-123',
