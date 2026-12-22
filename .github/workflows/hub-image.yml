@@ -3,11 +3,11 @@ name: Hub container image
 on:
   push:
     paths:
-      - 'hub/**'
+      - 'hub/server/**'
       - '.github/workflows/hub-image.yml'
   pull_request:
     paths:
-      - 'hub/**'
+      - 'hub/server/**'
       - '.github/workflows/hub-image.yml'
   workflow_dispatch:
 
@@ -31,16 +31,16 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: hub/package-lock.json
+          cache-dependency-path: hub/server/package-lock.json
 
       - name: Run Hub tests and backup test
-        working-directory: hub
+        working-directory: hub/server
         run: |
           npm ci
           npm test
 
       - name: Test backup CLI against a temporary database
-        working-directory: hub
+        working-directory: hub/server
         run: |
           npm run backup -- --db /tmp/hub-backup-test.sqlite --out /tmp/hub-backup-out --keep 2 || true
           node -e "const {openDb}=await import('./src/db.js'); const db=openDb('/tmp/hub-backup-test.sqlite'); db.prepare('INSERT INTO users (id,username,created_at) VALUES (?,?,?)').run('u1','alice',Date.now()); db.close();"
@@ -49,7 +49,7 @@ jobs:
 
       - name: Build local image and check /healthz
         run: |
-          docker build -t nerdvark-hub:test ./hub
+          docker build -t nerdvark-hub:test ./hub/server
           docker run -d --name hub-test -p 8787:8787 \
             -e HUB_ORIGIN=http://localhost:8787 \
             -e DB_PATH=/app/data/hub.sqlite \
@@ -72,7 +72,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          version=$(node -p "require('./hub/package.json').version")
+          version=$(node -p "require('./hub/server/package.json').version")
           image="ghcr.io/${owner}/nerdvark-hub"
           docker tag nerdvark-hub:test "${image}:${version}"
           docker tag nerdvark-hub:test "${image}:latest"
