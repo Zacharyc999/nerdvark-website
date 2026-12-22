@@ -1,0 +1,24 @@
+{
+  "name": "nerdvark-hub-desktop",
+  "productName": "Nerdvark Hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nerdvark Hub desktop app for Windows: runs the Hub on localhost and connects it through a private Cloudflare Tunnel.",
+  "author": "Nerdvark",
+  "homepage": "https://github.com/Zacharyc999/nerdvark-website",
+  "type": "module",
+  "main": "electron/main.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "test:electron": "electron . --smoke-test",
+    "dist:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.1"
+  }
+}

@@ -1,0 +1,29 @@
+appId: com.nerdvark.hub
+productName: Nerdvark Hub
+artifactName: Nerdvark-Hub-Setup-${version}.${ext}
+asar: true
+directories:
+  output: dist
+files:
+  - electron/**/*
+  - src/**/*
+  - package.json
+extraResources:
+  - from: runtime/hub
+    to: hub
+  - from: runtime/bin/node.exe
+    to: bin/node.exe
+  - from: runtime/bin/cloudflared.exe
+    to: bin/cloudflared.exe
+win:
+  artifactName: Nerdvark-Hub-Setup-${version}.${ext}
+  target:
+    - nsis
+  icon: electron/assets/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  runAfterFinish: false

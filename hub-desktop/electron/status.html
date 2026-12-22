@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nerdvark Hub</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="window">
+  <header class="app-bar">
+    <span class="app-mark" aria-hidden="true">N</span>
+    <div class="app-title">
+      <strong>Nerdvark Hub</strong>
+      <span>Private desktop Hub for this PC</span>
+    </div>
+  </header>
+
+  <main class="content">
+    <section class="panel">
+      <div class="panel-head">
+        <h1>This PC</h1>
+        <div class="badges">
+          <span id="hub-badge" class="badge offline">Stopped</span>
+          <span id="tunnel-badge" class="badge offline">Offline</span>
+        </div>
+      </div>
+      <p class="lede">The Hub runs on this computer at <strong>127.0.0.1:8787</strong>. Only the Cloudflare Tunnel can reach it from outside. It is online only while this PC is on and awake.</p>
+
+      <label>Public address</label>
+      <div id="public-address" class="address-box empty">Not set yet</div>
+      <div class="row gap action-row">
+        <button id="open-hub" type="button" class="secondary" disabled>Open Hub</button>
+        <button id="copy-address" type="button" class="secondary" disabled>Copy address</button>
+      </div>
+
+      <div class="status-grid">
+        <div>
+          <span class="field-label">Hub</span>
+          <strong id="hub-status">Not set up</strong>
+          <span id="hub-error" class="status-detail error-text" hidden></span>
+        </div>
+        <div>
+          <span class="field-label">Tunnel</span>
+          <strong id="tunnel-status">Not set up</strong>
+          <span id="tunnel-error" class="status-detail error-text" hidden></span>
+        </div>
+      </div>
+
+      <p id="activity" class="activity" role="status">Starting…</p>
+      <p id="platform-error" class="message error" role="alert" hidden></p>
+    </section>
+
+    <section id="owner-panel" class="panel owner-panel" hidden>
+      <h2>Owner setup code</h2>
+      <p class="lede">Copy this code now. On the Hub signup page, enter it in the <strong>Owner setup code</strong> field and create the first account with a passkey. Save the 10 recovery codes the Hub shows you. This app clears the setup code after the owner account exists.</p>
+      <code id="owner-code" class="owner-code" aria-label="Owner setup code"></code>
+      <div class="row gap action-row">
+        <button id="copy-owner-code" type="button" class="primary">Copy setup code</button>
+      </div>
+      <p id="owner-code-message" class="message info" role="status" hidden></p>
+    </section>
+
+    <section class="panel">
+      <h2>Cloudflare Tunnel and address</h2>
+      <label for="hub-address">Hub address</label>
+      <input id="hub-address" type="url" placeholder="https://hub.nerdvark.com" autocomplete="off" spellcheck="false" maxlength="300">
+      <p class="hint">Use your final HTTPS address, for example <strong>https://hub.nerdvark.com</strong>. Passkeys and cookies are tied to this address, so set the final address first.</p>
+
+      <label for="tunnel-token">Cloudflare Tunnel token</label>
+      <input id="tunnel-token" type="password" placeholder="Paste the tunnel token from Cloudflare" autocomplete="off" spellcheck="false" maxlength="8192">
+      <p class="hint" id="token-hint">The token is stored encrypted on this PC with Windows protection. The app starts <strong>cloudflared</strong> with the named tunnel token. No router port forward is needed.</p>
+
+      <p id="settings-message" class="message info" role="status" hidden></p>
+      <button id="save-settings" type="button" class="primary">Save settings</button>
+      <p class="hint">Saving new settings restarts the Hub and tunnel. The Hub listens only on <strong>127.0.0.1:8787</strong>.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Backup</h2>
+      <p class="lede">Backups use the Hub’s consistent SQLite copy and keep the newest 7 files in a local folder.</p>
+      <button id="backup-now" type="button" class="secondary">Backup now</button>
+      <p id="backup-message" class="message info" role="status" hidden></p>
+      <p class="hint">Backup folder: <span id="backup-path" class="path-text"></span></p>
+      <p class="hint">Data folder: <span id="data-path" class="path-text"></span></p>
+    </section>
+
+    <section class="panel">
+      <h2>Windows and limits</h2>
+      <label class="check-row" for="auto-start">
+        <input id="auto-start" type="checkbox" checked>
+        <span>Start with Windows (hidden in the tray)</span>
+      </label>
+      <ul class="limits">
+        <li>The Hub is online only while this PC is on and awake. Sleep stops the Hub and tunnel.</li>
+        <li>Closing this window keeps the Hub running in the tray. Use <strong>Quit</strong> to stop it.</li>
+        <li>The Hub binds to localhost only. Public access is HTTPS through your named Cloudflare Tunnel.</li>
+        <li>Do not change the Hub address after creating the owner passkey unless you accept that old passkeys stop working.</li>
+        <li>Keep the tunnel token and the owner setup code private. They are never shown in logs.</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="status.js"></script>
+</body>
+</html>

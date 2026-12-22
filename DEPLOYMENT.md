@@ -1588,3 +1588,185 @@ Replace `hub.example.com` with the real Hub domain in every command.
   not installed in this VM, and no YAML parser tool was available), Caddy certificate issuance, real
   client IP through Caddy, and a real browser passkey prompt/signup. These must be checked on the real
   server after the domain is known.
+
+## Nerdvark Hub desktop app for Windows (December 22, 2026)
+
+### What was added
+
+`hub-desktop/` is an Electron tray app for Windows that runs the existing Hub unchanged on this PC
+and connects it to the internet through a named Cloudflare Tunnel. It needs no Docker, no separate
+Node install, no admin password, and no router port forward.
+
+- **Hub listener:** `HOST=127.0.0.1`, `PORT=8787`; LAN addresses must refuse connections. `TRUST_PROXY=1`,
+  `BACKUP_KEEP=7`, `PUBLIC_DIR=<resources>\hub\public`, and the Hub SQLite database, backups, logs,
+  settings, and encrypted secrets live under `%APPDATA%\Nerdvark Hub\`.
+- **Bundled runtime:** Node.js `v24.24.0` win-x64 (`node.exe`, SHA-256
+  `97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc`) and cloudflared `2026.12.2`
+  windows-amd64 (`cloudflared.exe`, SHA-256
+  `6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264`). The workflow downloads and
+  SHA-256 checks both before packaging.
+- **Address is a setting:** the documented example is `hub.nerdvark.com` / `https://hub.nerdvark.com`
+  in the runbook and settings hints. It is not hardcoded; any valid HTTPS domain works.
+- **Tunnel token:** named tunnel token stored encrypted with Electron `safeStorage` (Windows DPAPI)
+  in `%APPDATA%\Nerdvark Hub\secrets.json`; passed to `cloudflared` only as the `TUNNEL_TOKEN`
+  environment variable, with `cloudflared tunnel run`.
+- **One-time owner setup code:** a random 48-character hex code is stored encrypted, shown in the
+  status window while no owner exists, and given to the Hub as `NERDVARK_OWNER_SETUP_CODE` only while
+  pending. The bundled Node checks the Hub SQLite database read-only every 5 seconds; when a
+  `role='owner'` user or an `owner_setup_consumed` row appears, the app clears the code, rewrites
+  `secrets.json`, and restarts the Hub without the code.
+- **Status and tray:** status window with Hub/Tunnel badges, address, Open/Copy, owner setup code
+  Copy button, address/token form, **Backup now**, Start with Windows, folder paths, and limits. Tray
+  menu: status line, **Open Nerdvark Hub**, **Open Hub**, **Copy address**, **Backup now**, **Start
+  with Windows** checkbox, **Quit**. Closing the window hides to tray; **Quit** stops children.
+- **Backups:** **Backup now** runs the existing `hub/src/backup-cli.js` with the bundled Node and
+  keeps the newest 7 files in `%APPDATA%\Nerdvark Hub\backups`.
+- **Installer:** per-user NSIS at `%LOCALAPPDATA%\Programs\Nerdvark Hub\`, desktop and Start Menu
+  shortcuts, unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`), uninstall keeps `%APPDATA%\Nerdvark Hub`.
+- **Full runbook:** `hub-desktop/README.md` has the complete steps, troubleshooting, architecture,
+  and test details.
+
+### Private release download
+
+The installer is an owner-only download. The public repository does **not** upload it as an
+artifact. Until the private repository and secret exist, the Windows workflow builds and tests the
+installer and then fails with a clear message naming the missing secret.
+
+1. Create a **private** GitHub repository `Zacharyc999/nerdvark-hub-desktop-releases` (empty is fine).
+2. Create a GitHub **fine-grained personal access token** for `Zacharyc999` with repository access
+   **Only select repositories** → `Zacharyc999/nerdvark-hub-desktop-releases`, permission
+   **Contents: Read and write** (`Metadata: Read-only` is automatic). Set an expiration you will renew.
+3. In `Zacharyc999/nerdvark-website` → **Settings** → **Secrets and variables** → **Actions** → **New
+   repository secret**, add `HUB_DESKTOP_RELEASE_TOKEN` with that token. Do not save it in a file or
+   paste it into chat.
+4. Run `.github/workflows/hub-desktop-windows.yml` (push under `hub-desktop/`, or **Actions** → **Hub
+   Desktop (Windows)** → **Run workflow**). After all checks, the last step publishes
+   `Nerdvark-Hub-Setup-0.1.0.exe` to release tag `hub-desktop-v0.1.0` in the private repository using
+   `gh` with that token.
+5. Download the installer from the private repository's **Releases** page while signed in as Zach.
+   For anyone else, add them as a collaborator on the private release repository or send the file
+   directly.
+
+Workflow failure messages: missing secret → `Missing HUB_DESKTOP_RELEASE_TOKEN secret`; missing or
+inaccessible private repository or insufficient token → `Private release repository not reachable`
+(naming the repository). The publish step does not run on pull requests.
+
+### Cloudflare and Porkbun: move DNS and create the named tunnel
+
+1. **Note existing records at Porkbun:** porkbun.com → **Domain Management** → `nerdvark.com` →
+   **DNS Records**. Record the website `A`/`AAAA`/`CNAME` values (`@`, `www`) and any email or
+   verification `MX`/`TXT` records. Keep the domain registered at Porkbun; only DNS moves.
+2. **Add the zone to Cloudflare:** dash.cloudflare.com → **Add a domain** → `nerdvark.com` → **Free**
+   plan. Check the scanned DNS records against step 1 and add anything important that is missing.
+3. **Set nameservers at Porkbun:** Cloudflare shows two nameservers for the zone (use the exact pair
+   shown, for example `elsa.ns.cloudflare.com` and `rob.ns.cloudflare.com`). In Porkbun → **Domain
+   Management** → `nerdvark.com` → **Authoritative Nameservers**, replace the Porkbun nameservers
+   with the two Cloudflare nameservers and save. Do not use URL forwarding.
+4. **Wait for Active:** Cloudflare zone status must become **Active** (minutes, sometimes up to 24
+   hours). Check with `Resolve-DnsName nerdvark.com -Type NS` in PowerShell; expect the Cloudflare
+   pair. Confirm `https://nerdvark.com` still loads and fix any missing DNS records in Cloudflare.
+5. **Create the tunnel:** Cloudflare → **Zero Trust** (or **Cloudflare One**) → **Networks** →
+   **Tunnels** → **Create a tunnel** → **Cloudflare** connector → name `nerdvark-hub` → save. Free
+   plan is enough. Choose Windows only to see the command format; **copy only the token value** (the
+   long base64-like string after `cloudflared.exe service install` or in the token field). Do not run
+   the install command and do not install a `cloudflared` Windows service; the desktop app starts the
+   bundled `cloudflared.exe tunnel run` itself.
+6. **Add the public hostname:** **Public Hostnames** → **Add a public hostname**: subdomain `hub`,
+   domain `nerdvark.com`, path empty, service type `HTTP`, URL `127.0.0.1:8787`, save. Cloudflare
+   creates a proxied `CNAME` `hub` → `<tunnel-id>.cfargotunnel.com`. Confirm it in the zone's **DNS**
+   → **Records** is **Proxied** (orange cloud). If missing, add that `CNAME` manually using the tunnel
+   ID from the tunnel overview page. Do not add `A`/`AAAA` for `hub`. Leave Access, Under Attack
+   Mode, bot/WAF challenges, and rate-limiting rules off for `hub.nerdvark.com`; the Hub has its own
+   passkeys and rate limits.
+
+### Install, connect, and create the owner account
+
+1. Run `Nerdvark-Hub-Setup-0.1.0.exe` from the private release. It is unsigned: SmartScreen may show
+   **Windows protected your PC** → **More info** → **Run anyway** (only for the private-release file).
+   The per-user install needs no admin password and creates desktop and Start Menu shortcuts. Launch
+   **Nerdvark Hub**.
+2. In the status window, paste the tunnel token and enter the Hub address `https://hub.nerdvark.com`
+   (or `hub.nerdvark.com`). Click **Save settings**. Wait up to about 20 seconds for Hub **Healthy**
+   and Tunnel **Online** and the tray line `Nerdvark Hub: Online`.
+3. While no owner exists, the **Owner setup code** panel shows a 48-character hex code. Click **Copy
+   setup code**. Open `https://hub.nerdvark.com`, choose **Create account**, enter a username, paste
+   the code in the **Owner setup code** field, and press **Create account with a passkey**. Complete
+   the passkey prompt and save the 10 recovery codes shown once.
+4. Within about 5 seconds the app detects the owner in Hub SQLite, clears the code from memory and
+   `secrets.json`, restarts the Hub without the setup-code variable, and hides the Owner setup code
+   panel. Hub goes briefly through Checking/Restarting back to Healthy. No new code is generated while
+   an owner exists.
+5. Confirm the owner account shows **Owner admin** and `https://hub.nerdvark.com/admin` loads users,
+   devices, settings, sign-ins, and the action log. In a private window create a normal account
+   without an owner setup code, and confirm `/admin` returns HTTP 403 **Owner access only** with no
+   admin data. Existing `/admin`, rate limits, and admin passkey recheck are unchanged.
+6. Leave **Start with Windows** checked (default) if the Hub should start hidden in the tray at
+   sign-in. Closing the window keeps the app in the tray; tray **Quit** stops the Hub and tunnel.
+
+### Checks after setup
+
+- App shows Hub **Healthy** and Tunnel **Online**; tray shows `Nerdvark Hub: Online`.
+- `https://hub.nerdvark.com/healthz` returns JSON with `"ok":true`; `serverKeys` lists names only.
+- On the PC, `http://127.0.0.1:8787/healthz` returns `"ok":true`. From another device on the same
+  LAN, `http://<PC-LAN-IP>:8787/healthz` must fail (loopback only, no LAN exposure).
+- Click **Backup now**; expect a `Backup saved: ...` message, a new `hub-*.sqlite` in
+  `%APPDATA%\Nerdvark Hub\backups`, and no more than the newest 7 backups. Backups are manual.
+- In `%APPDATA%\Nerdvark Hub\`: `settings.json` has no token or owner code; `secrets.json` has only
+  ciphertext; `data\hub.sqlite` exists; `logs\hub.log` and `logs\tunnel.log` exist and are capped at
+  1 MB (rotated to `.old`). Logs redact the token and owner code.
+- Close the window: Hub stays reachable in the tray. Tray **Quit**: public URL stops. Start again:
+  returns Online. Sleep/shutdown: Hub is offline until the PC wakes.
+- Connector: enter `https://hub.nerdvark.com` as the Hub address in the Connector status window. No
+  site, Hub server, or Connector changes were made.
+
+### If the tunnel is offline
+
+1. Check the PC is on, awake, signed in, and the app is running in the tray. Wait 20 seconds after
+   starting or waking.
+2. Check the status window: Hub **Healthy** + Tunnel **Not set** → paste the token and save. Hub
+   **Healthy** + Tunnel **Offline** → work through the steps below. Hub not healthy → on the PC open
+   `http://127.0.0.1:8787/healthz` and read `%APPDATA%\Nerdvark Hub\logs\hub.log` (look for
+   `Hub failed to start`, port 8787 already in use, or missing `resources\hub` files). Close whatever
+   holds port 8787 or reinstall the app.
+3. Re-paste the full tunnel token and save (leaving the box blank keeps the saved token). Read
+   `%APPDATA%\Nerdvark Hub\logs\tunnel.log` for `Unauthorized`, `Tunnel not found`, `invalid token`,
+   or `failed to unmarshal`. Do not share the raw log or token publicly without reviewing it.
+4. In Cloudflare → **Zero Trust/Cloudflare One** → **Networks** → **Tunnels** → `nerdvark-hub`,
+   confirm a connector from the PC is healthy while the app runs, and **Public Hostnames** has
+   `hub.nerdvark.com` → `HTTP` → `127.0.0.1:8787`. If the tunnel was deleted/recreated, paste the new
+   token into the app.
+5. Confirm zone status **Active**, and in **DNS** → **Records** that `hub` is a **Proxied** `CNAME` to
+   `<tunnel-id>.cfargotunnel.com`. `Resolve-DnsName hub.nerdvark.com` should return Cloudflare
+   addresses. No home IP and no `A`/`AAAA` record for `hub`.
+6. Error meanings at `https://hub.nerdvark.com/healthz`: Cloudflare **1033**/tunnel not found → no
+   connector online or wrong tunnel/hostname; **502** → tunnel reaches Cloudflare but local Hub is not
+   answering on `127.0.0.1:8787`; **404/hostname not configured** → missing Public Hostname;
+   **Access login/challenge/1030/403** → remove Cloudflare Access, Under Attack Mode, WAF/bot
+   challenges for `hub`.
+7. Check the PC has internet and outbound access for `cloudflared.exe` (UDP/TCP 7844 and HTTPS to
+   Cloudflare); try another network or disable VPN/proxy temporarily; check the PC clock and Cloudflare
+   status. Do not run a second cloudflared Windows service with the same tunnel; if an old service
+   exists, elevated PowerShell `cloudflared service uninstall`, reboot, and let the app start its own.
+8. Tray **Quit**, then start **Nerdvark Hub** again. Data and settings stay. After a Windows profile
+   reset, DPAPI secrets cannot be decrypted: re-enter the tunnel token (and if no owner exists, a new
+   setup code is generated). Never post the token, owner setup code, database, or raw backups.
+
+### Workflow and checks
+
+`.github/workflows/hub-desktop-windows.yml` runs on `windows-latest` for pushes/PRs touching
+`hub-desktop/**`, `hub/**`, or the workflow, and on manual dispatch. It runs: Hub tests (53); desktop
+Node tests and syntax checks; staging `runtime/hub`; downloading and SHA-256/version checking Node
+24.24.0 and cloudflared 2026.12.2; starting the staged Hub with bundled `node.exe` on 127.0.0.1:8787
+and checking `/healthz`; LAN-unreachable checks on every non-loopback IPv4 address; unpackaged
+Electron smoke; NSIS build; silent install plus resource/shortcut checks; installed-app
+`--smoke-test --smoke-report`; upgrade over the installed app; silent uninstall with shortcut removal
+and kept `%APPDATA%\Nerdvark Hub`; then the non-PR private-release publish step. It never uses
+`actions/upload-artifact`.
+
+Local VM results (December 22, 2026, before Windows CI): desktop tests pass (31 tests: settings,
+secure store, owner code, environment, health, supervisor, real Hub backup CLI with 7 kept, real Hub
+child on loopback with LAN refusal); existing Hub tests pass (53); `node --check` syntax checks pass;
+pinned Node and cloudflared SHA-256 values match the official Node `SHASUMS256.txt` and GitHub API
+asset digest. **Not tested in this VM:** Windows NSIS build/install/upgrade/uninstall, Windows DPAPI,
+packaged/unpackaged Electron smoke, real cloudflared tunnel and public HTTPS, real browser passkey
+signup, and `/admin` browser checks. Those run in the Windows workflow and on Zach's PC.
