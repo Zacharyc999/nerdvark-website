@@ -701,6 +701,20 @@ published as `hub-desktop-v0.1.1` by run `51209783587` (branch) and run `5121095
 The 0.1.2 build adds the clean-update installer hooks, the in-tray update test, and the version in
 the status window and tray tooltip.
 
+Windows GitHub Actions run `51224280425` (December 23, 2026, `main` commit `dae6efa`) passed every
+step for 0.1.2: desktop tests (49) and syntax checks, Site Updates Hub tests, bundled Node and
+cloudflared checks, loopback and LAN checks, unpackaged Electron smoke, NSIS installer build, and
+the new silent-install, update-while-running, installed-app smoke and uninstall step. In that step
+the installed 0.1.2 app ran hidden in the tray with a bundled `node.exe` helper and a stale old
+file in the install folder; after the installer ran again, the app and helper were stopped, the
+stale file was gone, the install folder was unchanged, the uninstall entry showed 0.1.2, and
+`%APPDATA%\Nerdvark Hub` was kept. The installed-app `--smoke-test` passed (the step requires the
+report line `version 0.1.2 shown in the status window and tray tooltip`), and silent uninstall while
+the app was running removed the app files, shortcuts and uninstall entry while keeping the data
+folder. The publish step then succeeded and published `Nerdvark-Hub-Setup-0.1.2.exe` as release
+`hub-desktop-v0.1.2` (the private release repository is not readable from this Linux VM, so the
+asset list was not checked directly here).
+
 Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the private release):
 
 - Real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS/Public Hostname, public
