@@ -169,12 +169,22 @@ async function run() {
     await waitForAssistant(page, 3);
     bubble = assistants(page).nth(2).locator('.nv-bubble');
     assert.match(await bubble.locator('.nv-receipt').textContent(), /cached/, 'repeat lookup is served from the browser cache');
-    await shot(page, '02-chat-light.png');
-
-    // 3. No key: explicit no-fit + key offer.
-    await sendWithEnter(page, 'Write a haiku about databases storing cheese');
+    // 3. Instant answer: worked out on the device, no network, no cache, no source link.
+    await sendWithEnter(page, 'What is 15% of 80?');
     await waitForAssistant(page, 4);
     bubble = assistants(page).nth(3).locator('.nv-bubble');
+    assert.match(await bubble.innerText(), /15% of 80 is 12\./);
+    const instantReceipt = await bubble.locator('.nv-receipt').textContent();
+    assert.match(instantReceipt, /Step 2 · Instant answer/);
+    assert.match(instantReceipt, /Nerdvark calculator/);
+    assert.match(instantReceipt, /worked out on this device/);
+    assert.equal(await bubble.locator('.nv-receipt a').count(), 0, 'instant answers have no source link');
+    await shot(page, '02-chat-light.png');
+
+    // 4. No key: explicit no-fit + key offer.
+    await sendWithEnter(page, 'Write a haiku about databases storing cheese');
+    await waitForAssistant(page, 5);
+    bubble = assistants(page).nth(4).locator('.nv-bubble');
     assert.match(await bubble.innerText(), /no AI key is saved in this browser yet/);
     assert.match(await bubble.locator('.nv-receipt').textContent(), /Free steps/);
     assert.equal(await bubble.locator('[data-nv-open-keys]').isVisible(), true);
