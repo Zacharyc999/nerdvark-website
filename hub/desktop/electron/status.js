@@ -5,6 +5,8 @@
   const $ = (id) => document.getElementById(id);
   let snapshot = null;
   let formDirty = false;
+  let pendingAddressChange = null;
+  let settingsBusy = false;
 
   function showMessage(id, text, isError) {
     const box = $(id);
@@ -12,6 +14,62 @@
     box.textContent = text || '';
     box.hidden = !text;
     box.className = `message ${isError ? 'error' : 'info'}`;
+  }
+
+  function normalizedAddress(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    try {
+      const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+      const url = new URL(candidate);
+      if ((url.pathname && url.pathname !== '/') || url.search || url.hash || url.username || url.password) return '';
+      return url.origin.toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  function savedAddress() {
+    return snapshot && snapshot.hubAddress ? String(snapshot.hubAddress).toLowerCase() : '';
+  }
+
+  function updateAddressDiffHint() {
+    const hint = $('address-diff-hint');
+    if (!hint) return;
+    const saved = savedAddress();
+    const typed = normalizedAddress($('hub-address').value);
+    if (!saved || !typed || typed === saved) {
+      hint.hidden = true;
+      hint.textContent = '';
+      return;
+    }
+    hint.textContent = `New Hub address: ${typed}. The saved address is ${saved}. Old passkeys and cookies stop working at ${typed}. Click Save settings to review and confirm.`;
+    hint.hidden = false;
+  }
+
+  function hideAddressConfirm({ restore = false } = {}) {
+    pendingAddressChange = null;
+    const box = $('address-confirm');
+    if (box) box.hidden = true;
+    if (restore) {
+      formDirty = false;
+      $('tunnel-token').value = '';
+      if (snapshot) $('hub-address').value = snapshot.hubAddress || '';
+    }
+  }
+
+  function showAddressConfirm(from, to) {
+    pendingAddressChange = {
+      hubAddress: $('hub-address').value.trim(),
+      tunnelToken: $('tunnel-token').value.trim(),
+      from,
+      to
+    };
+    $('address-confirm-title').textContent = `Change the Hub address to ${to}?`;
+    $('address-confirm-text').textContent = `The saved address is ${from}. Old passkeys and cookies stop working at ${to}. After the Hub restarts, open ${to} and sign in again. If you do not have a passkey at the new address yet, use the owner setup code shown in this window. The tunnel token stays saved when its box is blank.`;
+    $('address-confirm').hidden = false;
+    const confirmButton = $('confirm-address-change');
+    if (confirmButton) confirmButton.focus();
   }
 
   function badgeClass(ok, warning) {
@@ -56,6 +114,7 @@
       $('hub-address').value = snapshot.hubAddress || '';
       $('tunnel-token').value = '';
     }
+    updateAddressDiffHint();
     const tokenInput = $('tunnel-token');
     tokenInput.placeholder = snapshot.tunnelTokenSaved
       ? 'Saved on this device only — paste a new token to replace'
@@ -91,34 +150,83 @@
     render();
   }
 
-  $('hub-address').addEventListener('input', () => { formDirty = true; });
-  $('tunnel-token').addEventListener('input', () => { formDirty = true; });
+  $('hub-address').addEventListener('input', () => {
+    formDirty = true;
+    if (pendingAddressChange) hideAddressConfirm();
+    updateAddressDiffHint();
+  });
+  $('tunnel-token').addEventListener('input', () => {
+    formDirty = true;
+    if (pendingAddressChange) hideAddressConfirm();
+  });
 
-  $('save-settings').addEventListener('click', async () => {
+  async function submitSettings({ confirmAddressChange = false } = {}) {
+    if (settingsBusy) return;
+    const addressInput = $('hub-address');
+    const tokenInput = $('tunnel-token');
+    const saveButton = $('save-settings');
+    const confirmButton = $('confirm-address-change');
+    const cancelButton = $('cancel-address-change');
+    settingsBusy = true;
     showMessage('settings-message', '', false);
-    const button = $('save-settings');
-    button.disabled = true;
+    hideAddressConfirm();
+    for (const button of [saveButton, confirmButton, cancelButton]) {
+      if (button) button.disabled = true;
+    }
     try {
       const result = await bridge.saveSettings({
-        hubAddress: $('hub-address').value.trim(),
-        tunnelToken: $('tunnel-token').value.trim()
+        hubAddress: addressInput.value.trim(),
+        tunnelToken: tokenInput.value.trim(),
+        confirmAddressChange
       });
-      if (!result || !result.ok) {
-        if (result && result.canceled) return;
-        showMessage('settings-message', (result && result.error) || 'Could not save settings.', true);
-        if (result && result.field === 'address') $('hub-address').focus();
-        if (result && result.field === 'token') $('tunnel-token').focus();
+      if (result && result.ok) {
+        formDirty = false;
+        tokenInput.value = '';
+        await refresh();
+        showMessage(
+          'settings-message',
+          result.addressChanged
+            ? `Hub address changed to ${result.origin}. The Hub restarted with the new address. Open ${result.origin} and sign in again; if you need a new passkey there, use the owner setup code shown in this window.`
+            : 'Settings saved. The Hub and tunnel are starting.',
+          false
+        );
         return;
       }
-      formDirty = false;
-      $('tunnel-token').value = '';
-      await refresh();
-      showMessage('settings-message', 'Settings saved. The Hub and tunnel are starting.', false);
+      if (result && result.needsConfirm) {
+        showAddressConfirm(result.from, result.to);
+        return;
+      }
+      showMessage('settings-message', (result && result.error) || 'Could not save settings.', true);
+      if (result && result.field === 'address') addressInput.focus();
+      if (result && result.field === 'token') tokenInput.focus();
     } catch {
       showMessage('settings-message', 'Could not save settings. Try again.', true);
     } finally {
-      button.disabled = false;
+      settingsBusy = false;
+      for (const button of [saveButton, confirmButton, cancelButton]) {
+        if (button) button.disabled = false;
+      }
+      if (pendingAddressChange) confirmButton.focus();
     }
+  }
+
+  $('save-settings').addEventListener('click', () => { submitSettings({ confirmAddressChange: false }); });
+
+  $('confirm-address-change').addEventListener('click', () => {
+    if (!pendingAddressChange) return;
+    submitSettings({ confirmAddressChange: true });
+  });
+
+  $('cancel-address-change').addEventListener('click', () => {
+    if (settingsBusy) return;
+    const saved = snapshot ? snapshot.hubAddress : '';
+    hideAddressConfirm({ restore: true });
+    showMessage(
+      'settings-message',
+      saved ? `Address change canceled. The Hub address is still ${saved}.` : 'Address change canceled.',
+      false
+    );
+    updateAddressDiffHint();
   });
 
   $('open-hub').addEventListener('click', () => { bridge.openHub(); });

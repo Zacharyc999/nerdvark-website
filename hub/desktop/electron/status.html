@@ -74,16 +74,27 @@
     <section class="panel">
       <h2>Cloudflare Tunnel and address</h2>
       <label for="hub-address">Hub address</label>
-      <input id="hub-address" type="url" placeholder="https://hub.nerdvark.com" autocomplete="off" spellcheck="false" maxlength="300">
-      <p class="hint">Use your final HTTPS address, for example <strong>https://hub.nerdvark.com</strong>. Passkeys and cookies are tied to this address, so set the final address first.</p>
+      <input id="hub-address" type="url" placeholder="https://hub.nerdvark.com" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="address-hint address-diff-hint">
+      <p class="hint" id="address-hint">Use your final HTTPS address, for example <strong>https://hub.nerdvark.com</strong>. Passkeys and cookies are tied to this address. You can change the address later; the app asks you to confirm first.</p>
+      <p id="address-diff-hint" class="message warning" role="status" hidden></p>
 
       <label for="tunnel-token">Cloudflare Tunnel token</label>
       <input id="tunnel-token" type="password" placeholder="Paste the tunnel token from Cloudflare" autocomplete="off" spellcheck="false" maxlength="8192">
       <p class="hint" id="token-hint">The token is stored encrypted on this PC with Windows protection. The app starts <strong>cloudflared</strong> with the named tunnel token. No router port forward is needed.</p>
 
       <p id="settings-message" class="message info" role="status" hidden></p>
+
+      <div id="address-confirm" class="confirm-box" role="alertdialog" aria-labelledby="address-confirm-title" aria-describedby="address-confirm-text" hidden>
+        <strong id="address-confirm-title">Change the Hub address?</strong>
+        <p id="address-confirm-text"></p>
+        <div class="row gap action-row">
+          <button id="confirm-address-change" type="button" class="primary">Change address and restart</button>
+          <button id="cancel-address-change" type="button" class="secondary">Cancel</button>
+        </div>
+      </div>
+
       <button id="save-settings" type="button" class="primary">Save settings</button>
-      <p class="hint">Saving new settings restarts the Hub and tunnel. The Hub listens only on <strong>127.0.0.1:8787</strong>.</p>
+      <p class="hint">Saving new settings restarts the Hub and tunnel. The Hub listens only on <strong>127.0.0.1:8787</strong>. A blank tunnel token box keeps the saved token.</p>
     </section>
 
     <section class="panel">
@@ -118,7 +129,7 @@
         <li>The Hub is online only while this PC is on and awake. Sleep stops the Hub and tunnel.</li>
         <li>Closing this window keeps the Hub running in the tray. Use <strong>Quit</strong> to stop it.</li>
         <li>The Hub binds to localhost only. Public access is HTTPS through your named Cloudflare Tunnel.</li>
-        <li>Do not change the Hub address after creating the owner passkey unless you accept that old passkeys stop working.</li>
+        <li>You can change the Hub address later. Old passkeys and cookies stop working at the new address, so you must sign in again there. The app asks you to confirm before it changes the address.</li>
         <li>Keep the tunnel token and the owner setup code private. They are never shown in logs.</li>
       </ul>
     </section>

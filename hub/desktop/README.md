@@ -63,7 +63,7 @@ that names the missing secret. Nothing is uploaded to the public repository.
    paste the fine-grained token. Do not use an environment secret and do not put the token in a file.
 4. Run the **Hub Desktop (Windows)** workflow (push a change under `hub/desktop/`, or use **Actions**
    → **Hub Desktop (Windows)** → **Run workflow**). After all Windows checks pass, the last step
-   publishes `Nerdvark-Hub-Setup-0.1.0.exe` to a release tagged `hub-desktop-v0.1.0` in
+   publishes `Nerdvark-Hub-Setup-0.1.1.exe` to a release tagged `hub-desktop-v0.1.1` in
    `Zacharyc999/nerdvark-hub-desktop-releases`. If the private repository is empty, this step first
    adds an initial `README.md` commit so GitHub can create the release.
 5. Download the installer from that private repository's **Releases** page while signed in as Zach.
@@ -146,7 +146,7 @@ app runs on the PC; that is expected.
 
 ### Part D — Install and connect the app
 
-1. Run `Nerdvark-Hub-Setup-0.1.0.exe` from the private release. The installer is unsigned, so
+1. Run `Nerdvark-Hub-Setup-0.1.1.exe` from the private release. The installer is unsigned, so
    Windows SmartScreen may say **Windows protected your PC**: choose **More info** → **Run anyway**,
    but only for the file from the private release repository.
 2. The installer is per-user and needs no administrator password. It installs under
@@ -168,9 +168,32 @@ app runs on the PC; that is expected.
    **Open Site Updates in browser**, **Copy address**, **Backup now**, **Start with Windows**, and
    **Quit**. **Quit** stops the Hub and tunnel; closing the window does not.
 
-Changing the address later asks for confirmation because existing passkeys are tied to the old
-address. Leaving the token box blank when saving keeps the saved encrypted token; paste a new token
-only to replace it.
+Leaving the token box blank when saving keeps the saved encrypted token; paste a new token only to
+replace it. To change the Hub address later, see **Changing the Hub address later** below.
+
+### Changing the Hub address later
+
+The Hub address field is always editable in the status window. If the app saved the wrong address
+(for example `https://www.nerdvark.com` instead of `https://hub.nerdvark.com`), change it like this:
+
+1. Open **Nerdvark Hub** from the tray or Start Menu. The saved address is in **Cloudflare Tunnel and
+   address**.
+2. Edit **Hub address**, for example to `https://hub.nerdvark.com`. When the typed address differs
+   from the saved one, a warning line appears under the field.
+3. Leave **Cloudflare Tunnel token** blank to keep the saved token. Paste a token only to replace it.
+4. Click **Save settings**. A confirmation box appears in the window. It shows the saved address and
+   the new address and says that old passkeys and cookies stop working at the new address.
+5. Click **Change address and restart** to continue, or **Cancel** to keep the old address. Cancel
+   changes nothing and does not restart the Hub.
+6. Wait for the Hub badge to show **Healthy** and the Tunnel badge to show **Online** (up to about
+   20 seconds). The app stops the old Hub process and waits for it to exit before it starts the new
+   one, so port 8787 is free. The new Hub runs with the new address and the new passkey domain.
+7. Open the new address. Old passkeys and cookies stop working, so sign in again there. If no owner
+   exists yet, the **Owner setup code** panel is still shown; copy the code and use it when you
+   create the owner account at the new address. If the owner account already exists and its passkey
+   is tied to the old address, use one of the 10 recovery codes on the Hub sign-in page, then add a
+   new passkey at the new address. The Hub database, users, devices and history stay in the same
+   files.
 
 ### Part E — Create the owner account
 
@@ -325,7 +348,9 @@ during the cutover, and the live Freebuff site is not changed. **Until the custo
 - **Settings validation:** the Hub address must be HTTPS with no port, path, query, fragment, or
   credentials, using a domain name rather than an IP or `localhost`. The tunnel token must be 20–8192
   characters of token-safe characters. The GitHub token must be a fine-grained `github_pat_...`
-  token (or a classic `ghp_...` token). A blank tunnel token box keeps the saved token.
+  token (or a classic `ghp_...` token). A blank tunnel token box keeps the saved token. Changing the
+  Hub address shows an in-window warning and needs an explicit **Change address and restart** click;
+  **Cancel** keeps the old address and changes nothing.
 - **Encryption unavailable:** if Windows protected storage cannot be used, the app refuses to save
   the tunnel token, GitHub token or owner setup code and shows the error rather than writing plaintext.
 
@@ -532,9 +557,12 @@ for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$f
 
 Run in this Linux VM on December 22, 2026:
 
-- Desktop Node tests pass (33), including GitHub token validation/DPAPI storage and environment
-  isolation, the real Hub child on loopback, live LAN-address rejection, backup CLI keeping 7
-  copies, owner detection on a real SQLite database, and environment checks.
+- Desktop Node tests pass (42), including the Hub address change flow (in-window confirmation,
+  blank token box keeps the saved token, wrong token rejected, cancel changes nothing, the old Hub
+  process exits before the new one starts with the new `HUB_ORIGIN` and `RP_ID`), GitHub token
+  validation and encrypted storage behavior, environment isolation, the real Hub child on loopback,
+  live LAN-address rejection, backup CLI keeping 7 copies, owner detection on a real SQLite database,
+  and environment checks.
 - Hub tests pass (60, including 7 Site Updates tests for owner gate, passkey re-check, allowlist,
   zip handling, size/file limits, GitHub mock commit/build/branch-move, rollback and plain errors).
   Site build tests pass (3), Worker tests pass (5), `npm run build` produces the 15 expected files
@@ -564,6 +592,11 @@ build, silent install with resource and shortcut checks, installed-app smoke, up
 uninstall. The publish step then failed as designed because `HUB_DESKTOP_RELEASE_TOKEN` is not set,
 naming the missing secret; no installer was published. No Cloudflare Pages deploy ran in this run.
 
+Windows GitHub Actions run `51197783888` (December 22, 2026, branch commit `9b1fa65`) passed every
+check step, including the publish step, and published `Nerdvark-Hub-Setup-0.1.0.exe` as release
+`hub-desktop-v0.1.0` in the private release repository. The 0.1.1 build adds the address-change
+confirmation and the real status-window address change to the installed-app smoke test.
+
 Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the private release):
 
 - Real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS/Public Hostname, public
@@ -577,8 +610,6 @@ Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the pri
   repository. The Windows Electron smoke used a fake GitHub token and mocked GitHub.
 - Registry login-item behavior when **Start with Windows** is enabled (the smoke profile keeps it
   off).
-- The live private-release publish after `HUB_DESKTOP_RELEASE_TOKEN` and the private repository
-  exist.
 - Cloudflare and GitHub dashboard labels can change slightly; use the fields named above even if
   the menu wording differs.
 

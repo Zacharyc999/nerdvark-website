@@ -1673,7 +1673,7 @@ installer and then fails with a clear message naming the missing secret.
    paste it into chat.
 4. Run `.github/workflows/hub-desktop-windows.yml` (push under `hub/desktop/`, or **Actions** → **Hub
    Desktop (Windows)** → **Run workflow**). After all checks, the last step publishes
-   `Nerdvark-Hub-Setup-0.1.0.exe` to release tag `hub-desktop-v0.1.0` in the private repository using
+   `Nerdvark-Hub-Setup-0.1.1.exe` to release tag `hub-desktop-v0.1.1` in the private repository using
    `gh` with that token.
 5. Download the installer from the private repository's **Releases** page while signed in as Zach.
    For anyone else, add them as a collaborator on the private release repository or send the file
@@ -1716,7 +1716,7 @@ or `Could not upload installer`. If the repository is empty, the publish step fi
 
 ### Install, connect, and create the owner account
 
-1. Run `Nerdvark-Hub-Setup-0.1.0.exe` from the private release. It is unsigned: SmartScreen may show
+1. Run `Nerdvark-Hub-Setup-0.1.1.exe` from the private release. It is unsigned: SmartScreen may show
    **Windows protected your PC** → **More info** → **Run anyway** (only for the private-release file).
    The per-user install needs no admin password and creates desktop and Start Menu shortcuts. Launch
    **Nerdvark Hub**.
@@ -1906,7 +1906,7 @@ These match `hub/desktop/README.md` Parts A–I:
    create a fine-grained token for that repository with **Contents: Read and write** (Metadata
    read-only automatic); add it as the `HUB_DESKTOP_RELEASE_TOKEN` Actions secret in
    `Zacharyc999/nerdvark-website`; run **Actions** → **Hub Desktop (Windows)** → **Run workflow**;
-   download `Nerdvark-Hub-Setup-0.1.0.exe` from the private repo's **Releases**.
+   download `Nerdvark-Hub-Setup-0.1.1.exe` from the private repo's **Releases**.
 2. **Cloudflare zone:** add `nerdvark.com` to Cloudflare (Free plan); compare and add any missing
    website/email/verification DNS records at Porkbun; at Porkbun replace nameservers with the exact
    Cloudflare pair; wait for **Active**; confirm `https://nerdvark.com` still loads.

@@ -346,6 +346,35 @@ button.secondary:hover:not(:disabled) {
   color: #12473a;
 }
 
+.message.warning {
+  background: var(--warn-soft);
+  border-color: #e3c48c;
+  color: #6b430a;
+}
+
+.confirm-box {
+  margin: 0.7rem 0;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid #e3b665;
+  border-radius: 10px;
+  background: #fffdf7;
+}
+
+.confirm-box strong {
+  display: block;
+  margin-bottom: 0.3rem;
+}
+
+.confirm-box p {
+  margin: 0 0 0.3rem;
+  font-size: 0.88rem;
+  color: #4a3a1d;
+}
+
+.confirm-box .action-row {
+  margin-bottom: 0;
+}
+
 .error-text {
   color: var(--danger);
 }

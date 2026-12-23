@@ -12,14 +12,19 @@ class FakeChild extends EventEmitter {
     this.stderr = new PassThrough();
     this.killed = false;
     this.exitOnKill = true;
+    this.exitOnSecondKill = false;
+    this.kills = [];
   }
-  kill() {
+  kill(signal) {
     this.killed = true;
-    if (this.exitOnKill) {
-      this.emit('exit', null, 'SIGTERM');
+    this.kills.push(signal || 'SIGTERM');
+    if (this.exitOnKill || (this.exitOnSecondKill && this.kills.length >= 2)) {
+      this.emit('exit', null, signal || 'SIGTERM');
     }
   }
 }
+
+const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
 
 function makeHarness({ autoExitOnKill = true } = {}) {
   const spawnCalls = [];
@@ -182,6 +187,41 @@ test('ProcessSupervisor handles spawn errors and autoRestart false', () => {
   h.children[0].emit('exit', 0, null);
   assert.equal(oneShot.state, 'stopped');
   assert.equal(timers.length, 0);
+});
+
+test('ProcessSupervisor escalates to a forced kill and waits until the child has exited', async () => {
+  const h = makeHarness({ autoExitOnKill: false });
+  h.supervisor.start();
+  const child = h.spawnCalls[0].child;
+  child.exitOnSecondKill = true;
+  const stopPromise = h.supervisor.stop({ timeoutMs: 1000, forceKillMs: 500 });
+  assert.deepEqual(child.kills, ['SIGTERM']);
+  const firstTimer = h.timerCalls.at(-1);
+  assert.equal(firstTimer.ms, 1000);
+  h.fireTimer(firstTimer.id);
+  await flushMicrotasks();
+  assert.deepEqual(child.kills, ['SIGTERM', 'SIGKILL']);
+  assert.equal(h.timerCalls.at(-1).ms, 500);
+  child.emit('exit', null, 'SIGKILL');
+  const stopped = await stopPromise;
+  assert.equal(stopped, true);
+  assert.equal(h.supervisor.isRunning(), false);
+  assert.equal(h.supervisor.state, 'stopped');
+});
+
+test('ProcessSupervisor reports false when a child never stops', async () => {
+  const h = makeHarness({ autoExitOnKill: false });
+  h.supervisor.start();
+  const child = h.spawnCalls[0].child;
+  const stopPromise = h.supervisor.stop({ timeoutMs: 1000, forceKillMs: 500 });
+  h.fireTimer(h.timerCalls.at(-1).id);
+  await flushMicrotasks();
+  assert.deepEqual(child.kills, ['SIGTERM', 'SIGKILL']);
+  h.fireTimer(h.timerCalls.at(-1).id);
+  const stopped = await stopPromise;
+  assert.equal(stopped, false);
+  assert.equal(h.supervisor.isRunning(), false);
+  assert.equal(h.stateEvents.at(-1).state, 'stopped');
 });
 
 test('ProcessSupervisor requires a name, command and spawn function', () => {

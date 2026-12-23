@@ -48,6 +48,7 @@ export async function runHubSmokeTest({
   getStatusWindow,
   getSnapshot,
   getTrayLabels,
+  getHubInfo,
   backupNow,
   checkOwner,
   seedOwner,
@@ -251,6 +252,160 @@ export async function runHubSmokeTest({
   log(lanAddresses.length > 0
     ? `[electron-smoke] LAN unreachable OK (${lanAddresses.length} address(es) checked)`
     : '[electron-smoke] LAN check skipped (no non-loopback IPv4 address)');
+
+  // Changing the saved Hub address in the real status window with the real Hub child.
+  const fakeTunnelToken = 'eyJhIjoiZmFrZS10dW5uZWwtdG9rZW4tZm9yLXNtb2tlLXRlc3RzIn0=';
+  const generationBeforeToken = getHubInfo().generation;
+  const savedTokenResult = await execute(statusWin, `window.hubBridge.saveSettings({ hubAddress: 'https://hub.nerdvark.com', tunnelToken: ${JSON.stringify(fakeTunnelToken)} })`);
+  assert(savedTokenResult && savedTokenResult.ok === true && savedTokenResult.addressChanged === false, `Saving the tunnel token failed: ${JSON.stringify(savedTokenResult)}`);
+  await waitFor(() => {
+    const current = getSnapshot();
+    return current.tunnelTokenSaved === true && current.hub.ok === true && getHubInfo().generation > generationBeforeToken;
+  }, 'tunnel token save and Hub restart', 30000);
+  assert((await store.load()).tunnelToken === fakeTunnelToken, 'The tunnel token was not saved.');
+
+  const addressBefore = getSnapshot().hubAddress;
+  const newAddress = 'https://www.nerdvark.com';
+  const newHostname = 'www.nerdvark.com';
+  assert(addressBefore === 'https://hub.nerdvark.com', `Unexpected saved address before the change: ${addressBefore}`);
+  const pidBefore = getHubInfo().pid;
+  const generationBeforeChange = getHubInfo().generation;
+
+  const setSettingsForm = (address, token) => execute(statusWin, `(() => {
+    const addressInput = document.getElementById('hub-address');
+    const tokenInput = document.getElementById('tunnel-token');
+    addressInput.value = ${JSON.stringify(address)};
+    addressInput.dispatchEvent(new Event('input', { bubbles: true }));
+    tokenInput.value = ${JSON.stringify(token)};
+    tokenInput.dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      hintHidden: Boolean(document.getElementById('address-diff-hint')?.hidden),
+      hintText: document.getElementById('address-diff-hint')?.textContent || '',
+      addressValue: addressInput.value
+    };
+  })()`);
+
+  const readStatusForm = () => execute(statusWin, `(() => ({
+    addressValue: document.getElementById('hub-address')?.value || '',
+    tokenValue: document.getElementById('tunnel-token')?.value || '',
+    confirmHidden: Boolean(document.getElementById('address-confirm')?.hidden),
+    confirmTitle: document.getElementById('address-confirm-title')?.textContent || '',
+    confirmText: document.getElementById('address-confirm-text')?.textContent || '',
+    messageText: document.getElementById('settings-message')?.textContent || '',
+    messageClass: document.getElementById('settings-message')?.className || '',
+    hintHidden: Boolean(document.getElementById('address-diff-hint')?.hidden),
+    hintText: document.getElementById('address-diff-hint')?.textContent || ''
+  }))()`);
+
+  const clickId = (id) => execute(statusWin, `(() => { document.getElementById(${JSON.stringify(id)})?.click(); return true; })()`);
+
+  // 1. A different address shows a live warning and an in-window confirmation; Cancel changes nothing.
+  const formDiff = await setSettingsForm(newAddress, '');
+  assert(formDiff.hintHidden === false && formDiff.hintText.includes(newAddress) && formDiff.hintText.includes(addressBefore), `Address change hint is missing: ${JSON.stringify(formDiff)}`);
+  await clickId('save-settings');
+  await waitFor(async () => {
+    const form = await readStatusForm();
+    return form.confirmHidden === false
+      && form.confirmTitle.includes(newAddress)
+      && form.confirmText.includes(newAddress)
+      && form.confirmText.includes(addressBefore)
+      && /passkey/i.test(form.confirmText)
+      && /cookie/i.test(form.confirmText);
+  }, 'inline address change confirmation');
+  const confirmView = await readStatusForm();
+  assert(confirmView.confirmText.includes('owner setup code'), 'Confirm text does not mention the owner setup code.');
+  assert(getSnapshot().hubAddress === addressBefore && getHubInfo().generation === generationBeforeChange && getHubInfo().pid === pidBefore, 'Address confirmation changed the Hub before the user confirmed.');
+  await clickId('cancel-address-change');
+  await waitFor(async () => {
+    const form = await readStatusForm();
+    return form.confirmHidden === true && form.addressValue === addressBefore && form.hintHidden === true && /canceled/i.test(form.messageText);
+  }, 'cancel address change');
+  assert(getSnapshot().hubAddress === addressBefore, 'Cancel changed the Hub address.');
+  assert(getHubInfo().generation === generationBeforeChange && getHubInfo().pid === pidBefore, 'Cancel restarted the Hub.');
+  assert((await store.load()).hubAddress === addressBefore, 'Cancel changed the saved settings.');
+  log('[electron-smoke] address change warning shown inline; cancel kept the saved address and Hub');
+
+  // 2. A wrong tunnel token is rejected without confirming or changing anything.
+  await setSettingsForm(newAddress, 'not a valid tunnel token with spaces');
+  await clickId('save-settings');
+  await waitFor(async () => {
+    const form = await readStatusForm();
+    return form.confirmHidden === true && /token/i.test(form.messageText) && /error/.test(form.messageClass);
+  }, 'wrong tunnel token error');
+  assert(getSnapshot().hubAddress === addressBefore && getHubInfo().generation === generationBeforeChange && getHubInfo().pid === pidBefore, 'A wrong tunnel token changed the Hub.');
+  assert((await store.load()).tunnelToken === fakeTunnelToken, 'A wrong tunnel token replaced the saved token.');
+  log('[electron-smoke] wrong tunnel token rejected without changing the address');
+
+  // 3. Confirm with a blank token box: the saved token stays, the old Hub stops first, and the new Hub has the new HUB_ORIGIN and RP_ID.
+  await setSettingsForm(newAddress, '');
+  await clickId('save-settings');
+  await waitFor(async () => (await readStatusForm()).confirmHidden === false, 'address change confirmation to confirm');
+  await clickId('confirm-address-change');
+  await waitFor(() => {
+    const current = getSnapshot();
+    const info = getHubInfo();
+    return current.hubAddress === newAddress
+      && current.hub.ok === true
+      && current.tunnelTokenSaved === true
+      && info.generation > generationBeforeChange
+      && info.origin === newAddress
+      && info.rpId === newHostname;
+  }, 'confirmed address change and Hub restart', 30000);
+  const infoAfterChange = getHubInfo();
+  assert(infoAfterChange.pid && infoAfterChange.pid !== pidBefore, 'The Hub process did not change after the address change.');
+  await waitFor(() => {
+    try {
+      process.kill(pidBefore, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  }, 'old Hub process to exit', 10000);
+  assert(infoAfterChange.origin === newAddress && infoAfterChange.rpId === newHostname, `New Hub environment is wrong: ${JSON.stringify(infoAfterChange)}`);
+  const storedAfterChange = await store.load();
+  assert(storedAfterChange.hubAddress === newAddress, 'The new Hub address was not saved.');
+  assert(storedAfterChange.tunnelToken === fakeTunnelToken, 'The blank token box did not keep the saved tunnel token.');
+
+  const registerOptions = async (origin) => {
+    const response = await fetch('http://127.0.0.1:8787/api/auth/register/options', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ username: 'smoke-address-check' })
+    });
+    let body = {};
+    try {
+      body = await response.json();
+    } catch {
+      // Keep the status code check below.
+    }
+    return { status: response.status, body };
+  };
+  const accepted = await registerOptions(newAddress);
+  assert(accepted.status === 200 && accepted.body?.options?.rp?.id === newHostname, `New Hub rejected or ignored the new origin: ${JSON.stringify(accepted)}`);
+  const rejected = await registerOptions(addressBefore);
+  assert(rejected.status === 403 && rejected.body?.code === 'bad_origin', `New Hub still accepted the old origin: ${JSON.stringify(rejected)}`);
+  const uiAfterChange = await readStatusForm();
+  assert(uiAfterChange.addressValue === newAddress && uiAfterChange.confirmHidden === true, 'Status window did not show the new address after the change.');
+  assert(uiAfterChange.messageText.includes(newAddress), 'Status window did not confirm the address change.');
+  log('[electron-smoke] confirmed address change kept the saved token and restarted the Hub with the new HUB_ORIGIN and RP_ID');
+
+  // 4. Change the address back to the documented example with the same blank-token flow.
+  const generationBeforeReturn = getHubInfo().generation;
+  await setSettingsForm('https://hub.nerdvark.com', '');
+  await clickId('save-settings');
+  await waitFor(async () => (await readStatusForm()).confirmHidden === false, 'return address confirmation');
+  await clickId('confirm-address-change');
+  await waitFor(() => {
+    const current = getSnapshot();
+    const info = getHubInfo();
+    return current.hubAddress === 'https://hub.nerdvark.com'
+      && current.hub.ok === true
+      && info.generation > generationBeforeReturn
+      && info.origin === 'https://hub.nerdvark.com'
+      && info.rpId === 'hub.nerdvark.com';
+  }, 'address changed back to hub.nerdvark.com', 30000);
+  assert((await store.load()).tunnelToken === fakeTunnelToken, 'The saved tunnel token was lost when changing the address back.');
+  log('[electron-smoke] address changed back to https://hub.nerdvark.com with the saved token kept');
 
   return true;
 }

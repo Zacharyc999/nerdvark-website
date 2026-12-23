@@ -166,7 +166,10 @@ export class ProcessSupervisor {
     return Boolean(this.child);
   }
 
-  async stop({ timeoutMs = 3000 } = {}) {
+  // Stops the child and resolves true only after the child has exited. If the
+  // first kill does not stop it in time, a forced kill is sent and awaited too,
+  // so the caller can keep the next process from racing for the same port.
+  async stop({ timeoutMs = 3000, forceKillMs = 2000 } = {}) {
     this.stopRequested = true;
     if (this.restartTimer) {
       this.clearTimeoutImpl(this.restartTimer);
@@ -175,30 +178,44 @@ export class ProcessSupervisor {
     const child = this.child;
     if (!child) {
       this._emitState('stopped');
-      return;
+      return true;
     }
-    await new Promise((resolve) => {
+    const waitForExit = (ms) => new Promise((resolve) => {
       let finished = false;
       let timer = null;
-      const done = () => {
+      const done = (exited) => {
         if (finished) return;
         finished = true;
         if (timer) {
           this.clearTimeoutImpl(timer);
           timer = null;
         }
-        resolve();
+        resolve(exited);
       };
-      child.once('exit', done);
-      child.once('error', done);
-      timer = this.setTimeoutImpl(done, timeoutMs);
-      try {
-        child.kill();
-      } catch {
-        done();
-      }
+      child.once('exit', () => done(true));
+      child.once('error', () => done(true));
+      timer = this.setTimeoutImpl(() => done(false), ms);
     });
+
+    const firstWait = waitForExit(timeoutMs);
+    try {
+      child.kill();
+    } catch {
+      // The child may already be gone.
+    }
+    let exited = await firstWait;
+    if (!exited) {
+      const forcedWait = waitForExit(forceKillMs);
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // The child may already be gone.
+      }
+      exited = await forcedWait;
+    }
     if (this.child === child) this.child = null;
+    if (!exited) this.lastError = `${this.name} did not stop.`;
     this._emitState('stopped');
+    return exited;
   }
 }

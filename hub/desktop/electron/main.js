@@ -9,7 +9,6 @@ import {
   Menu,
   Tray,
   clipboard,
-  dialog,
   ipcMain,
   nativeImage,
   powerMonitor,
@@ -24,17 +23,17 @@ import {
   LOG_MAX_BYTES
 } from '../src/constants.js';
 import { HubSecureStore } from '../src/secure-store.js';
-import { normalizeHubAddress, validateSiteGithubToken, validateTunnelToken } from '../src/settings.js';
+import { validateSiteGithubToken } from '../src/settings.js';
 import { generateOwnerSetupCode, isOwnerSetupCodeFormat } from '../src/owner-format.js';
 import {
   buildCloudflaredEnv,
   buildDataPaths,
-  buildHubArgs,
-  buildHubEnv,
   buildTunnelArgs
 } from '../src/env.js';
 import { checkHealth } from '../src/health.js';
+import { HubRuntime } from '../src/hub-runtime.js';
 import { ProcessSupervisor } from '../src/supervisor.js';
+import { applyHubSettingsSave } from '../src/settings-save.js';
 import { runBackup } from '../src/backup.js';
 import { runHubSmokeTest } from './smoke.js';
 
@@ -84,7 +83,6 @@ let lastEvent = 'Starting…';
 let quitting = false;
 let shutdownComplete = false;
 let shutdownPromise = null;
-let hubSupervisor = null;
 let tunnelSupervisor = null;
 let hubProcess = { state: 'stopped', error: '' };
 let tunnelProcess = { state: 'stopped', error: '' };
@@ -95,8 +93,21 @@ let hubPollBusy = false;
 let tunnelPollBusy = false;
 let ownerPollBusy = false;
 let currentTrayLabels = [];
-let hubGeneration = 0;
 const timers = [];
+const hubRuntime = new HubRuntime({
+  nodeExe,
+  hubDir,
+  paths,
+  spawnImpl: spawn,
+  onLog: (line) => {
+    appendLog('hub', line);
+    if (/Hub failed to start/i.test(line)) {
+      hubProcess = { ...hubProcess, error: line };
+      broadcast();
+    }
+  },
+  onState: handleHubState
+});
 
 const smokeLog = (line) => {
   const text = String(line ?? '');
@@ -258,7 +269,7 @@ function buildSnapshot() {
     publicUrl: state.hubAddress || '',
     localUrl: LOCAL_HUB_URL,
     overall,
-    hub: { label: hubLabel, ok: hubOk, process: hubProcess.state, error: hubError, generation: hubGeneration },
+    hub: { label: hubLabel, ok: hubOk, process: hubProcess.state, error: hubError, generation: hubRuntime.generation },
     tunnel: { label: tunnelLabel, ok: tunnelOk, process: tunnelProcess.state, error: tunnelError },
     backup: { ...backupState },
     paths: { dataDir: paths.dataDir, dbPath: paths.dbPath, backupDir: paths.backupDir },
@@ -569,43 +580,20 @@ function scheduleSoon(fn, ms) {
 
 function startHub() {
   if (!state.hubAddress) return;
-  const parsed = normalizeHubAddress(state.hubAddress);
-  if (!parsed.ok) {
-    hubProcess = { state: 'stopped', error: parsed.error };
-    lastEvent = parsed.error;
-    return;
-  }
-  const env = buildHubEnv({
-    origin: parsed.origin,
-    hostname: parsed.hostname,
-    dbPath: paths.dbPath,
-    publicDir: path.join(hubDir, 'public'),
-    backupDir: paths.backupDir,
+  hubProcess = { state: 'starting', error: '' };
+  const started = hubRuntime.start({
+    hubAddress: state.hubAddress,
     ownerSetupCode: state.ownerSetupCode,
     siteGithubToken: state.siteGithubToken
   });
-  hubSupervisor = new ProcessSupervisor({
-    name: 'Hub',
-    command: nodeExe,
-    args: buildHubArgs(hubDir),
-    cwd: hubDir,
-    env,
-    spawnImpl: spawn,
-    onLog: (line) => {
-      appendLog('hub', line);
-      if (/Hub failed to start/i.test(line)) {
-        hubProcess = { ...hubProcess, error: line };
-        broadcast();
-      }
-    },
-    onState: handleHubState
-  });
-  hubGeneration += 1;
-  hubProcess = { state: 'starting', error: '' };
-  hubSupervisor.start();
+  if (!started.ok) {
+    hubProcess = { state: 'stopped', error: started.error };
+    lastEvent = started.error;
+  }
 }
 
 function startTunnel() {
+  if (SMOKE_MODE) return;
   if (!state.hubAddress || !state.tunnelToken || tunnelSupervisor) return;
   const env = buildCloudflaredEnv({ tunnelToken: state.tunnelToken });
   tunnelSupervisor = new ProcessSupervisor({
@@ -632,10 +620,11 @@ function startTunnel() {
 }
 
 async function stopHub() {
-  const supervisor = hubSupervisor;
-  hubSupervisor = null;
-  if (supervisor) await supervisor.stop();
-  hubProcess = { state: 'stopped', error: '' };
+  const result = await hubRuntime.stop();
+  hubProcess = result.stopped
+    ? { state: 'stopped', error: '' }
+    : { state: 'stopped', error: result.error || 'The old Hub process did not stop.' };
+  return result.stopped;
 }
 
 async function stopTunnel() {
@@ -647,38 +636,50 @@ async function stopTunnel() {
 }
 
 async function restartHubOnly() {
-  await stopHub();
+  const stopped = await stopHub();
   hubHealth = { ok: false, error: '', checkedAt: null };
+  if (!stopped) {
+    lastEvent = 'The old Hub process did not stop, so the Hub was not restarted. Close Nerdvark Hub fully and start it again.';
+    broadcast();
+    return { ok: false, error: lastEvent };
+  }
   if (!state.hubAddress) {
     broadcast();
-    return;
+    return { ok: true };
   }
   startHub();
   scheduleSoon(() => pollHubHealth(), 400);
   broadcast();
+  return { ok: true };
 }
 
 async function restartServices() {
   await stopTunnel();
-  await stopHub();
+  const stopped = await stopHub();
   hubHealth = { ok: false, error: '', checkedAt: null };
   tunnelHealth = { ok: false, error: '', checkedAt: null };
+  if (!stopped) {
+    lastEvent = 'The old Hub process did not stop, so the new Hub was not started. Close Nerdvark Hub fully and start it again.';
+    broadcast();
+    return { ok: false, error: lastEvent };
+  }
   if (!state.hubAddress) {
     lastEvent = 'Enter the Hub address and Cloudflare Tunnel token, then save.';
     broadcast();
-    return;
+    return { ok: true };
   }
   startHub();
   lastEvent = 'Starting the Hub on 127.0.0.1:8787…';
   scheduleSoon(() => pollHubHealth(), 500);
   broadcast();
+  return { ok: true };
 }
 
 async function pollHubHealth() {
   if (hubPollBusy) return;
   hubPollBusy = true;
   try {
-    if (!state.hubAddress || !hubSupervisor || !hubSupervisor.isRunning()) {
+    if (!state.hubAddress || !hubRuntime.isRunning()) {
       hubHealth = { ok: false, error: '', checkedAt: Date.now() };
     } else {
       const result = await checkHealth({ url: `${LOCAL_HUB_URL}/healthz`, timeoutMs: 2500 });
@@ -723,8 +724,8 @@ async function pollOwnerStatus() {
       state = { ...state, ownerSetupCode: '' };
       await saveStateOrReport();
       lastEvent = 'Owner account created. The setup code was cleared and the Hub restarted.';
-      await stopHub();
-      if (state.hubAddress) startHub();
+      const stopped = await stopHub();
+      if (stopped && state.hubAddress) startHub();
       broadcast();
     }
   } finally {
@@ -814,38 +815,35 @@ async function finishSmoke(code) {
 ipcMain.handle('hub:get-state', () => buildSnapshot());
 
 ipcMain.handle('hub:save-settings', async (_event, input) => {
-  const parsed = normalizeHubAddress(input && input.hubAddress);
-  if (!parsed.ok) return { ok: false, error: parsed.error, field: 'address' };
-  const rawToken = typeof input?.tunnelToken === 'string' ? input.tunnelToken.trim() : '';
-  let token = state.tunnelToken;
-  if (rawToken) {
-    const checked = validateTunnelToken(rawToken);
-    if (!checked.ok) return { ok: false, error: checked.error, field: 'token' };
-    token = checked.token;
-  }
-  if (!token) return { ok: false, error: 'Paste the Cloudflare Tunnel token first.', field: 'token' };
-  if (state.hubAddress && state.hubAddress !== parsed.origin && !SMOKE_MODE) {
-    const owner = statusWindow && !statusWindow.isDestroyed() ? statusWindow : undefined;
-    const options = {
-      type: 'warning',
-      title: APP_NAME,
-      message: 'Change the Hub address?',
-      detail: 'Existing passkeys are tied to the old address and will stop working. Continue only if this is the final address.',
-      buttons: ['Cancel', 'Change address'],
-      defaultId: 0,
-      cancelId: 0
-    };
-    const answer = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
-    if (answer.response !== 1) return { ok: false, canceled: true };
-  }
-  state = { ...state, hubAddress: parsed.origin, tunnelToken: token };
-  if (!state.ownerSetupCode && !ownerExists) state = { ...state, ownerSetupCode: generateOwnerSetupCode() };
-  const error = await saveStateOrReport();
-  if (error) return { ok: false, error };
-  lastEvent = 'Settings saved. Starting the Hub and tunnel…';
-  await restartServices();
+  const result = await applyHubSettingsSave(input, {
+    getState: () => state,
+    setState: (next) => { state = next; },
+    prepareState: (next) => {
+      if (!next.ownerSetupCode && !ownerExists) return { ...next, ownerSetupCode: generateOwnerSetupCode() };
+      return next;
+    },
+    persistState: async (next) => {
+      try {
+        await store.save({
+          hubAddress: next.hubAddress,
+          autoStart: autoStartEnabled(),
+          tunnelToken: next.tunnelToken,
+          siteGithubToken: next.siteGithubToken,
+          ownerSetupCode: next.ownerSetupCode
+        });
+        platformError = '';
+      } catch (error) {
+        const message = readableError(error);
+        platformError = message;
+        lastEvent = message;
+        broadcast();
+        throw new Error(message);
+      }
+    },
+    restartServices
+  });
   broadcast();
-  return { ok: true, origin: parsed.origin };
+  return result;
 });
 
 ipcMain.handle('hub:set-auto-start', async (_event, enabled) => setAutoStart(Boolean(enabled)));
@@ -870,7 +868,8 @@ ipcMain.handle('hub:save-site-token', async (_event, input) => {
   }
   lastEvent = 'GitHub token saved encrypted. Restarting the Hub with it…';
   broadcast();
-  await restartHubOnly();
+  const restarted = await restartHubOnly();
+  if (!restarted.ok) return { ok: false, error: restarted.error };
   return { ok: true };
 });
 
@@ -885,7 +884,8 @@ ipcMain.handle('hub:clear-site-token', async () => {
   }
   lastEvent = 'GitHub token removed. Restarting the Hub without it…';
   broadcast();
-  await restartHubOnly();
+  const restarted = await restartHubOnly();
+  if (!restarted.ok) return { ok: false, error: restarted.error };
   return { ok: true };
 });
 
@@ -958,6 +958,15 @@ if (!app.requestSingleInstanceLock()) {
           getStatusWindow: () => statusWindow,
           getSnapshot: buildSnapshot,
           getTrayLabels: () => currentTrayLabels,
+          getHubInfo: () => {
+            const env = hubRuntime.env();
+            return {
+              pid: hubRuntime.pid(),
+              generation: hubRuntime.generation,
+              origin: env ? env.HUB_ORIGIN : '',
+              rpId: env ? env.RP_ID : ''
+            };
+          },
           backupNow: () => runBackupNow({ manual: false }),
           checkOwner: runOwnerCheck,
           seedOwner: seedOwnerForSmoke,
