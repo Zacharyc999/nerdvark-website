@@ -730,6 +730,16 @@ folder. The publish step then succeeded and published `Nerdvark-Hub-Setup-0.1.2.
 `hub-desktop-v0.1.2` (the private release repository is not readable from this Linux VM, so the
 asset list was not checked directly here).
 
+Windows GitHub Actions run `51232065877` (December 23, 2026, `main` commit `a4a7143`) passed every
+step for 0.1.3: desktop tests (49) and syntax checks, Site Updates Hub tests, bundled Node and
+cloudflared checks, loopback and LAN checks, unpackaged Electron smoke, NSIS installer build, the
+silent-install, update-while-running, installed-app smoke (including `version 0.1.3 shown in the
+status window and tray tooltip`) and uninstall step, and the publish step, which published
+`Nerdvark-Hub-Setup-0.1.3.exe` as release `hub-desktop-v0.1.3` (the private release repository is
+not readable from this Linux VM, so the asset list was not checked directly here). The 0.1.3 build
+adds the clearer cross-origin message, the Hub-address hint in the tunnel health check, and the
+version 0.1.3.
+
 Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the private release):
 
 - Real `cloudflared.exe` connection with a live tunnel token, Cloudflare DNS/Public Hostname, public
