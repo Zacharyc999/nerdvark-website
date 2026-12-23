@@ -607,10 +607,15 @@ function renderMessageHtml(message) {
     receipt = `<div class="nv-receipt"><span class="nv-receipt-step">Step 1 · Free library</span>${src.fetchedAt ? `<span>checked ${escapeHtml(src.fetchedAt)}</span>` : ''}<a href="${escapeAttr(src.url || '/answers/')}">Read the answer</a></div>`;
   } else if (meta.step === 'lookup') {
     const src = meta.source || {};
-    const bits = [src.label || 'Public source'];
-    if (meta.cached) bits.push('cached');
-    if (src.fetchedAt) bits.push(`fetched ${src.fetchedAt}`);
-    receipt = `<div class="nv-receipt"><span class="nv-receipt-step">Step 2 · Web lookup</span><span>${escapeHtml(bits.join(' · '))}</span>${src.url ? `<a href="${escapeAttr(src.url)}" target="_blank" rel="noopener noreferrer">Open source ↗</a>` : ''}</div>`;
+    const instant = meta.lookupType === 'instant';
+    const bits = [src.label || (instant ? 'Nerdvark instant answer' : 'Public source')];
+    if (instant) {
+      bits.push('worked out on this device');
+    } else {
+      if (meta.cached) bits.push('cached');
+      if (src.fetchedAt) bits.push(`fetched ${src.fetchedAt}`);
+    }
+    receipt = `<div class="nv-receipt"><span class="nv-receipt-step">${instant ? 'Step 2 · Instant answer' : 'Step 2 · Web lookup'}</span><span>${escapeHtml(bits.join(' · '))}</span>${src.url ? `<a href="${escapeAttr(src.url)}" target="_blank" rel="noopener noreferrer">Open source ↗</a>` : ''}</div>`;
   } else if (meta.step === 'provider') {
     const parts = ['<span class="nv-receipt-step">Step 3 · AI</span>'];
     const names = [meta.providerLabel, state.settings.showModel ? meta.model : ''].filter(Boolean);
@@ -640,7 +645,7 @@ function renderMessages() {
   const chat = currentChat();
   const messages = chat ? chat.messages : [];
   if (!messages.length) {
-    els.messages.innerHTML = `<div class="nv-welcome">${ICON.face}<h3>Curiosity in. <span class="serif">Clarity out.</span></h3><p>Ask me anything. I check the free library first, then free public sources, then your own AI — and I show which step answered.</p><ul class="nv-welcome-steps"><li>Free library and guides</li><li>No-key web lookups with a source line</li><li>Your AI provider, only if it needs one</li></ul></div>`;
+    els.messages.innerHTML = `<div class="nv-welcome">${ICON.face}<h3>Curiosity in. <span class="serif">Clarity out.</span></h3><p>Ask me anything. I check the free library first, then free public sources, then your own AI — and I show which step answered.</p><ul class="nv-welcome-steps"><li>Free library and guides</li><li>Instant answers on your device</li><li>No-key web lookups with a source line</li><li>Your AI provider, only if it needs one</li></ul></div>`;
   } else {
     els.messages.innerHTML = messages.map(renderMessageHtml).join('');
   }

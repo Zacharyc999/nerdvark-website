@@ -97,7 +97,7 @@
         plan: {
           badge: 'Free models or paid',
           free: 'Partly. There is no monthly fee, and many models have a :free suffix. Other models use credits from your OpenRouter account.',
-          limit: 'Free model limits change; check the OpenRouter activity page. The default model is openrouter/auto, which picks a model for you and is paid. To use a free model, choose or type an ID that ends with :free in Settings → Keys on the OpenRouter card.'
+          limit: 'Free model limits change; check the OpenRouter activity page. The default model is openrouter/auto, which picks a model for you and is paid. Pick openrouter/free on the OpenRouter card in Settings → Keys to use free models, or type an ID that ends with :free. openrouter/free has its own request limits per minute and per day.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the OpenRouter card, pick or type a model, press Test, then press Save. Your key stays in this browser only.'
@@ -106,7 +106,7 @@
 
       anthropic: {
         name: 'Anthropic',
-        purpose: 'Writes careful answers with Claude models. Paid. Browser calls are allowed.',
+        purpose: 'Writes careful answers with Claude models. Paid as you go. Browser calls are allowed with a header Nerdvark sends.',
         field: 'anthropic',
         actionLabel: 'Open Settings → Keys',
         signup: {
@@ -124,7 +124,7 @@
         plan: {
           badge: 'Paid only',
           free: 'No. Anthropic API use is paid as you go; there is no free API tier. Claude apps and plans are separate.',
-          limit: 'Limits depend on your usage tier: requests per minute, input tokens per minute and output tokens per minute. You pay for input and output tokens. Check Anthropic pricing for current rates.'
+          limit: 'Limits depend on your usage tier: requests per minute, input tokens per minute and output tokens per minute. You pay for input and output tokens. Some organization settings, such as zero data retention or a customer-managed encryption key, block browser calls even with a valid key. Check Anthropic pricing for current rates.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the Anthropic card, press Test, then press Save. Your key stays in this browser only.'
@@ -133,7 +133,7 @@
 
       openai: {
         name: 'OpenAI',
-        purpose: 'Writes answers with GPT models. Paid. Browser calls are allowed.',
+        purpose: 'Writes answers with GPT models. Paid as you go. Browser calls are allowed.',
         field: 'openai',
         actionLabel: 'Open Settings → Keys',
         signup: {
@@ -149,8 +149,8 @@
           text: 'OpenAI keys start with sk-. Project keys start with sk-proj-, service account keys start with sk-svcacct-, and older keys start with sk- and letters. Nerdvark does not accept admin keys (sk-admin-).'
         },
         plan: {
-          badge: 'Paid only',
-          free: 'No published free API tier. API use is pay as you go; ChatGPT plans are separate.',
+          badge: 'Paid as you go',
+          free: 'Mostly pay as you go. OpenAI lists a limited “Free” usage tier for some accounts in some countries; ChatGPT plans are separate.',
           limit: 'Limits depend on your usage tier: requests per minute and tokens per minute. You pay for input and output tokens. Check the OpenAI API pricing page for current rates.'
         },
         paste: {
@@ -160,11 +160,11 @@
 
       mistral: {
         name: 'Mistral',
-        purpose: 'Writes answers with Mistral models. Free experiment tier with limits. Browser calls are allowed.',
+        purpose: 'Writes answers with Mistral models. Paid as you go. Browser calls are allowed.',
         field: 'mistral',
         actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to the Mistral AI console (La Plateforme) and sign in or create an account. A phone number may be needed to unlock the free experiment tier.',
+          text: 'Go to the Mistral AI console (La Plateforme) and sign in or create an account. To use the API, add billing or a paid plan in the console.',
           links: [{ label: 'Open Mistral console', url: 'https://console.mistral.ai/' }]
         },
         create: {
@@ -176,9 +176,9 @@
           text: 'Mistral API keys are usually a short string of letters and numbers with no prefix. Copy the whole value.'
         },
         plan: {
-          badge: 'Free tier available',
-          free: 'Yes. The free “Experiment” plan lets you try models with rate limits. Paid plans raise limits and unlock more models.',
-          limit: 'Limits and prices depend on the plan and the model. Check the Mistral console for your plan and Mistral pricing for token rates.'
+          badge: 'Paid as you go',
+          free: 'No free API usage on the free plan: API requests fail with HTTP 402 until you enable pay-as-you-go billing or a paid plan. Some accounts may get trial credit; check the console.',
+          limit: 'Limits and prices depend on the plan and the model. The default is mistral-small-latest (Mistral Small 4); other choices include mistral-5-flash, mistral-5-nano and mistral-large-latest. Check the Mistral console for your plan and Mistral pricing for token rates.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the Mistral card, press Test, then press Save. Your key stays in this browser only.'
@@ -187,7 +187,7 @@
 
       deepseek: {
         name: 'DeepSeek',
-        purpose: 'Writes answers with DeepSeek chat and reasoner models. Paid as you go.',
+        purpose: 'Writes answers with DeepSeek Flash and V4 Pro models. Paid as you go.',
         field: 'deepseek',
         actionLabel: 'Open Settings → Keys',
         signup: {
@@ -205,7 +205,7 @@
         plan: {
           badge: 'Paid as you go',
           free: 'No permanent free API tier. New accounts sometimes get trial credit; check the platform for current offers.',
-          limit: 'You pay per token for input and output, priced per model. Check the DeepSeek pricing page for current rates.'
+          limit: 'You pay per token for input and output, priced per model; rates are lower at off-peak hours. Nerdvark turns thinking mode off for quick chat answers. Check the DeepSeek pricing page for current rates.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the DeepSeek card, press Test, then press Save. Your key stays in this browser only.'
@@ -259,7 +259,7 @@
         plan: {
           badge: 'Paid as you go',
           free: 'No permanent free tier. Some accounts get starter credit; check the dashboard.',
-          limit: 'You pay per token for each model. Check the Together dashboard for current rates and limits.'
+          limit: 'You pay per token for each model. The default is zai-org/GLM-5.3-Flash; other choices include Qwen/Qwen3.5-9B, meta-models/Muse-Glimmer-30B and MiniMaxAI/MiniMax-M3.1-Flash. Check the Together dashboard for current rates and limits.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the Together card, pick a model or type one, press Test, then press Save.'
@@ -268,11 +268,11 @@
 
       cerebras: {
         name: 'Cerebras',
-        purpose: 'Writes very fast answers with open models on Cerebras Inference. Free tier available.',
+        purpose: 'Writes very fast answers with open models on Cerebras Inference. One-time trial credit.',
         field: 'cerebras',
         actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to Cerebras Inference Cloud and sign in or create an account. A free developer tier is available.',
+          text: 'Go to Cerebras Inference Cloud and sign in or create an account. Add a payment method to get a one-time $5 trial credit that lasts 30 days.',
           links: [{ label: 'Open Cerebras Cloud', url: 'https://cloud.cerebras.ai/' }]
         },
         create: {
@@ -284,9 +284,9 @@
           text: 'Cerebras API keys start with csk- followed by letters and numbers.'
         },
         plan: {
-          badge: 'Free tier available',
-          free: 'Yes. A free developer tier offers limited rate and token limits. Paid tiers add limits and models.',
-          limit: 'Limits depend on your tier and model. Check the Cerebras Cloud console for current limits and prices.'
+          badge: 'One-time trial credit',
+          free: 'No renewing free tier. Add a payment method to get a one-time $5 promotional credit, valid for 30 days. API access pauses when the credit runs out unless you buy pay-as-you-go credits.',
+          limit: 'Limits depend on your tier and model. Pay-as-you-go rates are about $0.35 per million input tokens and $0.75 per million output tokens for gpt-oss-120b. Some failed authorizations arrive without browser CORS headers, so a bad key can look like a network error; press Test in Settings → Keys to check it.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the Cerebras card, press Test, then press Save. Your key stays in this browser only.'
@@ -313,7 +313,7 @@
         plan: {
           badge: 'Free trial or paid',
           free: 'Trial keys are free with monthly call limits. Production keys are pay as you go.',
-          limit: 'Trial keys have rate limits and a monthly key limit. Check the Cohere dashboard for current limits and pricing.'
+          limit: 'Trial keys allow about 1,000 calls a month and 20 requests a minute. Production keys are pay as you go. Check the Cohere dashboard for current limits and pricing.'
         },
         paste: {
           text: 'Open Settings → Keys in the chat. Paste the key into the Cohere card, press Test, then press Save. Your key stays in this browser only.'
@@ -322,11 +322,11 @@
 
       perplexity: {
         name: 'Perplexity',
-        purpose: 'Writes answers with Sonar models and can return citations. Paid as you go.',
+        purpose: 'Answers with Perplexity Sonar models and web search, and shows citations. Paid as you go.',
         field: 'perplexity',
         actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to the Perplexity API settings and sign in or create an account. Add billing or credits to use the API. Perplexity Pro is separate from API billing.',
+          text: 'Go to the Perplexity API settings and sign in or create an account. Buy API credits in the API console to use the Agent API; a sign-up credit alone does not unlock it. Perplexity Pro is separate from API billing.',
           links: [{ label: 'Open Perplexity API settings', url: 'https://www.perplexity.ai/settings/api' }]
         },
         create: {
@@ -339,11 +339,11 @@
         },
         plan: {
           badge: 'Paid as you go',
-          free: 'API use is paid as you go, sometimes with promotional credits. Perplexity Pro is a separate subscription.',
-          limit: 'You pay per token and per request depending on the Sonar model. Check the Perplexity pricing page for current rates.'
+          free: 'API use is paid as you go. Some new accounts get a one-time signup credit, but you need purchased API credits before the Agent API works. Perplexity Pro is a separate subscription.',
+          limit: 'You pay per token for the model plus a small fee for each web search (about $0.0025). The cost estimate in Nerdvark covers tokens only. Check the Perplexity pricing page for current rates.'
         },
         paste: {
-          text: 'Open Settings → Keys in the chat. Paste the key into the Perplexity card, pick a Sonar model, press Test, then press Save.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the Perplexity card, pick perplexity/sonar or perplexity/hydra-1-flash, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 

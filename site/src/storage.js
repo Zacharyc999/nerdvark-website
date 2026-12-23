@@ -356,10 +356,10 @@ function metaLine(meta) {
   if (!meta) return '';
   const bits = [];
   if (meta.step === 'library') bits.push('Free library');
-  else if (meta.step === 'lookup') bits.push(`Web lookup · ${meta.source && meta.source.label ? meta.source.label : 'public source'}`);
+  else if (meta.step === 'lookup') bits.push(`${meta.lookupType === 'instant' ? 'Instant answer' : 'Web lookup'} · ${meta.source && meta.source.label ? meta.source.label : 'public source'}`);
   else if (meta.step === 'provider') bits.push([meta.providerLabel, meta.model].filter(Boolean).join(' · ') || 'AI provider');
   else if (meta.step === 'failed') bits.push('No answer');
-  if (meta.source && meta.source.fetchedAt && meta.step === 'lookup') bits.push(`fetched ${meta.source.fetchedAt}`);
+  if (meta.source && meta.source.fetchedAt && meta.step === 'lookup' && meta.lookupType !== 'instant') bits.push(`fetched ${meta.source.fetchedAt}`);
   if (meta.cached) bits.push('cached');
   if (meta.step === 'provider' && Number.isFinite(meta.costUsd)) bits.push(`est. $${meta.costUsd < 0.0001 ? '<0.0001' : meta.costUsd.toFixed(4)}`);
   return bits.join(' · ');

@@ -4,8 +4,10 @@ import test from 'node:test';
 import {
   PROVIDERS, PROVIDER_IDS, DEFAULT_FALLBACK_ORDER, getProvider, normalizeFallbackOrder, modelFor, baseUrlFor,
   buildProviderChain, describeChain, endpointFor, callProvider, ProviderError, describeProviderError,
-  testProviderKey, computeReplyCost, CORS_EXPLANATION
+  testProviderKey, computeReplyCost, CORS_EXPLANATION, CORS_CHECKED_ON, requestHeadersFor, preflightHeaderNames,
+  buildRequestBody
 } from '../src/providers.js';
+import { evaluatePreflight, responseOriginOk, checkProviderCors, checkAllProviders, CORS_ORIGIN, FAKE_KEY } from '../scripts/check-providers.mjs';
 import { formatCost, computeCost } from '../src/pricing.js';
 import { makeFetch, textResponse, DAY } from './helpers.mjs';
 
@@ -42,6 +44,50 @@ test('provider catalog supports 13 providers with a default fallback order', () 
       assert.ok(provider.defaultModel, `${provider.id} has a default model`);
       assert.ok(provider.keyUrl.startsWith('https://'), `${provider.id} has a key URL`);
     }
+  }
+});
+
+test('catalog defaults, model lists and CORS notes match the December 2026 check', async () => {
+  const prices = JSON.parse(await fs.readFile(new URL('../model-prices.json', import.meta.url), 'utf8'));
+  assert.equal(CORS_CHECKED_ON, DAY);
+  const hosted = PROVIDERS.filter((provider) => !provider.generic);
+  assert.equal(hosted.length, 12);
+  for (const provider of hosted) {
+    assert.equal(provider.browserCors, 'allowed', `${provider.id} allows browser calls`);
+  }
+  assert.equal(getProvider('openai-compatible').browserCors, 'depends');
+  assert.match(getProvider('anthropic').browserCorsNote, /anthropic-dangerous-direct-browser-access/);
+  assert.match(getProvider('anthropic').browserCorsNote, /zero data retention|customer-managed/i);
+  assert.match(getProvider('xai').browserCorsNote, /wildcard/i);
+  assert.equal(getProvider('openai').hiddenAuthErrors, true);
+  assert.equal(getProvider('cerebras').hiddenAuthErrors, true);
+  assert.equal(getProvider('groq').hiddenAuthErrors, undefined);
+
+  const defaults = {
+    gemini: 'gemini-3.5-flash-lite', groq: 'openai/gpt-oss-20b', openrouter: 'openrouter/auto',
+    anthropic: 'claude-sonnet-5-6', openai: 'gpt-6.1-terra', mistral: 'mistral-small-latest',
+    deepseek: 'deepseek-flash', xai: 'grok-4.3', together: 'zai-org/GLM-5.3-Flash',
+    cerebras: 'gpt-oss-120b', cohere: 'command-a-03-2025', perplexity: 'perplexity/sonar'
+  };
+  for (const [id, model] of Object.entries(defaults)) {
+    const provider = getProvider(id);
+    assert.equal(provider.defaultModel, model, `${id} default model`);
+    assert.ok(provider.models.includes(model), `${id} default is in its model list`);
+  }
+
+  // Every selectable model of a hosted provider has a price row (OpenRouter routes to other models).
+  for (const provider of hosted) {
+    if (provider.id === 'openrouter') continue;
+    assert.ok(prices.models[provider.id], `${provider.id} has prices`);
+    for (const model of provider.models) {
+      assert.ok(Array.isArray(prices.models[provider.id][model]), `${provider.id} price for ${model}`);
+    }
+  }
+
+  // Retired models are no longer offered.
+  const allModels = hosted.flatMap((provider) => provider.models);
+  for (const gone of ['deepseek-chat', 'deepseek-reasoner', 'grok-4', 'grok-3-mini', 'mistral-medium-latest', 'llama-3.3-70b', 'sonar']) {
+    assert.equal(allModels.includes(gone), false, `${gone} is retired`);
   }
 });
 
@@ -112,6 +158,7 @@ test('endpointFor builds the right URL for each provider kind', () => {
   assert.equal(endpointFor(entryFor('gemini')), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
   assert.equal(endpointFor(entryFor('anthropic')), 'https://api.anthropic.com/v1/messages');
   assert.equal(endpointFor(entryFor('cohere')), 'https://api.cohere.com/v2/chat');
+  assert.equal(endpointFor(entryFor('perplexity')), 'https://api.perplexity.ai/v1/agent');
   assert.equal(endpointFor(entryFor('groq')), 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(endpointFor(entryFor('deepseek')), 'https://api.deepseek.com/chat/completions');
   assert.equal(endpointFor(entryFor('openai-compatible', { baseUrl: 'https://example.test/v1/' , model: 'm' })), 'https://example.test/v1/chat/completions');
@@ -165,7 +212,7 @@ test('callProvider calls Anthropic with browser-access headers and a top-level s
   assert.deepEqual(result.usage, { inputTokens: 20, outputTokens: 7 });
   const call = fetchImpl.calls[0];
   assert.equal(call.options.headers['x-api-key'], 'test-anthropic-key');
-  assert.equal(call.options.headers['anthropic-version'], '2023-06-01');
+  assert.equal(call.options.headers['anthropic-version'], '2026-10-21');
   assert.equal(call.options.headers['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(call.options.headers.Authorization, undefined);
   const body = JSON.parse(call.options.body);
@@ -207,20 +254,49 @@ test('callProvider calls OpenAI-style, Cohere, Perplexity and generic endpoints'
   assert.deepEqual(cohereBody.messages, [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'Hi' }]);
   assert.equal(cohereBody.stream, false);
 
+  const deepseekFetch = makeFetch([
+    {
+      match: 'https://api.deepseek.com/chat/completions',
+      json: { model: 'deepseek-flash', choices: [{ message: { content: 'DeepSeek reply.' } }], usage: { prompt_tokens: 8, completion_tokens: 3 } }
+    }
+  ]);
+  const deepseek = await callProvider(entryFor('deepseek'), { system: 'SYS', messages: [{ role: 'user', content: 'Hi' }], fetchImpl: deepseekFetch });
+  assert.equal(deepseek.text, 'DeepSeek reply.');
+  const deepseekCall = deepseekFetch.calls[0];
+  assert.equal(deepseekCall.options.headers.Authorization, 'Bearer test-deepseek-key');
+  const deepseekBody = JSON.parse(deepseekCall.options.body);
+  assert.equal(deepseekBody.model, 'deepseek-flash');
+  assert.deepEqual(deepseekBody.thinking, { type: 'disabled' });
+
   const perplexityFetch = makeFetch([
     {
-      match: 'https://api.perplexity.ai/chat/completions',
+      match: 'https://api.perplexity.ai/v1/agent',
       json: {
-        model: 'sonar',
-        choices: [{ message: { content: 'Perplexity reply [1].' } }],
-        citations: ['https://source.example/one', 'javascript:alert(1)'],
-        usage: { prompt_tokens: 30, completion_tokens: 10 }
+        id: 'resp_1',
+        model: 'perplexity/sonar',
+        status: 'completed',
+        output: [
+          { type: 'search_results', results: [{ url: 'https://source.example/one', title: 'Source One' }, { url: 'javascript:alert(1)', title: 'Bad' }] },
+          { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Perplexity reply [1].' }] }
+        ],
+        usage: { input_tokens: 30, output_tokens: 10 }
       }
     }
   ]);
-  const perplexity = await callProvider(entryFor('perplexity'), { messages: [{ role: 'user', content: 'Hi' }], fetchImpl: perplexityFetch });
+  const perplexity = await callProvider(entryFor('perplexity'), { system: 'SYS', messages: [{ role: 'user', content: 'Hi' }], fetchImpl: perplexityFetch });
   assert.equal(perplexity.text, 'Perplexity reply [1].');
-  assert.deepEqual(perplexity.sources, [{ title: 'https://source.example/one', url: 'https://source.example/one' }]);
+  assert.deepEqual(perplexity.sources, [{ title: 'Source One', url: 'https://source.example/one' }]);
+  assert.deepEqual(perplexity.usage, { inputTokens: 30, outputTokens: 10 });
+  const perplexityCall = perplexityFetch.calls[0];
+  assert.equal(perplexityCall.options.headers.Authorization, 'Bearer test-perplexity-key');
+  const perplexityBody = JSON.parse(perplexityCall.options.body);
+  assert.deepEqual(perplexityBody, {
+    model: 'perplexity/sonar',
+    instructions: 'SYS',
+    input: [{ type: 'message', role: 'user', content: 'Hi' }],
+    tools: [{ type: 'web_search' }],
+    stream: false
+  });
 
   const genericFetch = makeFetch([
     {
@@ -367,4 +443,184 @@ test('cost estimates come from the dated price table and say when a model price 
   assert.equal(formatCost(unknown.usd), 'price not listed');
 
   assert.equal(computeCost({ prices, provider: 'nope', model: 'x', inputTokens: 10, outputTokens: 10 }).known, false);
+});
+
+test('Perplexity HTTP 200 failures and missing models become plain provider errors', async () => {
+  const failedFetch = makeFetch([
+    { match: 'api.perplexity.ai/v1/agent', json: { model: 'perplexity/sonar', status: 'failed', error: { message: 'Search backend unavailable' }, output: [] } }
+  ]);
+  await assert.rejects(
+    () => callProvider(entryFor('perplexity'), { messages: [{ role: 'user', content: 'Hi' }], fetchImpl: failedFetch }),
+    (error) => {
+      assert.ok(error instanceof ProviderError);
+      assert.equal(error.code, 'server');
+      assert.match(error.message, /Perplexity failed: Search backend unavailable/);
+      const info = describeProviderError(error, getProvider('perplexity'));
+      assert.match(info.hint, /next provider/);
+      return true;
+    }
+  );
+
+  const badModelFetch = makeFetch([
+    { match: 'api.groq.com', status: 400, json: { error: { message: 'The model `retired-model` does not exist', type: 'invalid_request_error' } } }
+  ]);
+  await assert.rejects(
+    () => callProvider(entryFor('groq', { model: 'retired-model' }), { messages: [{ role: 'user', content: 'Hi' }], fetchImpl: badModelFetch }),
+    (error) => {
+      assert.equal(error.code, 'model');
+      assert.match(error.message, /HTTP 400/);
+      return true;
+    }
+  );
+});
+
+test('CORS metadata and hints tell the truth for every built-in provider', () => {
+  assert.match(CORS_EXPLANATION, /All 12 built-in providers allow browser calls from nerdvark\.com/);
+  assert.match(CORS_EXPLANATION, /checked 23 December 2026/);
+  const generic = describeProviderError(new ProviderError('x', { code: 'network' }), getProvider('openai-compatible'));
+  assert.match(generic.hint, /custom endpoint allows browser calls/);
+  const openai = describeProviderError(new ProviderError('x', { code: 'network', providerLabel: 'OpenAI' }), getProvider('openai'));
+  assert.match(openai.hint, /OpenAI sometimes hides a key error/);
+  assert.match(openai.hint, /Press Test/);
+  const cerebras = describeProviderError(new ProviderError('x', { code: 'network', providerLabel: 'Cerebras' }), getProvider('cerebras'));
+  assert.match(cerebras.hint, /Cerebras sometimes hides a key error/);
+  const groq = describeProviderError(new ProviderError('x', { code: 'network', providerLabel: 'Groq' }), getProvider('groq'));
+  assert.match(groq.hint, /All 12 built-in providers allow browser calls/);
+  assert.match(groq.hint, /If your key is new or was changed, press Test/);
+
+  const anthropicOrg = describeProviderError(
+    new ProviderError('Anthropic returned HTTP 401: CORS requests are not allowed for this Organization.', { code: 'auth', providerLabel: 'Anthropic' }),
+    getProvider('anthropic')
+  );
+  assert.equal(anthropicOrg.cors, false);
+  assert.match(anthropicOrg.hint, /organization blocks browser calls/);
+  assert.match(anthropicOrg.hint, /another provider/);
+});
+
+test('request headers and preflight header names match what each provider needs', () => {
+  const gemini = requestHeadersFor(entryFor('gemini'));
+  assert.equal(gemini['x-goog-api-key'], 'test-gemini-key');
+  assert.equal(gemini.Authorization, undefined);
+  assert.deepEqual(preflightHeaderNames(entryFor('gemini')).sort(), ['content-type', 'x-goog-api-key']);
+
+  const anthropic = requestHeadersFor(entryFor('anthropic'));
+  assert.equal(anthropic['x-api-key'], 'test-anthropic-key');
+  assert.equal(anthropic['anthropic-version'], '2026-10-21');
+  assert.equal(anthropic['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.deepEqual(preflightHeaderNames(entryFor('anthropic')).sort(), ['anthropic-dangerous-direct-browser-access', 'anthropic-version', 'content-type', 'x-api-key']);
+
+  const groq = requestHeadersFor(entryFor('groq'));
+  assert.equal(groq.Authorization, 'Bearer test-groq-key');
+  assert.deepEqual(preflightHeaderNames(entryFor('groq')).sort(), ['authorization', 'content-type']);
+
+  const genericNoKey = requestHeadersFor({ provider: getProvider('openai-compatible'), key: '' });
+  assert.equal(genericNoKey.Authorization, undefined);
+  assert.deepEqual(preflightHeaderNames({ provider: getProvider('openai-compatible'), key: '' }), ['content-type']);
+
+  // Accept is a CORS-safelisted header and is never part of a preflight.
+  for (const provider of PROVIDERS) {
+    const names = preflightHeaderNames({ provider, key: 'k' });
+    assert.equal(names.includes('accept'), false, `${provider.id} preflight skips Accept`);
+  }
+
+  const deepseekBody = buildRequestBody(entryFor('deepseek'), { messages: [{ role: 'user', content: 'Hi' }] });
+  assert.deepEqual(deepseekBody.thinking, { type: 'disabled' });
+  const groqBody = buildRequestBody(entryFor('groq'), { messages: [{ role: 'user', content: 'Hi' }] });
+  assert.equal('thinking' in groqBody, false);
+});
+
+test('check:providers accepts real-world CORS headers and flags blocked or hidden-error providers', async () => {
+  assert.equal(CORS_ORIGIN, 'https://nerdvark.com');
+  const requested = ['content-type', 'x-goog-api-key'];
+  const geminiPreflight = evaluatePreflight({
+    status: 200,
+    headers: new Headers({ 'access-control-allow-origin': CORS_ORIGIN, 'access-control-allow-headers': 'content-type,x-goog-api-key' }),
+    requested
+  });
+  assert.equal(geminiPreflight.ok, true);
+  assert.deepEqual(geminiPreflight.missing, []);
+
+  const wildcard = evaluatePreflight({
+    status: 204,
+    headers: new Headers({ 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }),
+    requested: ['authorization', 'content-type']
+  });
+  assert.equal(wildcard.ok, true);
+  assert.deepEqual(wildcard.wildcardOnly, ['authorization', 'content-type']);
+
+  const wrongOrigin = evaluatePreflight({
+    status: 200,
+    headers: new Headers({ 'access-control-allow-origin': 'https://other.example', 'access-control-allow-headers': 'content-type,x-goog-api-key' }),
+    requested
+  });
+  assert.equal(wrongOrigin.ok, false);
+  assert.equal(wrongOrigin.allowOrigin, 'https://other.example');
+
+  const missingHeader = evaluatePreflight({
+    status: 204,
+    headers: new Headers({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' }),
+    requested: ['authorization', 'x-goog-api-key']
+  });
+  assert.equal(missingHeader.ok, false);
+  assert.deepEqual(missingHeader.missing, ['x-goog-api-key']);
+
+  const failedStatus = evaluatePreflight({ status: 403, headers: new Headers({ 'access-control-allow-origin': '*' }), requested: ['content-type'] });
+  assert.equal(failedStatus.ok, false);
+
+  assert.equal(responseOriginOk(new Headers({ 'access-control-allow-origin': '*' })), true);
+  assert.equal(responseOriginOk(new Headers({ 'access-control-allow-origin': CORS_ORIGIN })), true);
+  assert.equal(responseOriginOk(new Headers({})), false);
+
+  // Good provider: preflight passes and the fake-key error is readable.
+  const groqFetch = async (url, options = {}) => {
+    if (options.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' } });
+    }
+    assert.equal(options.headers.Authorization, `Bearer ${FAKE_KEY}`);
+    return new Response(JSON.stringify({ error: { message: 'Invalid API Key' } }), { status: 401, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' } });
+  };
+  const groqRow = await checkProviderCors(getProvider('groq'), { fetchImpl: groqFetch });
+  assert.equal(groqRow.ok, true);
+  assert.equal(groqRow.errorReadable, true);
+  assert.equal(groqRow.postStatus, 401);
+  assert.equal(groqRow.warning, undefined);
+
+  // Cerebras-style: preflight passes, but the 401 has no CORS header (the browser hides it).
+  const cerebrasFetch = async (url, options = {}) => {
+    if (options.method === 'OPTIONS') {
+      return new Response(null, { status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' } });
+    }
+    return new Response(JSON.stringify({ message: 'Wrong API key' }), { status: 401, headers: { 'content-type': 'application/json' } });
+  };
+  const cerebrasRow = await checkProviderCors(getProvider('cerebras'), { fetchImpl: cerebrasFetch });
+  assert.equal(cerebrasRow.ok, true);
+  assert.equal(cerebrasRow.errorReadable, false);
+  assert.match(cerebrasRow.warning, /error replies hidden/);
+
+  // Blocked provider: preflight does not allow the origin, so the check fails.
+  const blockedFetch = async () => new Response(null, { status: 200, headers: { 'access-control-allow-origin': 'https://other.example', 'access-control-allow-headers': 'authorization' } });
+  const blockedRow = await checkProviderCors(getProvider('openai'), { fetchImpl: blockedFetch });
+  assert.equal(blockedRow.ok, false);
+
+  // Network failure during preflight is reported, not thrown.
+  const downRow = await checkProviderCors(getProvider('gemini'), { fetchImpl: async () => { throw new TypeError('Failed to fetch'); } });
+  assert.equal(downRow.ok, false);
+  assert.equal(downRow.stage, 'preflight');
+  assert.match(downRow.error, /Failed to fetch/);
+
+  // The generic endpoint is skipped because its CORS support depends on the endpoint.
+  const skipped = await checkProviderCors(getProvider('openai-compatible'), { fetchImpl: async () => { throw new Error('should not be called'); } });
+  assert.equal(skipped.skipped, true);
+
+  // Full check covers the 12 hosted providers and reports success only when all pass.
+  const passThrough = async (url, options = {}) => {
+    if (options.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    }
+    return new Response('{}', { status: 401, headers: { 'access-control-allow-origin': '*' } });
+  };
+  const all = await checkAllProviders({ fetchImpl: passThrough });
+  assert.equal(all.rows.length, 12);
+  assert.equal(all.ok, true);
+  assert.equal(all.checkedOn, DAY);
 });

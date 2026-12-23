@@ -92,7 +92,7 @@
           <ul>
             <li><strong>Your API key.</strong> It stays in this browser’s localStorage. It goes only to the AI provider you picked, in the request that provider needs to answer you.</li>
             <li><strong>Chats, settings and profile.</strong> Saved on this device only, unless you turn chats off or use temporary chat, which saves nothing. Export or clear them any time in Settings → Privacy and data.</li>
-            <li><strong>Lookup cache.</strong> Free lookup answers repeat from a small browser cache so you are not asking the same public source again. Weather is cached for 30 minutes, currency rates for 6 hours, and other lookups for 24 hours. Clear it in Settings → Privacy and data.</li>
+            <li><strong>Lookup cache.</strong> Free lookup answers repeat from a small browser cache so you are not asking the same public source again. Weather is cached for 30 minutes, currency rates for 6 hours, and other lookups for 24 hours. Instant answers are worked out fresh each time and are not cached. Clear the cache in Settings → Privacy and data.</li>
             <li><strong>Nothing on a server.</strong> There is no sign-up, no Nerdvark account, no database and no Nerdvark API. The site is plain HTML, CSS and JavaScript files.</li>
           </ul>
         </section>
@@ -100,6 +100,7 @@
         <section aria-labelledby="leaves-title">
           <h2 id="leaves-title">What leaves your browser</h2>
           <ul>
+            <li><strong>Instant answers.</strong> Simple math, percentages, unit conversions and date or time questions are worked out on your device with JavaScript. Nothing is sent anywhere, and those answers are not cached.</li>
             <li><strong>Free web lookups.</strong> When a question goes to a zero-key source, your browser calls that public service directly: Wikipedia, Wikidata, DuckDuckGo, Open-Meteo, Frankfurter, Open Library, the npm registry or GitHub. Those services see the request the way they see any web request. Every lookup reply shows a source line with a link and the date it was fetched.</li>
             <li><strong>AI questions.</strong> When the free steps do not fit and you have a key, your browser sends the question, recent chat context and your key straight to the AI provider you chose. Nerdvark is not in the middle and never receives them.</li>
             <li><strong>Exports.</strong> Markdown and JSON chat exports are created in your browser and downloaded to your device.</li>
@@ -119,8 +120,8 @@
 
         <section aria-labelledby="cors-title">
           <h2 id="cors-title">If a provider blocks the browser (CORS)</h2>
-          <p>CORS is a browser rule: a web page may call another website directly only when that website allows it. Nerdvark is static, so it has no server to make the call for you. Most providers on the list allow browser calls; a custom OpenAI-compatible endpoint may not.</p>
-          <p>When a call is blocked, Nerdvark says so plainly and suggests a next step: try a built-in provider, check the custom endpoint’s browser or CORS settings, or keep using the free library and free web lookups.</p>
+          <p>CORS is a browser rule: a web page may call another website directly only when that website allows it. Nerdvark is static, so it has no server to make the call for you. All 12 built-in AI providers allow browser calls from nerdvark.com (checked 23 December 2026); a custom OpenAI-compatible endpoint may not.</p>
+          <p>OpenAI and Cerebras sometimes hide a key error from browser pages, so a bad key can look like a network error; press Test in Settings → Keys to see the real reason. Anthropic organizations with zero data retention or a customer-managed key block browser calls even with a valid key. When a call is blocked, Nerdvark says so plainly and suggests a next step: try a built-in provider, check the custom endpoint’s browser or CORS settings, or keep using the free library, instant answers and free web lookups.</p>
         </section>
 
         <section aria-labelledby="limits-title">

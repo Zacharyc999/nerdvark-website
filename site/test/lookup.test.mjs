@@ -60,6 +60,75 @@ test('router classifies weather, npm, GitHub, books and fact questions', () => {
   assert.equal(classifyQuestion('???').type, 'none');
 });
 
+test('router classifies instant questions before network lookups', () => {
+  assert.deepEqual(classifyQuestion('What is 15% of 80?'), { type: 'instant', kind: 'percentOf', percent: 15, value: 80 });
+  assert.equal(classifyQuestion('20% off 60').kind, 'percentOff');
+  assert.equal(classifyQuestion('what is 10 + 5 * 2?').kind, 'math');
+  assert.deepEqual(classifyQuestion('convert 100 f to c'), { type: 'instant', kind: 'convert', amount: 100, from: 'f', to: 'c' });
+  assert.equal(classifyQuestion('10 km to miles').kind, 'convert');
+  assert.equal(classifyQuestion('what day is it?').kind, 'today');
+  assert.equal(classifyQuestion('what time is it?').kind, 'time');
+  assert.equal(classifyQuestion('how many days until Christmas?').kind, 'daysUntil');
+
+  // Network questions still win over instant parsing.
+  assert.equal(classifyQuestion('100 USD to EUR').type, 'currency');
+  assert.equal(classifyQuestion('weather in Paris').type, 'weather');
+
+  // Things that only look like math are left to the other layers.
+  assert.equal(classifyQuestion('2026-12-23').type, 'general');
+  assert.equal(classifyQuestion('10 kg to km').type, 'general');
+  assert.equal(classifyQuestion('what is 5').type, 'general');
+  assert.equal(classifyQuestion('how many days until easter').type, 'general');
+});
+
+test('instant answers work on the device with no network call and are never cached', async () => {
+  const storage = memoryStorage();
+  const cache = createLookupCache(storage);
+  const fetchImpl = makeFetch([]);
+  const now = () => new Date(2026, 11, 23, 14, 5, 0);
+
+  const percent = await runLookup('What is 15% of 80?', { fetchImpl, cache, now });
+  assert.equal(percent.found, true);
+  assert.equal(percent.type, 'instant');
+  assert.equal(percent.answer, '15% of 80 is 12.');
+  assert.equal(percent.cached, undefined);
+  assert.equal(percent.source.label, 'Nerdvark calculator');
+  assert.equal(percent.source.url, '');
+  assert.equal(percent.source.fetchedAt, '2026-12-23');
+
+  assert.equal((await runLookup('20% off 60', { fetchImpl, cache, now })).answer, 'A 20% discount on 60 is 12, so the price is 48.');
+  assert.equal((await runLookup('what percent of 80 is 12', { fetchImpl, cache, now })).answer, '12 is 15% of 80.');
+  assert.equal((await runLookup('12 is what percent of 80', { now })).answer, '12 is 15% of 80.');
+
+  const convert = await runLookup('10 km to miles', { fetchImpl, cache, now });
+  assert.equal(convert.answer, '10 km = 6.2137 miles.');
+  assert.equal(convert.source.label, 'Nerdvark converter');
+  assert.equal((await runLookup('convert 100 f to c', { fetchImpl, cache, now })).answer, '100 °F = 37.7778 °C.');
+  assert.equal((await runLookup('16 oz to ml', { fetchImpl, cache, now })).answer, '16 fl oz = 473.1765 mL.');
+  assert.equal((await runLookup('how many minutes in 2 hours', { fetchImpl, cache, now })).answer, '2 hours = 120 minutes.');
+  assert.equal((await runLookup('how many cups in a liter', { fetchImpl, cache, now })).answer, '1 liter = 4.2268 cups.');
+  assert.equal((await runLookup('5 gb to mb', { fetchImpl, cache, now })).answer, '5 GB = 5,000 MB.');
+
+  const math = await runLookup('what is (2+3)^2?', { fetchImpl, cache, now });
+  assert.equal(math.answer, '(2+3)^2 = 25.');
+  assert.equal(math.source.label, 'Nerdvark calculator');
+  assert.equal((await runLookup('what is 5 / 0?', { fetchImpl, cache, now })).answer, 'That divides by zero, so it has no answer.');
+
+  const today = await runLookup('what day is it?', { fetchImpl, cache, now });
+  assert.equal(today.answer, 'Today is Wednesday, 23 December 2026.');
+  assert.equal(today.source.label, 'This device’s clock');
+  assert.equal((await runLookup('what time is it?', { fetchImpl, cache, now })).answer, 'The time on this device is 2:05 PM.');
+
+  assert.equal((await runLookup('how many days until Christmas?', { fetchImpl, cache, now })).answer, 'There are 2 days until Christmas (25 December 2026).');
+  assert.equal((await runLookup('how many days until 2027-01-01', { fetchImpl, cache, now })).answer, 'There are 9 days until 1 January 2027.');
+  assert.equal((await runLookup('how many days until 2026-12-20', { fetchImpl, cache, now })).answer, 'That date was 3 days ago (20 December 2026).');
+  assert.equal((await runLookup('how many days until new year', { fetchImpl, cache, now })).answer, 'There are 9 days until New Year’s Day (1 January 2027).');
+  assert.match((await runLookup('how many days until February 29', { fetchImpl, cache, now })).answer, /^There are \d+ days until 29 February 2028\.$/);
+
+  assert.equal(fetchImpl.calls.length, 0, 'instant answers never touch the network');
+  assert.equal(storage.getItem(LOOKUP_CACHE_KEY), null, 'instant answers are not cached');
+});
+
 test('general questions search Wikipedia (origin=*) and return a REST summary with a source line', async () => {
   const fetchImpl = makeFetch([
     { match: 'list=search', json: { query: { search: [{ title: 'Ada Lovelace' }] } } },

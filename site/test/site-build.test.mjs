@@ -80,7 +80,9 @@ test('build-site emits the plain static site: pages, src modules, library.json, 
   assert.equal(libraryJson.updated, '2026-12-23');
   assert.equal(libraryJson.entries.length, library.pages.length);
   assert.deepEqual(libraryJson.entries, JSON.parse(JSON.stringify(buildLibraryJson(content).entries)));
-  assert.equal(libraryJson.entries.length, 27);
+  assert.equal(libraryJson.entries.length, 75);
+  assert.ok(libraryJson.entries.some((entry) => entry.id === 'ounces-in-a-cup'), 'new static answers are in library.json');
+  assert.ok(SITE_SRC_FILES.includes('src/instant.js'), 'instant answer module is shipped');
   for (const entry of libraryJson.entries) {
     assert.ok(entry.id && entry.question && entry.answer, `${entry.id} has id, question and answer`);
     assert.ok(Array.isArray(entry.keywords));
@@ -181,7 +183,7 @@ test('Pages config, workflow and repo tree are clean static-only after archiving
   assert.ok(archivedHub.length > 0 && archivedConnector.length > 0, 'archived folders keep their history');
 
   const scripts = await fs.readdir(path.join(REPO_ROOT, 'site/scripts'));
-  assert.deepEqual(scripts.sort(), ['build-site.mjs', 'generate-answers.mjs', 'preview.mjs']);
+  assert.deepEqual(scripts.sort(), ['build-site.mjs', 'check-providers.mjs', 'generate-answers.mjs', 'preview.mjs']);
 
   // No secrets or environment files in the repo root.
   const rootEntries = await fs.readdir(REPO_ROOT);

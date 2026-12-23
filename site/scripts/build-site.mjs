@@ -17,6 +17,7 @@ export const SITE_ROOT_FILES = [
 
 export const SITE_SRC_FILES = [
   'src/chat-core.js',
+  'src/instant.js',
   'src/lookup.js',
   'src/pricing.js',
   'src/providers.js',

@@ -1,6 +1,9 @@
 // Zero-key lookup layer. Runs in the visitor's browser, calls public sources
 // directly, caches repeats in browser storage and returns a source line.
-// No Nerdvark server, no API key, no AI.
+// Simple math, unit conversions and date questions are worked out on the device
+// in instant.js without a network call. No Nerdvark server, no API key, no AI.
+
+import { parseInstant, answerInstant } from './instant.js';
 
 export const LOOKUP_CACHE_KEY = 'nerdvark.lookup.v1';
 export const WEATHER_TTL_MS = 30 * 60 * 1000;
@@ -287,6 +290,8 @@ export function classifyQuestion(question) {
   if (currency) return currency;
   const weather = parseWeather(lower, normalized);
   if (weather) return weather;
+  const instant = parseInstant(normalized);
+  if (instant) return instant;
   const npm = parseNpm(lower, normalized);
   if (npm) return npm;
   const github = parseGithub(lower, normalized);
@@ -758,7 +763,13 @@ export async function runLookup(question, { fetchImpl = fetch, cache = null, now
   const classified = classifyQuestion(normalized);
   if (classified.type === 'none') return { found: false, type: 'none', note: classified.note || '' };
 
-  const date = dateOnly(typeof now === 'function' ? now() : now);
+  const clock = typeof now === 'function' ? now() : now;
+  const date = dateOnly(clock);
+  // Instant answers depend on the device's clock and are never cached.
+  if (classified.type === 'instant') {
+    const instant = answerInstant(classified, { now: clock, fetchedAt: date });
+    return instant || { found: false, type: 'instant', note: 'That instant answer could not be worked out.' };
+  }
   const ttl = classified.type === 'weather' ? WEATHER_TTL_MS : classified.type === 'currency' ? CURRENCY_TTL_MS : DEFAULT_TTL_MS;
   const cacheKey = `v1:${classified.type}:${normalized.toLowerCase()}`;
   if (cache && typeof cache.get === 'function') {

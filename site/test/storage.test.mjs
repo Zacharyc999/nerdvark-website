@@ -265,6 +265,22 @@ test('chats persist on device, derive a title, sanitize meta and clear cleanly',
   assert.equal(loadChats(null).chats.length, 0);
 });
 
+test('Markdown export labels instant answers without a fetched date', () => {
+  const chats = sanitizeChats({
+    activeId: 'chat_i',
+    chats: [{
+      id: 'chat_i', title: 'Instant',
+      messages: [
+        { id: 'u1', role: 'user', text: 'What is 15% of 80?', at: 1, meta: {} },
+        { id: 'a1', role: 'assistant', text: '15% of 80 is 12.', at: 2, meta: { step: 'lookup', lookupType: 'instant', source: { label: 'Nerdvark calculator', url: '', fetchedAt: '2026-12-23' } } }
+      ]
+    }]
+  });
+  const md = exportChatsMarkdown(chats, { exportedAt: '2026-12-23T00:00:00.000Z' });
+  assert.match(md, /\*\*Nerdvark\*\* \(Instant answer · Nerdvark calculator\):/);
+  assert.equal(md.includes('fetched 2026-12-23'), false);
+});
+
 test('exported chats as JSON and Markdown include receipts but never keys or settings', () => {
   const storage = memoryStorage();
   setKey(storage, 'groq', 'gsk_supersecretvalue_123456');

@@ -10,7 +10,8 @@
     "test": "node --test site/test/site-build.test.mjs site/test/answers.test.mjs site/test/lookup.test.mjs site/test/providers.test.mjs site/test/storage.test.mjs site/test/chat-core.test.mjs",
     "test:site": "node --test site/test/site-build.test.mjs site/test/answers.test.mjs",
     "test:core": "node --test site/test/lookup.test.mjs site/test/providers.test.mjs site/test/storage.test.mjs site/test/chat-core.test.mjs",
-    "test:ui": "node site/test/ui-smoke.mjs"
+    "test:ui": "node site/test/ui-smoke.mjs",
+    "check:providers": "node site/scripts/check-providers.mjs"
   },
   "dependencies": {
     "playwright": "^1.66.1"

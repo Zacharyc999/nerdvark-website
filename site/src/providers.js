@@ -3,96 +3,116 @@
 
 import { computeCost } from './pricing.js';
 
+// CORS preflight results from Origin: https://nerdvark.com for every built-in
+// provider. Re-run `npm run check:providers` after a provider changes its API.
+export const CORS_CHECKED_ON = '2026-12-23';
+
 export const PROVIDERS = [
   {
     id: 'gemini', label: 'Gemini', kind: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-3.5-flash-lite',
-    models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
-    keyHint: 'AIza… or AQ.…', keyUrl: 'https://aistudio.google.com/app/apikey'
+    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    keyHint: 'AIza… or AQ.…', keyUrl: 'https://aistudio.google.com/app/apikey',
+    browserCors: 'allowed'
   },
   {
     id: 'groq', label: 'Groq', kind: 'openai',
     baseUrl: 'https://api.groq.com/openai/v1',
     defaultModel: 'openai/gpt-oss-20b',
-    models: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
-    keyHint: 'gsk_…', keyUrl: 'https://console.groq.com/keys'
+    models: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
+    keyHint: 'gsk_…', keyUrl: 'https://console.groq.com/keys',
+    browserCors: 'allowed'
   },
   {
     id: 'openrouter', label: 'OpenRouter', kind: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: 'openrouter/auto',
-    models: ['openrouter/auto'],
-    keyHint: 'sk-or-v1-…', keyUrl: 'https://openrouter.ai/keys'
+    models: ['openrouter/auto', 'openrouter/free'],
+    keyHint: 'sk-or-v1-…', keyUrl: 'https://openrouter.ai/keys',
+    browserCors: 'allowed'
   },
   {
     id: 'anthropic', label: 'Anthropic', kind: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-sonnet-5-5',
-    models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
-    keyHint: 'sk-ant-api03-…', keyUrl: 'https://platform.claude.com/keys/api-keys'
+    defaultModel: 'claude-sonnet-5-6',
+    models: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'],
+    keyHint: 'sk-ant-api03-…', keyUrl: 'https://platform.claude.com/keys/api-keys',
+    browserCors: 'allowed',
+    browserCorsNote: 'Nerdvark sends anthropic-dangerous-direct-browser-access. Organization settings such as zero data retention or a customer-managed key can still block browser calls.'
   },
   {
     id: 'openai', label: 'OpenAI', kind: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-6.1-terra',
     models: ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
-    keyHint: 'sk-proj-…', keyUrl: 'https://platform.openai.com/api-keys'
+    keyHint: 'sk-proj-…', keyUrl: 'https://platform.openai.com/api-keys',
+    browserCors: 'allowed', hiddenAuthErrors: true
   },
   {
     id: 'mistral', label: 'Mistral', kind: 'openai',
     baseUrl: 'https://api.mistral.ai/v1',
     defaultModel: 'mistral-small-latest',
-    models: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest'],
-    keyHint: '32 letters and numbers', keyUrl: 'https://console.mistral.ai/api-keys'
+    models: ['mistral-small-latest', 'mistral-5-flash', 'mistral-5-nano', 'mistral-large-latest'],
+    keyHint: '32 letters and numbers', keyUrl: 'https://console.mistral.ai/api-keys',
+    browserCors: 'allowed'
   },
   {
     id: 'deepseek', label: 'DeepSeek', kind: 'openai',
     baseUrl: 'https://api.deepseek.com',
-    defaultModel: 'deepseek-chat',
-    models: ['deepseek-chat', 'deepseek-reasoner'],
-    keyHint: 'sk-…', keyUrl: 'https://platform.deepseek.com/api_keys'
+    defaultModel: 'deepseek-flash',
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
+    keyHint: 'sk-…', keyUrl: 'https://platform.deepseek.com/api_keys',
+    browserCors: 'allowed'
   },
   {
     id: 'xai', label: 'xAI', kind: 'openai',
     baseUrl: 'https://api.x.ai/v1',
-    defaultModel: 'grok-4',
-    models: ['grok-4', 'grok-3-mini'],
-    keyHint: 'xai-…', keyUrl: 'https://console.x.ai/'
+    defaultModel: 'grok-4.3',
+    models: ['grok-4.3', 'grok-4.5', 'grok-4.6', 'grok-4.7'],
+    keyHint: 'xai-…', keyUrl: 'https://console.x.ai/',
+    browserCors: 'allowed',
+    browserCorsNote: 'Answers with wildcard allow headers; current browsers accept Authorization under it.'
   },
   {
     id: 'together', label: 'Together', kind: 'openai',
     baseUrl: 'https://api.together.xyz/v1',
-    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-    models: ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-72B-Instruct-Turbo'],
-    keyHint: '64-character key', keyUrl: 'https://api.together.ai/settings/api-keys'
+    defaultModel: 'zai-org/GLM-5.3-Flash',
+    models: ['zai-org/GLM-5.3-Flash', 'Qwen/Qwen3.5-9B', 'meta-models/Muse-Glimmer-30B', 'MiniMaxAI/MiniMax-M3.1-Flash'],
+    keyHint: '64-character key', keyUrl: 'https://api.together.ai/settings/api-keys',
+    browserCors: 'allowed'
   },
   {
     id: 'cerebras', label: 'Cerebras', kind: 'openai',
     baseUrl: 'https://api.cerebras.ai/v1',
-    defaultModel: 'llama-3.3-70b',
-    models: ['llama-3.3-70b', 'gpt-oss-120b'],
-    keyHint: 'csk-…', keyUrl: 'https://cloud.cerebras.ai/'
+    defaultModel: 'gpt-oss-120b',
+    models: ['gpt-oss-120b', 'qwen-3.8-27b'],
+    keyHint: 'csk-…', keyUrl: 'https://cloud.cerebras.ai/',
+    browserCors: 'allowed', hiddenAuthErrors: true
   },
   {
     id: 'cohere', label: 'Cohere', kind: 'cohere',
     baseUrl: 'https://api.cohere.com/v2',
     defaultModel: 'command-a-03-2025',
     models: ['command-a-03-2025', 'command-r7b-12-2024'],
-    keyHint: 'long key', keyUrl: 'https://dashboard.cohere.com/api-keys'
+    keyHint: 'long key', keyUrl: 'https://dashboard.cohere.com/api-keys',
+    browserCors: 'allowed'
   },
   {
-    id: 'perplexity', label: 'Perplexity', kind: 'openai',
-    baseUrl: 'https://api.perplexity.ai',
-    defaultModel: 'sonar',
-    models: ['sonar', 'sonar-pro'],
+    id: 'perplexity', label: 'Perplexity', kind: 'perplexity',
+    baseUrl: 'https://api.perplexity.ai/v1',
+    defaultModel: 'perplexity/sonar',
+    models: ['perplexity/sonar', 'perplexity/hydra-1-flash'],
     keyHint: 'pplx-…', keyUrl: 'https://www.perplexity.ai/settings/api',
-    citations: true
+    citations: true,
+    browserCors: 'allowed'
   },
   {
     id: 'openai-compatible', label: 'OpenAI-compatible', kind: 'openai', generic: true,
     baseUrl: '', defaultModel: '', models: [],
-    keyHint: 'optional for local servers', keyUrl: ''
+    keyHint: 'optional for local servers', keyUrl: '',
+    browserCors: 'depends',
+    browserCorsNote: 'Depends on the endpoint. A local server must allow the site origin.'
   }
 ];
 
@@ -183,12 +203,13 @@ export function endpointFor(entry) {
   const base = String(entry.baseUrl || provider.baseUrl || '').replace(/\/+$/, '');
   if (provider.kind === 'gemini') return `${base}/models/${encodeURIComponent(entry.model)}:generateContent`;
   if (provider.kind === 'anthropic') return `${base}/messages`;
+  if (provider.kind === 'perplexity') return `${base}/agent`;
   if (provider.kind === 'cohere') return `${base}/chat`;
   if (/\/chat\/completions$/.test(base)) return base;
   return `${base}/chat/completions`;
 }
 
-function buildRequestBody(entry, { system = '', messages = [], maxTokens = 0 } = {}) {
+export function buildRequestBody(entry, { system = '', messages = [], maxTokens = 0 } = {}) {
   const { provider } = entry;
   const chat = (messages || [])
     .filter((message) => message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string')
@@ -214,6 +235,14 @@ function buildRequestBody(entry, { system = '', messages = [], maxTokens = 0 } =
     if (system) body.system = system;
     return body;
   }
+  if (provider.kind === 'perplexity') {
+    // Perplexity's Agent API replaces the retired Sonar Chat Completions API.
+    const input = chat.map((message) => ({ type: 'message', role: message.role, content: message.content }));
+    const body = { model: entry.model, input, tools: [{ type: 'web_search' }], stream: false };
+    if (system) body.instructions = system;
+    if (maxTokens > 0) body.max_output_tokens = maxTokens;
+    return body;
+  }
   if (provider.kind === 'cohere') {
     const list = [];
     if (system) list.push({ role: 'system', content: system });
@@ -223,22 +252,32 @@ function buildRequestBody(entry, { system = '', messages = [], maxTokens = 0 } =
   const list = [];
   if (system) list.push({ role: 'system', content: system });
   for (const message of chat) list.push({ role: message.role, content: message.content });
-  return { model: entry.model, messages: list, stream: false };
+  const body = { model: entry.model, messages: list, stream: false };
+  // DeepSeek turns thinking on by default. Keep quick chat answers fast and cheap.
+  if (provider.id === 'deepseek') body.thinking = { type: 'disabled' };
+  return body;
 }
 
-function buildRequestHeaders(entry) {
+export function requestHeadersFor(entry) {
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   const { provider, key } = entry;
   if (provider.kind === 'gemini') {
     if (key) headers['x-goog-api-key'] = key;
   } else if (provider.kind === 'anthropic') {
     headers['x-api-key'] = key;
-    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-version'] = '2026-10-21';
     headers['anthropic-dangerous-direct-browser-access'] = 'true';
   } else if (key) {
     headers.Authorization = `Bearer ${key}`;
   }
   return headers;
+}
+
+// Header names a browser must ask about in a CORS preflight. Accept is safelisted.
+export function preflightHeaderNames(entry) {
+  return Object.keys(requestHeadersFor(entry))
+    .filter((name) => name.toLowerCase() !== 'accept')
+    .map((name) => name.toLowerCase());
 }
 
 function extractErrorMessage(data, rawText) {
@@ -297,6 +336,36 @@ function parseCohere(data) {
   return { text: text.trim(), usage };
 }
 
+function parsePerplexity(data) {
+  const output = data && Array.isArray(data.output) ? data.output : [];
+  const textParts = [];
+  for (const item of output) {
+    if (!item || item.type !== 'message' || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (part && part.type === 'output_text' && typeof part.text === 'string') textParts.push(part.text);
+      else if (part && typeof part.text === 'string' && !part.type) textParts.push(part.text);
+    }
+  }
+  const rawUsage = data && data.usage ? data.usage : {};
+  const usage = {
+    inputTokens: Number.isFinite(rawUsage.input_tokens) ? rawUsage.input_tokens : (Number.isFinite(rawUsage.prompt_tokens) ? rawUsage.prompt_tokens : null),
+    outputTokens: Number.isFinite(rawUsage.output_tokens) ? rawUsage.output_tokens : (Number.isFinite(rawUsage.completion_tokens) ? rawUsage.completion_tokens : null)
+  };
+  const sources = [];
+  for (const item of output) {
+    if (!item || item.type !== 'search_results' || !Array.isArray(item.results)) continue;
+    for (const result of item.results) {
+      if (!result || typeof result.url !== 'string' || !/^https?:\/\//i.test(result.url)) continue;
+      if (sources.some((source) => source.url === result.url) || sources.length >= 5) continue;
+      sources.push({ title: typeof result.title === 'string' && result.title.trim() ? result.title.trim() : result.url, url: result.url });
+    }
+  }
+  const status = data && typeof data.status === 'string' ? data.status : '';
+  const error = data && data.error;
+  const errorMessage = error && typeof error === 'object' && typeof error.message === 'string' ? error.message : (typeof error === 'string' ? error : '');
+  return { text: textParts.join('').trim(), usage, sources, status, errorMessage };
+}
+
 function parseOpenAi(data, provider) {
   const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
   const message = choice && choice.message ? choice.message : null;
@@ -333,6 +402,7 @@ function parseProviderReply(entry, data) {
   const { provider } = entry;
   if (provider.kind === 'gemini') return parseGemini(data);
   if (provider.kind === 'anthropic') return parseAnthropic(data);
+  if (provider.kind === 'perplexity') return parsePerplexity(data);
   if (provider.kind === 'cohere') return parseCohere(data);
   return parseOpenAi(data, provider);
 }
@@ -343,7 +413,7 @@ export async function callProvider(entry, { system = '', messages = [], fetchImp
   const label = provider.label;
   const fail = (message, options = {}) => new ProviderError(message, { providerId, providerLabel: label, ...options });
   const url = endpointFor(entry);
-  const headers = buildRequestHeaders(entry);
+  const headers = requestHeadersFor(entry);
   const body = buildRequestBody(entry, { system, messages, maxTokens });
 
   let response;
@@ -373,12 +443,17 @@ export async function callProvider(entry, { system = '', messages = [], fetchImp
     const code = status === 401 || status === 403 ? 'auth'
       : status === 429 ? 'rate_limit'
         : status === 404 ? 'model'
-          : status >= 500 ? 'server' : 'http';
+          : status === 400 && /\bmodel\b/i.test(detail) ? 'model'
+            : status >= 500 ? 'server' : 'http';
     throw fail(`${label} returned HTTP ${status}${detail ? `: ${detail}` : ''}.`, { code, status, detail, retryable: code === 'rate_limit' || code === 'server' });
   }
   if (!data || typeof data !== 'object') throw fail(`${label} returned a reply that was not JSON.`, { code: 'bad_response' });
 
   const parsed = parseProviderReply(entry, data);
+  // Perplexity can return HTTP 200 with status "failed" or "cancelled".
+  if (parsed.status === 'failed' || parsed.status === 'cancelled') {
+    throw fail(`${label} ${parsed.status}${parsed.errorMessage ? `: ${parsed.errorMessage}` : ''}.`, { code: 'server' });
+  }
   if (parsed.blocked) throw fail(`${label} blocked the reply.`, { code: 'blocked' });
   if (!parsed.text) throw fail(`${label} returned an empty reply.`, { code: 'empty' });
   const model = data.model && typeof data.model === 'string' ? data.model : entry.model;
@@ -393,7 +468,16 @@ export async function callProvider(entry, { system = '', messages = [], fetchImp
   };
 }
 
-export const CORS_EXPLANATION = 'CORS is a browser rule: a website may only call another website directly when that other site allows it. Nerdvark is static, so it has no server to make the call for you. Most providers on the list allow browser calls; a custom endpoint may not.';
+export const CORS_EXPLANATION = 'CORS is a browser rule: a website may only call another website directly when that other site allows it. Nerdvark is static, so it has no server to make the call for you. All 12 built-in providers allow browser calls from nerdvark.com (checked 23 December 2026). A custom endpoint may not.';
+
+function networkHint(provider) {
+  const label = (provider && provider.label) || 'The provider';
+  let step;
+  if (provider && provider.generic) step = 'Check that your custom endpoint allows browser calls (CORS) from this site. If it does not, use a built-in provider instead.';
+  else if (provider && provider.hiddenAuthErrors) step = `${label} sometimes hides a key error from browser pages, so it looks like a network error. Press Test in Settings → Keys and paste the key again if needed.`;
+  else step = 'If your key is new or was changed, press Test in Settings → Keys to check it.';
+  return `${CORS_EXPLANATION} Next step: ${step} Then check your internet connection, or keep using the free library and web lookups.`;
+}
 
 export function describeProviderError(error, provider = null) {
   const label = (error && error.providerLabel) || (provider && provider.label) || 'The provider';
@@ -403,10 +487,16 @@ export function describeProviderError(error, provider = null) {
       code,
       cors: true,
       error: `The browser could not reach ${label}.`,
-      hint: `${CORS_EXPLANATION} Next step: try a built-in provider (Gemini, Groq, OpenRouter, Anthropic, OpenAI, Mistral and the other built-ins allow browser calls), check your internet connection, or keep using the free library and web lookups.`
+      hint: networkHint(provider)
     };
   }
-  if (code === 'auth') return { code, cors: false, error: error.message || `${label} rejected the key.`, hint: 'Open Settings → Keys, paste the whole key again, and press Test. Check that the key is active and allowed for this API.' };
+  if (code === 'auth') {
+    const message = error.message || `${label} rejected the key.`;
+    if (/CORS requests are not allowed for this Organization/i.test(message)) {
+      return { code, cors: false, error: message, hint: 'This Anthropic organization blocks browser calls (for example, with zero data retention or a customer-managed key). Use a key from another provider, or ask an organization admin about these settings.' };
+    }
+    return { code, cors: false, error: message, hint: 'Open Settings → Keys, paste the whole key again, and press Test. Check that the key is active and allowed for this API.' };
+  }
   if (code === 'rate_limit') return { code, cors: false, error: error.message || `${label} rate-limited the request.`, hint: 'Wait a moment and try again, or add a backup provider in Settings → Keys.' };
   if (code === 'model') return { code, cors: false, error: error.message || `${label} did not find that model.`, hint: 'Pick another model on this provider’s card in Settings → Keys, or type a valid model ID.' };
   if (code === 'server') return { code, cors: false, error: error.message || `${label} had a server problem.`, hint: 'Try again in a moment, or let Nerdvark try your next provider.' };

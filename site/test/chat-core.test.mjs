@@ -359,3 +359,22 @@ test('chat-core works with a real lookup result shape and keeps the fetched date
   assert.match(result.text, /English mathematician/);
   assert.equal(result.meta.source.label, 'Wikipedia');
 });
+
+test('chat-core returns instant answers through the lookup step with no network', async () => {
+  const fetchImpl = makeFetch([]);
+  const { runLookup } = await import('../src/lookup.js');
+  const result = await answerQuestion('What is 15% of 80?', {
+    library, prices, settings: { voice: 'normal' }, keys: {},
+    lookup: (question, options) => runLookup(question, { ...options, fetchImpl }),
+    now: () => new Date(2026, 11, 23, 14, 5, 0)
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.step, 'lookup');
+  assert.equal(result.lookupType, 'instant');
+  assert.equal(result.text, '15% of 80 is 12.');
+  assert.equal(result.source.label, 'Nerdvark calculator');
+  assert.equal(result.source.url, '');
+  assert.equal(result.cached, false);
+  assert.equal(result.meta.lookupType, 'instant');
+  assert.equal(fetchImpl.calls.length, 0);
+});

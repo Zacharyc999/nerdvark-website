@@ -1,20 +1,22 @@
 {
   "checkedOn": "2026-12-23",
-  "source": "Public provider list prices, rounded to US dollars per million tokens [input, output]. Estimates only; check your provider dashboard for real billing.",
+  "source": "Public provider list prices, rounded to US dollars per million tokens [input, output]. Estimates only; tool or search fees and peak/off-peak pricing are not included. Check your provider dashboard for real billing.",
   "maxAgeDays": 90,
   "models": {
     "gemini": {
       "gemini-3.5-flash-lite": [0.30, 2.50],
-      "gemini-3.1-flash-lite": [0.25, 1.50],
-      "gemini-2.5-flash-lite": [0.10, 0.40]
+      "gemini-3.8-flash": [0.75, 3.75]
     },
     "groq": {
-      "openai/gpt-oss-20b": [0.10, 0.50],
-      "openai/gpt-oss-120b": [0.15, 0.75]
+      "openai/gpt-oss-20b": [0.17, 0.36],
+      "openai/gpt-oss-120b": [0.33, 0.71],
+      "qwen/qwen3.8-27b": [0.80, 4.00]
     },
     "anthropic": {
+      "claude-sonnet-5-6": [2, 10],
       "claude-sonnet-5-5": [2, 10],
       "claude-haiku-5-5": [0.10, 0.50],
+      "claude-opus-5-6": [4, 20],
       "claude-opus-5-5": [4, 20],
       "claude-fable-5-2": [8, 40]
     },
@@ -25,33 +27,38 @@
       "gpt-6-luna": [0.10, 0.50]
     },
     "mistral": {
-      "mistral-small-latest": [0.20, 0.60],
-      "mistral-medium-latest": [0.40, 2.00],
-      "mistral-large-latest": [2.00, 6.00]
+      "mistral-small-latest": [0.15, 0.60],
+      "mistral-5-flash": [0.21, 0.60],
+      "mistral-5-nano": [0.105, 0.30],
+      "mistral-large-latest": [0.70, 2.10]
     },
     "deepseek": {
-      "deepseek-chat": [0.27, 1.10],
-      "deepseek-reasoner": [0.55, 2.19]
+      "deepseek-flash": [0.30, 1.20],
+      "deepseek-v4-pro": [1.32, 3.96]
     },
     "xai": {
-      "grok-4": [3.00, 15.00],
-      "grok-3-mini": [0.30, 0.50]
+      "grok-4.3": [1.25, 2.50],
+      "grok-4.5": [2.00, 6.00],
+      "grok-4.6": [2.00, 6.00],
+      "grok-4.7": [2.00, 6.00]
     },
     "together": {
-      "meta-llama/Llama-3.3-70B-Instruct-Turbo": [0.88, 0.88],
-      "Qwen/Qwen2.5-72B-Instruct-Turbo": [1.20, 1.20]
+      "zai-org/GLM-5.3-Flash": [0.15, 0.50],
+      "Qwen/Qwen3.5-9B": [0.17, 0.25],
+      "meta-models/Muse-Glimmer-30B": [0.35, 1.50],
+      "MiniMaxAI/MiniMax-M3.1-Flash": [0.15, 0.60]
     },
     "cerebras": {
-      "llama-3.3-70b": [0.85, 1.20],
-      "gpt-oss-120b": [0.35, 0.75]
+      "gpt-oss-120b": [0.35, 0.75],
+      "qwen-3.8-27b": [0.99, 1.49]
     },
     "cohere": {
       "command-a-03-2025": [2.50, 10.00],
       "command-r7b-12-2024": [0.0375, 0.15]
     },
     "perplexity": {
-      "sonar": [1.00, 1.00],
-      "sonar-pro": [3.00, 15.00]
+      "perplexity/sonar": [0.25, 2.50],
+      "perplexity/hydra-1-flash": [0.15, 0.50]
     }
   }
 }

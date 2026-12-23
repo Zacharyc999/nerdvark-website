@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSite } from '../scripts/build-site.mjs';
+import { matchLibrary } from '../src/chat-core.js';
 import {
   SITE_ORIGIN,
   buildAnswerLibrary,
@@ -41,11 +42,11 @@ const paragraphsFromHtml = (html) => [...html.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?
 
 const countMatches = (text, pattern) => (text.match(pattern) || []).length;
 
-test('answer library builds 27 unique question pages: 10 quick answers, 5 FAQs and 12 provider guides', async () => {
+test('answer library builds 75 unique question pages: 58 quick answers, 5 FAQs and 12 provider guides', async () => {
   const content = await loadLibraryContent(SITE_ROOT);
   const library = buildAnswerLibrary(content);
-  assert.equal(library.pages.length, 27, '10 free answers + 5 FAQs + 12 remaining provider guides');
-  assert.equal(library.groups.answers.length, 10);
+  assert.equal(library.pages.length, 75, '58 free answers + 5 FAQs + 12 remaining provider guides');
+  assert.equal(library.groups.answers.length, 58);
   assert.equal(library.groups.faq.length, 5);
   assert.equal(library.groups.keys.length, 12);
 
@@ -76,13 +77,54 @@ test('answer library builds 27 unique question pages: 10 quick answers, 5 FAQs a
 
   // Every page also has searchable static chat data in library.json.
   const data = buildLibraryJson(content);
-  assert.equal(data.entries.length, 27);
+  assert.equal(data.entries.length, 75);
   assert.deepEqual(data.entries.map((entry) => entry.id), slugs);
   for (const entry of data.entries) {
     assert.ok(entry.question && entry.answer && entry.answer.length > 60, `${entry.id} has an answer for the chat`);
     assert.ok(Array.isArray(entry.related));
   }
   assert.equal(data.entries.some((entry) => /freebuff|hub\.nerdvark/i.test(`${entry.id} ${entry.answer}`)), false, 'no Freebuff or Hub copy remains');
+});
+
+test('free library matches common questions to the new static answers and leaves other layers alone', async () => {
+  const content = await loadLibraryContent(SITE_ROOT);
+  const data = buildLibraryJson(content);
+  const cases = [
+    ['How many ounces are in a cup?', 'ounces-in-a-cup'],
+    ['how many oz in a cup', 'ounces-in-a-cup'],
+    ['how many cups in a quart', 'cups-in-a-quart'],
+    ['how many tablespoons in a cup', 'tablespoons-in-a-cup'],
+    ['how many grams in an ounce', 'grams-in-an-ounce'],
+    ['how many steps in a mile', 'steps-in-a-mile'],
+    ['how many hours of sleep do i need', 'hours-of-sleep-needed'],
+    ['how to take a screenshot on windows', 'screenshot-windows'],
+    ['how to take a screenshot on iphone', 'screenshot-iphone'],
+    ['how to clear my browser cache', 'clear-browser-cache'],
+    ['how long to boil eggs', 'boil-eggs'],
+    ['how to tie a tie', 'tie-a-tie'],
+    ['how to make a budget', 'make-a-budget'],
+    ['what is the difference between affect and effect', 'affect-vs-effect'],
+    ['when do I use “its” or “it’s”?', 'its-vs-its'],
+    ['its vs it’s', 'its-vs-its'],
+    ['what does api stand for', 'what-is-an-api'],
+    ['What is HTTPS?', 'what-is-https'],
+    ['what is a vpn', 'what-is-a-vpn'],
+    ['what is phishing', 'what-is-phishing'],
+    ['what is machine learning', 'what-is-machine-learning'],
+    ['what is 5G?', 'what-is-5g'],
+    ['why is the sky blue', 'why-is-the-sky-blue'],
+    ['how much water should i drink', 'water-per-day']
+  ];
+  for (const [question, expected] of cases) {
+    const hit = matchLibrary(question, data);
+    assert.ok(hit, `library answers: ${question}`);
+    assert.equal(hit.libraryId, expected, `library answer for: ${question}`);
+  }
+  // These must fall through to the instant layer or the general lookup, not the library.
+  for (const question of ['how many days until christmas', '10 km to miles', 'convert 100 f to c', 'What is the capital of France?', 'Write a haiku about databases', '100 USD to EUR']) {
+    const hit = matchLibrary(question, data);
+    assert.equal(hit && hit.libraryId, null, `library leaves this for another layer: ${question}`);
+  }
 });
 
 test('answer pages have unique metadata, one h1, real domain tags, related links, module app and an Ask handoff', async () => {

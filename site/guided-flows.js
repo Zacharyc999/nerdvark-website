@@ -73,7 +73,7 @@
             next: 'test'
           },
           test: {
-            text: 'Press Test next to the key field. Nerdvark sends one tiny request straight from your browser to the provider and shows a plain message. If the provider blocks browser calls, you can still press Save without testing.',
+            text: 'Press Test next to the key field. Nerdvark sends one tiny request straight from your browser to the provider and shows a plain message. You can also press Save without testing.',
             next: 'save'
           },
           save: {
@@ -91,15 +91,15 @@
         start: 'ask',
         steps: {
           ask: {
-            text: 'Open the chat with the round lime button and type a question that has a clear public source, for example “weather in Paris”, “20 USD to EUR”, “who is Ada Lovelace” or “npm package react”.',
+            text: 'Open the chat with the round lime button and type a question. Try “what is 15% of 80”, “10 km to miles”, “weather in Paris”, “20 USD to EUR” or “who is Ada Lovelace”.',
             next: 'router'
           },
           router: {
-            text: 'The lookup router reads the question type and picks one source: Open-Meteo for weather, Frankfurter for currency, Open Library for books, npm or GitHub for code basics, Wikidata for facts and numbers, Wikipedia for general facts, and DuckDuckGo Instant Answer as a fallback.',
+            text: 'The lookup layer first works out simple math, percentages, unit conversions and date questions on your device, with no network call. Other questions go to the lookup router, which picks one source: Open-Meteo for weather, Frankfurter for currency, Open Library for books, npm or GitHub for code basics, Wikidata for facts and numbers, Wikipedia for general facts, and DuckDuckGo Instant Answer as a fallback.',
             next: 'source'
           },
           source: {
-            text: 'Read the source line under the reply. It shows the source name, a link and the date it was fetched. Repeats are cached in your browser for a while.',
+            text: 'Read the receipt under the reply. Web lookups show the source name, a link and the date it was fetched; instant answers say “worked out on this device”. Repeats of web lookups are cached in your browser for a while, but instant answers are never cached.',
             next: 'none'
           },
           none: {
