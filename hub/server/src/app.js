@@ -50,6 +50,17 @@ const RECOVERY_CODE_COUNT = 10;
 const MAX_PASSKEYS = 10;
 const MAX_QUESTION_CHARS = 1000;
 const MAX_LOCAL_REPLY_CHARS = 12000;
+const SAFE_ORIGIN_PATTERN = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i;
+
+// A 403 here usually means the saved Hub address does not match the address
+// the page was opened at. Name both origins so the fix is clear.
+function crossOriginMessage(configOrigin, origin) {
+  const pageOrigin = typeof origin === 'string' && origin.length <= 200 && SAFE_ORIGIN_PATTERN.test(origin) ? origin : '';
+  if (pageOrigin && pageOrigin !== configOrigin) {
+    return `Cross-origin requests are not allowed. This Hub is set to ${configOrigin}, but the request came from ${pageOrigin}. Open ${configOrigin} in your browser, or change the Hub address in the Nerdvark Hub app to ${pageOrigin} and reload the page.`;
+  }
+  return `Cross-origin requests are not allowed. This Hub only accepts changes from ${configOrigin}. Open ${configOrigin} and try again.`;
+}
 
 const sanitizeLocalReply = (raw) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -589,7 +600,7 @@ export function buildApp(options = {}) {
       const crossOrigin = (origin && origin !== config.origin)
         || (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none');
       if (crossOrigin) {
-        reply.code(403).send({ error: 'Cross-origin requests are not allowed.', code: 'bad_origin' });
+        reply.code(403).send({ error: crossOriginMessage(config.origin, origin), code: 'bad_origin' });
         return reply;
       }
     }

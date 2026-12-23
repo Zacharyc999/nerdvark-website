@@ -1,3 +1,5 @@
+const HUB_ADDRESS_HINT = 'Check the Hub address: it must be the address you use to open the Hub, not another site.';
+
 export async function checkHealth({ url, fetchImpl = fetch, timeoutMs = 3000, headers = {} }) {
   if (!url) return { ok: false, status: 0, error: 'No health address.' };
   const controller = new AbortController();
@@ -16,10 +18,11 @@ export async function checkHealth({ url, fetchImpl = fetch, timeoutMs = 3000, he
       body = null;
     }
     if (!response.ok) {
-      return { ok: false, status: response.status, error: `Health check returned HTTP ${response.status}.` };
+      const notHub = body === null ? ` That address did not return a Hub health reply. ${HUB_ADDRESS_HINT}` : '';
+      return { ok: false, status: response.status, error: `Health check returned HTTP ${response.status}.${notHub}` };
     }
     if (!body || body.ok !== true) {
-      return { ok: false, status: response.status, error: 'Health check returned an unexpected reply.' };
+      return { ok: false, status: response.status, error: `Health check returned an unexpected reply. ${HUB_ADDRESS_HINT}` };
     }
     return { ok: true, status: response.status, body };
   } catch (error) {

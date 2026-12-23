@@ -124,7 +124,7 @@ Pages use only same-origin scripts and styles (strict CSP, no inline scripts), r
 
 ## API summary
 
-All `/api` POST bodies are JSON (max 64 KB). Browser state changes are rejected when `Origin` or `Sec-Fetch-Site` says cross-origin. Connector routes use an `Authorization: Bearer <device token>` header instead of cookies.
+All `/api` POST bodies are JSON (max 64 KB). Browser state changes are rejected when `Origin` or `Sec-Fetch-Site` says cross-origin; the 403 `bad_origin` message names the configured `HUB_ORIGIN` and the page origin so a wrong Hub address is easy to spot. Connector routes use an `Authorization: Bearer <device token>` header instead of cookies.
 
 | Route | Auth | Notes |
 | --- | --- | --- |

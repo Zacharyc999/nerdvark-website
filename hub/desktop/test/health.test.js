@@ -23,9 +23,11 @@ test('checkHealth accepts an HTTP 200 JSON reply with ok true', async () => {
 test('checkHealth rejects error statuses, wrong bodies and bad JSON', async () => {
   const cases = [
     { response: { ok: false, status: 503, json: async () => ({ ok: true }) }, pattern: /HTTP 503/ },
+    // An HTML 404 page (for example the main website at the Hub address) is not a Hub reply.
+    { response: { ok: false, status: 404, json: async () => { throw new Error('html'); } }, pattern: /HTTP 404\..*Hub address/ },
     { response: { ok: true, status: 200, json: async () => ({ ok: false }) }, pattern: /unexpected/i },
     { response: { ok: true, status: 200, json: async () => null }, pattern: /unexpected/i },
-    { response: { ok: true, status: 200, json: async () => { throw new Error('bad json'); } }, pattern: /unexpected/i }
+    { response: { ok: true, status: 200, json: async () => { throw new Error('bad json'); } }, pattern: /unexpected.*Hub address/i }
   ];
   for (const item of cases) {
     const result = await checkHealth({ url: 'https://hub.example.org/healthz', fetchImpl: async () => item.response });

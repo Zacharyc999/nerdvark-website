@@ -21,6 +21,11 @@ test('cross-origin state changes are blocked, while same-origin and non-browser 
   });
   assert.equal(evilOrigin.statusCode, 403);
   assert.equal(evilOrigin.json().code, 'bad_origin');
+  // The message names both origins so a wrong Hub address is easy to fix.
+  assert.match(evilOrigin.json().error, /^Cross-origin requests are not allowed\./);
+  assert.match(evilOrigin.json().error, /set to http:\/\/localhost:8787/);
+  assert.match(evilOrigin.json().error, /came from https:\/\/evil\.example/);
+  assert.match(evilOrigin.json().error, /Hub address/);
 
   const crossSite = await app.inject({
     method: 'POST',
@@ -29,6 +34,9 @@ test('cross-origin state changes are blocked, while same-origin and non-browser 
     payload: { username: 'alice' }
   });
   assert.equal(crossSite.statusCode, 403);
+  assert.equal(crossSite.json().code, 'bad_origin');
+  assert.match(crossSite.json().error, /only accepts changes from http:\/\/localhost:8787/);
+
   const sameSite = await app.inject({
     method: 'POST',
     url: '/api/auth/register/options',

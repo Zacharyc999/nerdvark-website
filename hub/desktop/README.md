@@ -21,7 +21,7 @@ only to `127.0.0.1:8787`, and connects it to the internet through a named Cloudf
   the installed copy. Setup stops the running app (a clean quit, then a forced stop if it does not
   exit), uninstalls the old version, removes the old files, installs the new version in the same
   folder and keeps `%APPDATA%\Nerdvark Hub`. The status window and the tray tooltip show the
-  installed version (for example `Version 0.1.2` and `Nerdvark Hub 0.1.2: Online`).
+  installed version (for example `Version 0.1.3` and `Nerdvark Hub 0.1.3: Online`).
 
 ## Data and install locations
 
@@ -70,7 +70,7 @@ that names the missing secret. Nothing is uploaded to the public repository.
    paste the fine-grained token. Do not use an environment secret and do not put the token in a file.
 4. Run the **Hub Desktop (Windows)** workflow (push a change under `hub/desktop/`, or use **Actions**
    → **Hub Desktop (Windows)** → **Run workflow**). After all Windows checks pass, the last step
-   publishes `Nerdvark-Hub-Setup-0.1.2.exe` to a release tagged `hub-desktop-v0.1.2` in
+   publishes `Nerdvark-Hub-Setup-0.1.3.exe` to a release tagged `hub-desktop-v0.1.3` in
    `Zacharyc999/nerdvark-hub-desktop-releases`. If the private repository is empty, this step first
    adds an initial `README.md` commit so GitHub can create the release.
 5. Download the installer from that private repository's **Releases** page while signed in as Zach.
@@ -153,7 +153,7 @@ app runs on the PC; that is expected.
 
 ### Part D — Install and connect the app
 
-1. Run `Nerdvark-Hub-Setup-0.1.2.exe` from the private release. The installer is unsigned, so
+1. Run `Nerdvark-Hub-Setup-0.1.3.exe` from the private release. The installer is unsigned, so
    Windows SmartScreen may say **Windows protected your PC**: choose **More info** → **Run anyway**,
    but only for the file from the private release repository.
 2. The installer is per-user and needs no administrator password. It installs under
@@ -167,8 +167,8 @@ app runs on the PC; that is expected.
    - **Cloudflare Tunnel token:** paste the token from Part C.
    - Click **Save settings**. Saving restarts the Hub and tunnel.
 5. Wait up to about 20 seconds. The badges should change to **Healthy** (Hub) and **Online**
-   (Tunnel). The tray tooltip and first menu line show `Nerdvark Hub 0.1.2: Online` (the
-   installed version then the status). The status window top bar shows `Version 0.1.2`. **Tunnel** shows
+   (Tunnel). The tray tooltip and first menu line show `Nerdvark Hub 0.1.3: Online` (the
+   installed version then the status). The status window top bar shows `Version 0.1.3`. **Tunnel** shows
    **Checking** while it verifies `https://hub.nerdvark.com/healthz`; **Not set** means no token is
    saved yet.
 6. Close the window with the X if you like: the app keeps running in the notification area (tray).
@@ -181,8 +181,14 @@ replace it. To change the Hub address later, see **Changing the Hub address late
 
 ### Changing the Hub address later
 
-The Hub address field is always editable in the status window. If the app saved the wrong address
-(for example `https://www.nerdvark.com` instead of `https://hub.nerdvark.com`), change it like this:
+The Hub address field is always editable in the status window. A wrong Hub address shows up as
+**Cross-origin requests are not allowed.** when you sign in, create an account or change settings.
+For example, if the app saved `https://www.nerdvark.com` (the website) but you open the Hub at
+`https://hub.nerdvark.com`, the Hub rejects every form because the page address does not match the
+saved address. The public health check also fails, because `<wrong address>/healthz` is not a Hub,
+so Tunnel shows **Offline** with a message to check the Hub address. Owner-only access is not the
+cause: the signup page is public, and the Hub accepts the owner setup code only while no owner
+exists. Change a wrong Hub address like this:
 
 1. Open **Nerdvark Hub** from the tray or Start Menu. The saved address is in **Cloudflare Tunnel and
    address**.
@@ -210,10 +216,10 @@ check it for updates without a token. The app stores no GitHub token for updates
 in-app update check. To update, download the new installer from the private repository's
 **Releases** page while signed in as Zach.
 
-The current release is tag `hub-desktop-v0.1.2` with file `Nerdvark-Hub-Setup-0.1.2.exe`. Do these
+The current release is tag `hub-desktop-v0.1.3` with file `Nerdvark-Hub-Setup-0.1.3.exe`. Do these
 steps for every update:
 
-1. Run the new `Nerdvark-Hub-Setup-<version>.exe` (for example `Nerdvark-Hub-Setup-0.1.2.exe`). It
+1. Run the new `Nerdvark-Hub-Setup-<version>.exe` (for example `Nerdvark-Hub-Setup-0.1.3.exe`). It
    does not matter whether Nerdvark Hub is open, hidden in the tray, or closed. The installer is
    unsigned, so SmartScreen may say **Windows protected your PC**: choose **More info** → **Run
    anyway**, only for the file from the private release repository.
@@ -233,8 +239,8 @@ steps for every update:
    It does not ask for an administrator password.
 5. On the last page, leave **Run Nerdvark Hub** checked and click **Finish** to start the new
    version, or start it from the Start Menu.
-6. Check the version: the top bar of the status window shows **Version 0.1.2** (or the new
-   version), and the tray tooltip and first tray menu line show `Nerdvark Hub 0.1.2: ...`.
+6. Check the version: the top bar of the status window shows **Version 0.1.3** (or the new
+   version), and the tray tooltip and first tray menu line show `Nerdvark Hub 0.1.3: ...`.
 7. Check that Hub shows **Healthy**, Tunnel shows **Online**, and the Hub address, tunnel token,
    GitHub token, owner account, database and backups are still there. They live in
    `%APPDATA%\Nerdvark Hub`, which setup keeps untouched.
@@ -245,7 +251,7 @@ first version that closes cleanly when setup asks is 0.1.2, so every later updat
 from the tray first and only force-stops leftovers.
 
 If a previous update left old files behind (for example a half-replaced 0.1.1 install), installing
-0.1.2 over it cleans the whole install folder first, so the stale files are removed.
+0.1.2 or newer over it cleans the whole install folder first, so the stale files are removed.
 
 ### Part E — Create the owner account
 
@@ -379,14 +385,13 @@ during the cutover, and the live Freebuff site is not changed. **Until the custo
 
 ## Using the app day to day
 
-- **Status window:** the installed version badge in the top bar (**Version 0.1.2**), badges for Hub
+- **Status window:** the installed version badge in the top bar (**Version 0.1.3**), badges for Hub
   and Tunnel, public address with **Open Hub** / **Copy address**,
   **Site Updates** and **Open in browser** buttons, current activity line, owner setup panel only
   while pending, Cloudflare address/tunnel form, **GitHub token for site updates** panel with
   **Save token** / **Remove token**, **Backup now** with backup and data folder paths, and the Start
   with Windows checkbox with limits.
-- **Tray menu:** disabled status line with the version (`Nerdvark Hub 0.1.2: Online`, `Nerdvark Hub 0.1.2: Tunnel offline`, `Nerdvark Hub 0.1.2: Setup needed`),
-  or `Setup needed`), **Open Nerdvark Hub**, **Open Hub**, **Site Updates**, **Open Site Updates in
+- **Tray menu:** disabled status line with the version (`Nerdvark Hub 0.1.3: Online`, `Nerdvark Hub 0.1.3: Tunnel offline`, `Nerdvark Hub 0.1.3: Setup needed`), **Open Nerdvark Hub**, **Open Hub**, **Site Updates**, **Open Site Updates in
   browser**, **Copy address**, **Backup now**, **Start with Windows** checkbox, and **Quit**. Clicking
   the tray icon opens the window. **Site Updates** opens the Hub admin page in a locked app window;
   links to other sites open in the default browser, and **Open in browser** is always available.
@@ -435,6 +440,11 @@ which side is failing.
 | Hub **Healthy**, Tunnel **Not set** | No tunnel token is saved. | Paste the token from Part C and **Save settings**. |
 | Hub **Healthy**, Tunnel **Checking** | The app is waiting for the first public health reply. | Wait 15–20 seconds after saving or waking the PC. |
 | Hub **Healthy**, Tunnel **Offline** / **Retrying** | The Hub is fine locally, but the public URL is not answering. | Check the tunnel log and the checks below. |
+| Hub **Healthy**, Tunnel **Offline** with a message that the address did not return a Hub health reply | The Hub address is not the Hub's own address (for example it is the main website). | Set **Hub address** in the status window to the address where the Hub page opens (for example `https://hub.nerdvark.com`) and click **Save settings**. |
+
+If a sign-in, signup or settings change says **Cross-origin requests are not allowed.**, the saved Hub
+address does not match the address in the browser bar. Open the **Public address** shown in the app,
+or change **Hub address** to the address you use, as in **Changing the Hub address later**.
 | Hub **Stopped** / **Restarting**, Tunnel not online | The Hub child is not healthy. | Check `logs\hub.log` for `Hub failed to start`, port 8787 in use, or missing files. Close whatever uses 8787, or reinstall/repair the app. |
 | **Setup needed** | No Hub address is saved. | Fill in the Hub address and token, then save. |
 
@@ -541,7 +551,8 @@ backups to anyone.
   restarted without the code.
 - **Health:** Hub `http://127.0.0.1:8787/healthz` is checked every 5 seconds; public
   `<Hub address>/healthz` every 15 seconds (6 second timeout). The public check requires HTTP 200
-  JSON with `ok: true` and refuses redirects.
+  JSON with `ok: true` and refuses redirects. When the reply is not Hub JSON (for example an HTML
+  404 page from the main website at that address), the error says to check the Hub address.
 - **Logs:** child stdout/stderr are copied to size-capped log files with tunnel token, GitHub token
   and owner code redaction. Tokens are never passed on a command line, and the owner code is never
   logged or written to `settings.json`.
@@ -664,6 +675,10 @@ Run in this Linux VM on December 22-23, 2026:
 - In Chromium with a fake bridge, the real `status.html`/`status.js` showed `Version 0.1.2` in the
   top bar and kept the address-change flow working (hint, in-window confirm, cancel, wrong token,
   confirm) with no console or page errors.
+- The Hub's cross-origin 403 message names the configured origin and the page origin, and points to
+  the Hub address setting; tests cover a mismatched browser origin and a cross-site request without
+  an origin header. The desktop health check adds a hint to check the Hub address when
+  `<address>/healthz` returns a non-JSON page (for example the website's 404).
 - Hub tests pass (60, including 7 Site Updates tests for owner gate, passkey re-check, allowlist,
   zip handling, size/file limits, GitHub mock commit/build/branch-move, rollback and plain errors).
   Site build tests pass (3), Worker tests pass (5), `npm run build` produces the 15 expected files
