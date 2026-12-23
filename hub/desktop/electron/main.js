@@ -78,6 +78,7 @@ const cloudflaredExe = app.isPackaged
   : (process.env.NERDVARK_CLOUDFLARED_EXE || path.join(desktopDir, 'runtime', 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared'));
 
 let tray = null;
+let trayTooltip = '';
 let statusWindow = null;
 let siteUpdatesWindow = null;
 let store = null;
@@ -351,6 +352,7 @@ function updateTrayMenu() {
   const snapshot = buildSnapshot();
   const statusLine = snapshot.overall;
   const title = trayTitle({ appName: APP_NAME, version: APP_VERSION, status: statusLine });
+  trayTooltip = title;
   tray.setToolTip(title);
   const template = [
     { label: title, enabled: false },
@@ -976,7 +978,7 @@ if (!app.requestSingleInstanceLock()) {
           getStatusWindow: () => statusWindow,
           getSnapshot: buildSnapshot,
           getTrayLabels: () => currentTrayLabels,
-          getTrayTooltip: () => (tray ? tray.getToolTip() : ''),
+          getTrayTooltip: () => trayTooltip,
           appVersion: APP_VERSION,
           packageVersion,
           getHubInfo: () => {
