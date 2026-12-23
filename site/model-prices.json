@@ -1,6 +1,6 @@
 {
-  "checkedOn": "2026-12-22",
-  "source": "Public provider list prices, rounded to US dollars per million tokens. Estimates only; check your provider dashboard for real billing.",
+  "checkedOn": "2026-12-23",
+  "source": "Public provider list prices, rounded to US dollars per million tokens [input, output]. Estimates only; check your provider dashboard for real billing.",
   "maxAgeDays": 90,
   "models": {
     "gemini": {
@@ -23,6 +23,35 @@
       "gpt-6.2-sol": [2, 10],
       "gpt-6.1-terra": [1, 5],
       "gpt-6-luna": [0.10, 0.50]
+    },
+    "mistral": {
+      "mistral-small-latest": [0.20, 0.60],
+      "mistral-medium-latest": [0.40, 2.00],
+      "mistral-large-latest": [2.00, 6.00]
+    },
+    "deepseek": {
+      "deepseek-chat": [0.27, 1.10],
+      "deepseek-reasoner": [0.55, 2.19]
+    },
+    "xai": {
+      "grok-4": [3.00, 15.00],
+      "grok-3-mini": [0.30, 0.50]
+    },
+    "together": {
+      "meta-llama/Llama-3.3-70B-Instruct-Turbo": [0.88, 0.88],
+      "Qwen/Qwen2.5-72B-Instruct-Turbo": [1.20, 1.20]
+    },
+    "cerebras": {
+      "llama-3.3-70b": [0.85, 1.20],
+      "gpt-oss-120b": [0.35, 0.75]
+    },
+    "cohere": {
+      "command-a-03-2025": [2.50, 10.00],
+      "command-r7b-12-2024": [0.0375, 0.15]
+    },
+    "perplexity": {
+      "sonar": [1.00, 1.00],
+      "sonar-pro": [3.00, 15.00]
     }
   }
 }

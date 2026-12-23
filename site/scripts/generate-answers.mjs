@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SITE_ORIGIN = 'https://nerdvark.com';
 export const SHARE_IMAGE = `${SITE_ORIGIN}/assets/share/nerdvark-share.png`;
+export const SITE_UPDATED = '2026-12-23';
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;',
@@ -87,18 +88,29 @@ const guideHtml = (guide, name) => {
   return `<section class="answer-section" aria-labelledby="provider-title"><h2 id="provider-title">${escapeHtml(guide.name || name)} key setup</h2>${blocks.join('\n')}</section>`;
 };
 
+const THEME_SCRIPT = `<script>
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('nerdvark.settings.v1') || '{}');
+        var t = s.theme || 'system';
+        var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        var r = document.documentElement;
+        r.dataset.theme = dark ? 'dark' : 'light';
+        r.dataset.accent = s.accent === 'contrast' ? 'contrast' : 'lime';
+        r.dataset.text = ['sm', 'md', 'lg'].indexOf(s.textSize) >= 0 ? s.textSize : 'md';
+        r.dataset.motion = s.reduceMotion ? 'reduce' : 'auto';
+      } catch (e) {}
+      document.documentElement.className = 'js';
+    })();
+  </script>`;
+
 export function renderPageShell({
   title,
   description,
   canonicalPath,
-  body,
-  lastmod = '2026-12-22',
-  includeChatScripts = false
+  body
 }) {
   const canonical = `${SITE_ORIGIN}${canonicalPath}`;
-  const scripts = includeChatScripts
-    ? `\n  <script src="/key-guides.js" defer></script>\n  <script src="/quick-answers.js" defer></script>\n  <script src="/guided-flows.js" defer></script>\n  <script src="/app.js" defer></script>`
-    : '';
   return `<!DOCTYPE html>
 <html lang="en" class="no-js">
 <head>
@@ -107,7 +119,6 @@ export function renderPageShell({
   <title>${escapeHtml(title)} — Nerdvark</title>
   <meta name="description" content="${escapeHtml(description)}">
   <meta name="theme-color" content="#f3eee2">
-  <meta name="color-scheme" content="light">
   <link rel="canonical" href="${escapeHtml(canonical)}">
   <meta property="og:site_name" content="Nerdvark">
   <meta property="og:title" content="${escapeHtml(title)} — Nerdvark">
@@ -125,10 +136,12 @@ export function renderPageShell({
   <meta name="twitter:image" content="${SHARE_IMAGE}">
   <meta name="twitter:image:alt" content="Nerdvark — Digs deeper. Shows its work.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
-  <script>document.documentElement.className = 'js';</script>
+  ${THEME_SCRIPT}
 </head>
-<body class="answers-body">
+<body class="answers-body has-chat-launcher">
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header is-scrolled">
     <div class="container header-inner">
@@ -136,12 +149,16 @@ export function renderPageShell({
         <span class="brand-word" aria-hidden="true">nerdvark</span>
         <span class="brand-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dig"></use></svg></span>
       </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="/answers/">Answers</a>
-        <a href="/#method">Method</a>
-        <a href="/safety/">Safety</a>
-        <a href="/?ask=${encodeURIComponent('What is Nerdvark?')}">Ask Nerdvark</a>
-      </nav>
+      <div class="nav-menu">
+        <nav class="nav-links" aria-label="Primary">
+          <a href="/#method">Method</a>
+          <a href="/answers/">Answers</a>
+          <a href="/safety/">Safety</a>
+        </nav>
+        <button class="nav-cta" type="button" data-chat-open>
+          Dig in <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"></use></svg>
+        </button>
+      </div>
     </div>
   </header>
   <main id="main" class="answers-main">
@@ -164,6 +181,7 @@ ${body}
           <a href="/answers/">Answers</a>
           <a href="/safety/">Safety</a>
           <a href="/#faq">Questions</a>
+          <button class="footer-link-btn" type="button" data-chat-open>Dig in</button>
         </nav>
       </div>
       <div class="footer-bottom">
@@ -172,15 +190,39 @@ ${body}
       </div>
     </div>
   </footer>
-  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
     <symbol id="i-dig" viewBox="0 0 24 24"><path d="M5.5 7.5 12 14l6.5-6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v11H9.5L4 20V5.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h15m-5.5-5.5L19 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  </svg>${scripts}
+    <symbol id="i-face" viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="31" fill="#d6ff3f"/>
+      <circle cx="32" cy="32" r="31" fill="none" stroke="#132018" stroke-width="2"/>
+      <path d="M24 18c1.5-4.5 5-6.5 8.5-4.5 3-3.5 8-2 9 2.5" fill="none" stroke="#132018" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="23" cy="32" r="8.5" fill="#fffdf7" stroke="#132018" stroke-width="2.5"/>
+      <circle cx="42" cy="32" r="8.5" fill="#fffdf7" stroke="#132018" stroke-width="2.5"/>
+      <path d="M31.5 32h2" fill="none" stroke="#132018" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="24.5" cy="33" r="2" fill="#132018"/>
+      <circle cx="40.5" cy="33" r="2" fill="#132018"/>
+      <path d="M27 45c3 3 7 3 10 0" fill="none" stroke="#132018" stroke-width="2.5" stroke-linecap="round"/>
+    </symbol>
+  </svg>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>
 `;
 }
+
+const guideAnswerText = (guide) => {
+  const parts = [];
+  if (guide.purpose) parts.push(guide.purpose);
+  if (guide.signup && guide.signup.text) parts.push(guide.signup.text);
+  if (guide.create && guide.create.text) parts.push(guide.create.text);
+  const looks = [guide.keyLooks && guide.keyLooks.example, guide.keyLooks && guide.keyLooks.text].filter(Boolean).join(' — ');
+  if (looks) parts.push(`What the key looks like: ${looks}`);
+  if (guide.plan) parts.push([guide.plan.free, guide.plan.limit].filter(Boolean).join(' '));
+  if (guide.paste && guide.paste.text) parts.push(guide.paste.text);
+  return parts.filter(Boolean).join('\n\n');
+};
 
 export function buildAnswerLibrary({ quick, flows, guides, faq }) {
   const quickEntries = Array.isArray(quick.entries) ? quick.entries : [];
@@ -204,8 +246,8 @@ export function buildAnswerLibrary({ quick, flows, guides, faq }) {
       links: Array.isArray(entry.links) ? entry.links : [],
       related: Array.isArray(entry.related) ? entry.related : [],
       flow: flowId ? flowMap[flowId] : null,
-      guide: entry.id === 'where-gemini-key' ? { name: 'Gemini', ...(guideProviders.gemini || {}) } : null,
-      updated: entry.updated || quick.updated || '2026-12-22'
+      guide: entry.id === 'where-gemini-key' ? { ...(guideProviders.gemini || {}), name: 'Gemini' } : null,
+      updated: entry.updated || quick.updated || SITE_UPDATED
     });
   }
 
@@ -224,44 +266,105 @@ export function buildAnswerLibrary({ quick, flows, guides, faq }) {
       related: Array.isArray(entry.related) ? entry.related : [],
       flow: null,
       guide: null,
-      updated: entry.updated || faq.updated || '2026-12-22'
+      updated: entry.updated || faq.updated || SITE_UPDATED
     });
   }
 
   for (const [name, guide] of Object.entries(guideProviders)) {
     if (!guide || name === 'gemini') continue;
     const slug = `provider-${name}`;
+    const label = guide.name || name;
     pages.push({
       slug,
       group: 'keys',
       kind: 'Key setup guide',
-      question: `How do I set up a ${guide.name || name} key?`,
-      short: `${guide.name || name} key setup`,
-      description: `How to get, check and paste a ${guide.name || name} key for Nerdvark.`,
+      question: `How do I set up a ${label} key?`,
+      short: `${label} key setup`,
+      description: `How to get, check and paste a ${label} key for Nerdvark.`,
       answer: '',
       lead: guide.purpose || '',
       links: [],
-      related: ['paste-test-key', 'key-safe', ...(name === 'freebuff' ? ['is-site-free'] : ['where-gemini-key'])],
+      related: ['paste-test-key', 'key-safe', 'where-gemini-key'],
       flow: null,
-      guide: { name: guide.name || name, ...guide },
-      updated: guides.updated || '2026-12-22',
+      guide: { ...guide, name: label },
+      updated: guides.updated || SITE_UPDATED,
       isProvider: true
     });
   }
 
   const slugSet = new Set(pages.map((page) => page.slug));
-  const pageBySlug = new Map(pages.map((page) => [page.slug, page]));
   for (const page of pages) {
     page.related = page.related.filter((slug) => slug !== page.slug && slugSet.has(slug));
+    if (typeof page.description === 'string' && page.description.length > 180) page.description = `${page.description.slice(0, 177).trimEnd()}…`;
   }
 
-  const sortedForIndex = {
+  const groups = {
     answers: pages.filter((page) => page.group === 'answers'),
     faq: pages.filter((page) => page.group === 'faq'),
     keys: pages.filter((page) => page.group === 'keys')
   };
 
-  return { pages, pageBySlug, groups: sortedForIndex };
+  return { pages, pageBySlug: new Map(pages.map((page) => [page.slug, page])), groups };
+}
+
+// Static answer data shipped as /library.json for the chat's free step.
+export function buildLibraryJson({ quick, guides, faq }) {
+  const entries = [];
+  for (const entry of Array.isArray(quick.entries) ? quick.entries : []) {
+    if (!entry || typeof entry.id !== 'string' || !entry.question) continue;
+    entries.push({
+      id: entry.id,
+      group: 'answers',
+      question: entry.question,
+      shortLabel: entry.shortLabel || entry.question,
+      answer: entry.answer || '',
+      keywords: Array.isArray(entry.keywords) ? entry.keywords : [],
+      related: Array.isArray(entry.related) ? entry.related : [],
+      links: Array.isArray(entry.links) ? entry.links : [],
+      updated: entry.updated || quick.updated || SITE_UPDATED
+    });
+  }
+  for (const entry of Array.isArray(faq.entries) ? faq.entries : []) {
+    if (!entry || typeof entry.id !== 'string' || !entry.question) continue;
+    entries.push({
+      id: entry.id,
+      group: 'faq',
+      question: entry.question,
+      shortLabel: entry.short || entry.question,
+      answer: entry.answer || '',
+      keywords: [],
+      related: Array.isArray(entry.related) ? entry.related : [],
+      links: [],
+      updated: entry.updated || faq.updated || SITE_UPDATED
+    });
+  }
+  const guideProviders = guides.providers || {};
+  for (const [name, guide] of Object.entries(guideProviders)) {
+    if (!guide || name === 'gemini') continue;
+    const label = guide.name || name;
+    const slug = `provider-${name}`;
+    const keywords = [
+      `${label} key`, `${label} api key`, `how to get ${label} key`, `set up ${label}`, `${label} key setup`, `${label} key guide`
+    ];
+    if (name === 'openai-compatible') {
+      keywords.push('openai compatible', 'openai compatible key', 'custom endpoint', 'custom provider', 'generic openai', 'base url key', 'local model key');
+    }
+    entries.push({
+      id: slug,
+      group: 'keys',
+      question: `How do I set up a ${label} key?`,
+      shortLabel: `${label} key setup`,
+      answer: guideAnswerText(guide),
+      keywords,
+      related: ['paste-test-key', 'key-safe', 'where-gemini-key'],
+      links: [],
+      updated: guides.updated || SITE_UPDATED,
+      field: guide.field || name
+    });
+  }
+  const ids = new Set(entries.map((entry) => entry.id));
+  for (const entry of entries) entry.related = entry.related.filter((slug) => ids.has(slug) && slug !== entry.id);
+  return { version: 1, updated: quick.updated || SITE_UPDATED, entries };
 }
 
 export function renderAnswerPage(page, pageBySlug) {
@@ -289,14 +392,13 @@ export function renderAnswerPage(page, pageBySlug) {
     }
     parts.push(`</ul></section>`);
   }
-  parts.push(`<section class="answer-cta" aria-labelledby="ask-title"><h2 id="ask-title">Still have a question?</h2><p>Ask Nerdvark in the live chat. Your question opens ready to send — nothing is sent until you press Dig in.</p><a class="btn btn-primary answer-ask" href="/?ask=${encodeURIComponent(page.question)}">Ask Nerdvark <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"></use></svg></a><p class="answer-cta-note"><a href="/answers/">Browse all answers</a></p></section>`);
+  parts.push(`<section class="answer-cta" aria-labelledby="ask-title"><h2 id="ask-title">Still have a question?</h2><p>Open the chat with this question ready to send — nothing is sent until you press Dig in.</p><a class="btn btn-primary answer-ask" href="/?ask=${encodeURIComponent(page.question)}">Ask Nerdvark <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"></use></svg></a><p class="answer-cta-note"><a href="/answers/">Browse all answers</a></p></section>`);
   parts.push(`</article>`);
   return renderPageShell({
     title: page.question,
     description: page.description,
     canonicalPath: `/answers/${page.slug}/`,
-    body: parts.join('\n'),
-    lastmod: page.updated
+    body: parts.join('\n')
   });
 }
 
@@ -323,10 +425,10 @@ export function renderAnswersIndex(library) {
 
 export function buildSitemapXml(pages, extraPages = []) {
   const entries = [
-    { loc: `${SITE_ORIGIN}/`, lastmod: '2026-12-22', priority: '1.0' },
-    { loc: `${SITE_ORIGIN}/answers/`, lastmod: '2026-12-22', priority: '0.9' },
-    ...pages.map((page) => ({ loc: `${SITE_ORIGIN}/answers/${page.slug}/`, lastmod: page.updated, priority: '0.8' })),
-    ...extraPages.map((page) => ({ loc: `${SITE_ORIGIN}${page.path}`, lastmod: page.lastmod || '2026-12-22', priority: '0.6' }))
+    { loc: `${SITE_ORIGIN}/`, lastmod: SITE_UPDATED, priority: '1.0' },
+    { loc: `${SITE_ORIGIN}/answers/`, lastmod: SITE_UPDATED, priority: '0.9' },
+    ...pages.map((page) => ({ loc: `${SITE_ORIGIN}/answers/${page.slug}/`, lastmod: page.updated || SITE_UPDATED, priority: '0.8' })),
+    ...extraPages.map((page) => ({ loc: `${SITE_ORIGIN}${page.path}`, lastmod: page.lastmod || SITE_UPDATED, priority: '0.6' }))
   ];
   const rows = entries.map((entry) => `  <url>\n    <loc>${escapeHtml(entry.loc)}</loc>\n    <lastmod>${escapeHtml(entry.lastmod)}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows}\n</urlset>\n`;
@@ -335,6 +437,7 @@ export function buildSitemapXml(pages, extraPages = []) {
 export async function writeAnswerLibrary({ root = SITE_ROOT, outDir, extraPages = [] }) {
   const content = await loadLibraryContent(root);
   const library = buildAnswerLibrary(content);
+  const libraryJson = buildLibraryJson(content);
   const answersDir = path.join(outDir, 'answers');
   await fs.rm(answersDir, { recursive: true, force: true });
   await fs.mkdir(answersDir, { recursive: true });
@@ -344,6 +447,7 @@ export async function writeAnswerLibrary({ root = SITE_ROOT, outDir, extraPages 
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'index.html'), renderAnswerPage(page, library.pageBySlug), 'utf8');
   }
+  await fs.writeFile(path.join(outDir, 'library.json'), `${JSON.stringify(libraryJson, null, 2)}\n`, 'utf8');
   await fs.writeFile(path.join(outDir, 'sitemap.xml'), buildSitemapXml(library.pages, extraPages), 'utf8');
   return library;
 }

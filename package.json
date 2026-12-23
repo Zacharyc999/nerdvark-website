@@ -2,15 +2,15 @@
   "name": "nerdvark-site",
   "version": "1.0.0",
   "private": true,
-  "description": "Nerdvark marketing site with a live AI chat agent, served by a Cloudflare Worker on Freebuff Sites.",
+  "type": "module",
+  "description": "Nerdvark: one standalone static website. Free answer library, zero-key web lookups, and the visitor's own AI keys called straight from the browser.",
   "scripts": {
-    "start": "node site/server.js",
+    "start": "node site/scripts/preview.mjs",
     "build": "node site/scripts/build-site.mjs",
-    "test:ui": "node site/test/byok-ui.mjs",
-    "test:local": "node site/test/local-ui.mjs",
-    "test:work": "node site/test/work-ui.mjs",
-    "test:worker": "node --test site/test/token-savings.test.mjs site/test/armor.test.mjs site/test/pricing.test.mjs site/test/misses.test.mjs",
-    "test:site": "node --test site/test/site-build.test.mjs site/test/answers.test.mjs"
+    "test": "node --test site/test/site-build.test.mjs site/test/answers.test.mjs site/test/lookup.test.mjs site/test/providers.test.mjs site/test/storage.test.mjs site/test/chat-core.test.mjs",
+    "test:site": "node --test site/test/site-build.test.mjs site/test/answers.test.mjs",
+    "test:core": "node --test site/test/lookup.test.mjs site/test/providers.test.mjs site/test/storage.test.mjs site/test/chat-core.test.mjs",
+    "test:ui": "node site/test/ui-smoke.mjs"
   },
   "dependencies": {
     "playwright": "^1.66.1"

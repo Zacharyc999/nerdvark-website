@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'site/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'wrangler.jsonc'
+      - '.github/workflows/site-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +21,7 @@ concurrency:
 
 jobs:
   test-build-deploy:
-    name: Test, build and deploy the site to Cloudflare Pages
+    name: Test, build and deploy the static site to Cloudflare Pages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -34,8 +40,8 @@ jobs:
       - name: Install site dependencies
         run: npm ci
 
-      - name: Run worker tests
-        run: npm run test:worker
+      - name: Run core tests (lookup router, providers, storage, chat)
+        run: npm run test:core
 
       - name: Run site build tests
         run: npm run test:site

@@ -1,8 +1,7 @@
 node_modules/
 dist/
-hub/server/data/
-hub/server/.env
-hub/desktop/runtime/
 *.zip
+!release/nerdvark-reborn.zip
 *.tmp
 *.log
+.wrangler/

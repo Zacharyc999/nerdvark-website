@@ -1,24 +1,29 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { writeAnswerLibrary } from './generate-answers.mjs';
+import { SITE_UPDATED, writeAnswerLibrary } from './generate-answers.mjs';
 
+// Only these root files are shipped. Content sources (quick-answers.js, faq.js,
+// key-guides.js, guided-flows.js) and scripts are build inputs, not output.
 export const SITE_ROOT_FILES = [
   '404.html',
   'app.js',
   'favicon.svg',
-  'guided-flows.js',
   'index.html',
-  'key-guides.js',
   'model-prices.json',
-  'quick-answers.js',
   'robots.txt',
   'styles.css'
 ];
 
+export const SITE_SRC_FILES = [
+  'src/chat-core.js',
+  'src/lookup.js',
+  'src/pricing.js',
+  'src/providers.js',
+  'src/storage.js'
+];
+
 export const SITE_ASSET_DIRECTORY = 'assets';
-const WORKER_SOURCE = 'worker.js';
-const WORKER_OUTPUT = '_worker.js';
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const isHiddenName = (name) => name.startsWith('.');
@@ -64,17 +69,20 @@ export async function buildSite({ root = SITE_ROOT, outDir = path.join(root, 'di
     files.push(name);
   }
 
+  await fs.mkdir(path.join(building, 'src'), { recursive: true });
+  for (const relative of SITE_SRC_FILES) {
+    const source = path.join(root, relative);
+    await assertRegularFile(source, relative);
+    await fs.copyFile(source, path.join(building, relative));
+    files.push(relative);
+  }
+
   const assetsSource = path.join(root, SITE_ASSET_DIRECTORY);
   const assetsStat = await fs.lstat(assetsSource);
   if (assetsStat.isSymbolicLink() || !assetsStat.isDirectory()) {
     throw new Error('assets must be a regular folder.');
   }
   await copyDirectory(assetsSource, path.join(building, SITE_ASSET_DIRECTORY));
-
-  const workerSource = path.join(root, WORKER_SOURCE);
-  await assertRegularFile(workerSource, WORKER_SOURCE);
-  await fs.copyFile(workerSource, path.join(building, WORKER_OUTPUT));
-  files.push(WORKER_OUTPUT);
 
   const extraPages = [];
   const safetySource = path.join(root, 'safety.html');
@@ -83,7 +91,7 @@ export async function buildSite({ root = SITE_ROOT, outDir = path.join(root, 'di
     if (safetyStat.isSymbolicLink() || !safetyStat.isFile()) throw new Error('safety.html must be a regular file.');
     await fs.mkdir(path.join(building, 'safety'), { recursive: true });
     await fs.copyFile(safetySource, path.join(building, 'safety', 'index.html'));
-    extraPages.push({ path: '/safety/', lastmod: '2026-12-22' });
+    extraPages.push({ path: '/safety/', lastmod: SITE_UPDATED });
   } catch (error) {
     if (error && error.code !== 'ENOENT') throw error;
   }

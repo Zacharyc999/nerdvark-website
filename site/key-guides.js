@@ -1,49 +1,33 @@
 /*
- * Nerdvark key setup guides.
+ * Nerdvark key setup guides: plain content for the provider pages and the chat.
  *
- * This file is plain content. Edit the words, links and limits here.
- * app.js reads window.NERDVARK_KEY_GUIDES and builds the provider picker and
- * guides inside the site chat. Nothing in this file makes a network request.
+ * The build turns each provider except Gemini into a /answers/provider-<id>/ page.
+ * Gemini's guide is merged into the "Where can I get a free Gemini key?" page.
+ * Nothing in this file makes a network request.
  *
  * Provider fields:
- *   name        Short provider name shown in the guide.
- *   group       'answers' or 'search'.
- *   purpose     One line shown in the provider list.
- *   field       Settings / Keys input name (data-key-input), or null for a
- *               server-only site key with no field in Settings / Keys.
- *   actionLabel Text on the button at the end of the guide.
+ *   name        Short provider name shown on the guide and in Settings → Keys.
+ *   purpose     One line shown as the page lead.
+ *   field       Settings → Keys provider id.
+ *   actionLabel Text for the Settings button described in the guide.
  *   signup      { text, links: [{ label, url }] } - where to sign up.
  *   create      { text, links: [{ label, url }] } - where to create the key.
  *   keyLooks    { example, text } - what the key looks like.
- *   plan        { badge, free, limit } - whether it is free and its limit.
+ *   plan        { badge, free, limit } - whether it is free and its limits.
  *   paste       Text that says exactly where the key goes.
  */
 (() => {
   'use strict';
 
   window.NERDVARK_KEY_GUIDES = {
-    updated: 'December 2026',
-    groups: {
-      answers: {
-        title: 'For answers',
-        note: 'One answer key turns chat on. More keys add fallbacks.'
-      },
-      search: {
-        title: 'For web search',
-        note: 'Search keys add web results to answers. They do not turn chat on by themselves.'
-      }
-    },
-    order: {
-      answers: ['gemini', 'groq', 'openrouter', 'anthropic', 'openai', 'freebuff'],
-      search: ['tavily', 'serper', 'exa']
-    },
+    updated: '2026-12-23',
+
     providers: {
       gemini: {
         name: 'Gemini',
-        group: 'answers',
-        purpose: 'Writes answers and can search the web. A good first free key.',
+        purpose: 'Writes answers with Gemini models. A good first free key. Browser calls are allowed.',
         field: 'gemini',
-        actionLabel: 'Open Settings and paste it',
+        actionLabel: 'Open Settings → Keys',
         signup: {
           text: 'Go to Google AI Studio and sign in with a Google account. Use the account you want to keep the key under. No card is needed to start.',
           links: [{ label: 'Open Google AI Studio', url: 'https://aistudio.google.com/' }]
@@ -54,7 +38,7 @@
         },
         keyLooks: {
           example: 'AIzaSy… or AQ.…',
-          text: 'Gemini keys start with AIza or AQ. They are long strings of letters, numbers, dashes, underscores and dots. This site accepts both formats.'
+          text: 'Gemini keys start with AIza or AQ. They are long strings of letters, numbers, dashes, underscores and dots. Nerdvark accepts both formats.'
         },
         plan: {
           badge: 'Free tier available',
@@ -62,16 +46,15 @@
           limit: 'Free limits vary by model: requests per minute, requests per day and tokens per minute. Paid use needs billing on the Google Cloud project. Check the Gemini pricing page for current numbers.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the Gemini key field (the first field, labelled Gemini key). Press Test to check it, then press Save keys. Your key stays in this browser only.'
+          text: 'Open Settings → Keys in the chat (gear icon, then Keys). Paste the key into the Gemini card, press Test to check it, then press Save. Your key stays in this browser only.'
         }
       },
 
       groq: {
         name: 'Groq',
-        group: 'answers',
-        purpose: 'Writes fast answers and can search the web. Free plan with daily limits.',
+        purpose: 'Writes fast answers with open models. Free plan with daily limits. Browser calls are allowed.',
         field: 'groq',
-        actionLabel: 'Open Settings and paste it',
+        actionLabel: 'Open Settings → Keys',
         signup: {
           text: 'Go to the GroqCloud console and sign up with Google, GitHub or email. No card is needed for the free plan.',
           links: [{ label: 'Open GroqCloud', url: 'https://console.groq.com/' }]
@@ -90,16 +73,15 @@
           limit: 'The free plan has daily request and token limits for each model. Your limits are listed in the Groq console under Limits. Paid Developer tier removes the free limits. Check the Groq pricing page for current numbers.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the Groq key field (labelled Groq key (fallback)). Press Test, then press Save keys. Your key stays in this browser only.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the Groq card, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
       openrouter: {
         name: 'OpenRouter',
-        group: 'answers',
-        purpose: 'One key for many answer models, with some free models.',
+        purpose: 'One key for many answer models, with some free models. Browser calls are allowed.',
         field: 'openrouter',
-        actionLabel: 'Open Settings and paste it',
+        actionLabel: 'Open Settings → Keys',
         signup: {
           text: 'Go to OpenRouter and sign in with Google or GitHub, or create an email account. No card is needed to start.',
           links: [{ label: 'Open OpenRouter', url: 'https://openrouter.ai/' }]
@@ -110,24 +92,23 @@
         },
         keyLooks: {
           example: 'sk-or-v1-… (64 letters or numbers after the prefix)',
-          text: 'OpenRouter keys start with sk-or-v1- followed by 64 lowercase letters and numbers (hex).'
+          text: 'OpenRouter keys start with sk-or-v1- followed by letters and numbers. Older keys may differ.'
         },
         plan: {
           badge: 'Free models or paid',
           free: 'Partly. There is no monthly fee, and many models have a :free suffix. Other models use credits from your OpenRouter account.',
-          limit: 'Free models (the model ID ends with :free) allow about 50 requests a day. A one-time $10 credit top-up raises this to about 1,000 free requests a day, under OpenRouter’s current rules. Each model page shows its own limit. To use a free model here, open Model choices in Settings / Keys and set the OpenRouter model to an ID that ends with :free. Leave it blank for openrouter/auto.'
+          limit: 'Free model limits change; check the OpenRouter activity page. The default model is openrouter/auto, which picks a model for you and is paid. To use a free model, choose or type an ID that ends with :free in Settings → Keys on the OpenRouter card.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the OpenRouter key field (labelled OpenRouter key). Press Test, then press Save keys. If you want a free model, also set OpenRouter model under Model choices. Your key stays in this browser only.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the OpenRouter card, pick or type a model, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
       anthropic: {
         name: 'Anthropic',
-        group: 'answers',
-        purpose: 'Writes careful answers with Claude models. Paid.',
+        purpose: 'Writes careful answers with Claude models. Paid. Browser calls are allowed.',
         field: 'anthropic',
-        actionLabel: 'Open Settings and paste it',
+        actionLabel: 'Open Settings → Keys',
         signup: {
           text: 'Go to the Anthropic Console (Claude Platform) and sign in or create an account. Add a payment method or buy credits to use the API.',
           links: [{ label: 'Open Anthropic Console', url: 'https://platform.claude.com/' }]
@@ -138,35 +119,34 @@
         },
         keyLooks: {
           example: 'sk-ant-api03-…',
-          text: 'Anthropic API keys start with sk-ant-api, then two digits and a dash, then a long string of letters, numbers, dashes and underscores. This site does not accept admin keys.'
+          text: 'Anthropic API keys start with sk-ant-api, then two digits and a dash, then a long string of letters, numbers, dashes and underscores. Nerdvark does not accept admin keys.'
         },
         plan: {
           badge: 'Paid only',
           free: 'No. Anthropic API use is paid as you go; there is no free API tier. Claude apps and plans are separate.',
-          limit: 'Limits depend on your usage tier: requests per minute, input tokens per minute and output tokens per minute. New accounts start in a low tier. You pay for input and output tokens. Check Anthropic pricing for current rates.'
+          limit: 'Limits depend on your usage tier: requests per minute, input tokens per minute and output tokens per minute. You pay for input and output tokens. Check Anthropic pricing for current rates.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the Anthropic key field (labelled Anthropic key). Press Test, then press Save keys. Your key stays in this browser only.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the Anthropic card, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
       openai: {
         name: 'OpenAI',
-        group: 'answers',
-        purpose: 'Writes answers with GPT models. Paid.',
+        purpose: 'Writes answers with GPT models. Paid. Browser calls are allowed.',
         field: 'openai',
-        actionLabel: 'Open Settings and paste it',
+        actionLabel: 'Open Settings → Keys',
         signup: {
           text: 'Go to the OpenAI API platform and sign in or create an account. Add billing or prepaid credits to use the API. ChatGPT plans do not include API use.',
           links: [{ label: 'Open OpenAI Platform', url: 'https://platform.openai.com/' }]
         },
         create: {
-          text: 'Open API keys in the platform. Press Create new secret key, choose a project, then copy the key. Do not use an admin key. If you restrict the key, allow the Responses API.',
+          text: 'Open API keys in the platform. Press Create new secret key, choose a project, then copy the key. Do not use an admin key.',
           links: [{ label: 'Open OpenAI API keys', url: 'https://platform.openai.com/api-keys' }]
         },
         keyLooks: {
           example: 'sk-proj-…',
-          text: 'OpenAI keys start with sk-. Project keys start with sk-proj-, service account keys start with sk-svcacct-, and older keys start with sk- and letters. This site does not accept admin keys (sk-admin-).'
+          text: 'OpenAI keys start with sk-. Project keys start with sk-proj-, service account keys start with sk-svcacct-, and older keys start with sk- and letters. Nerdvark does not accept admin keys (sk-admin-).'
         },
         plan: {
           badge: 'Paid only',
@@ -174,123 +154,223 @@
           limit: 'Limits depend on your usage tier: requests per minute and tokens per minute. You pay for input and output tokens. Check the OpenAI API pricing page for current rates.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the OpenAI key field (labelled OpenAI key). Press Test, then press Save keys. Your key stays in this browser only.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the OpenAI card, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
-      freebuff: {
-        name: 'Freebuff',
-        group: 'answers',
-        purpose: 'Last answer fallback. Runs on the site server only, never from this browser.',
-        field: null,
-        serverOnly: true,
-        actionLabel: 'Open Settings and check Freebuff',
+      mistral: {
+        name: 'Mistral',
+        purpose: 'Writes answers with Mistral models. Free experiment tier with limits. Browser calls are allowed.',
+        field: 'mistral',
+        actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to freebuff.com to create a Freebuff account, or open the Freebuff API page and join the API waitlist. API access opens a few accounts at a time, in queue order.',
-          links: [
-            { label: 'Open Freebuff', url: 'https://freebuff.com/' },
-            { label: 'Open Freebuff API', url: 'https://api.freebuff.page/' }
-          ]
+          text: 'Go to the Mistral AI console (La Plateforme) and sign in or create an account. A phone number may be needed to unlock the free experiment tier.',
+          links: [{ label: 'Open Mistral console', url: 'https://console.mistral.ai/' }]
         },
         create: {
-          text: 'Freebuff API keys come from your Freebuff account or the Freebuff API page. In the official docs, API keys live under the Developer API settings (freebuff.com/?settings=api). Press the key button there and copy the key.',
-          links: [{ label: 'Open Developer API settings', url: 'https://freebuff.com/?settings=api' }]
+          text: 'Open API Keys in the console. Press Create new key, give it a name, then copy the key. Treat it like a password.',
+          links: [{ label: 'Open Mistral API keys', url: 'https://console.mistral.ai/api-keys' }]
         },
         keyLooks: {
-          example: 'fb-free-…',
-          text: 'Freebuff API keys start with fb-free- in the official examples. They use letters, numbers, dots, dashes and underscores. This site accepts 8 to 300 of those characters.'
+          example: '32 letters and numbers, no prefix',
+          text: 'Mistral API keys are usually a short string of letters and numbers with no prefix. Copy the whole value.'
         },
         plan: {
-          badge: 'Free (waitlist)',
-          free: 'Yes. The Freebuff API is free and funded by ads, with no card and no credits to buy. Some paid plans can send part of their daily hours to the API.',
-          limit: 'Freebuff spends daily hours, not a count of requests. The daily allowance depends on your region (for example 30 hours a day in the United States, and less in other regions), and API access opens from a waitlist. Check the Freebuff API page for current limits.'
+          badge: 'Free tier available',
+          free: 'Yes. The free “Experiment” plan lets you try models with rate limits. Paid plans raise limits and unlock more models.',
+          limit: 'Limits and prices depend on the plan and the model. Check the Mistral console for your plan and Mistral pricing for token rates.'
         },
         paste: {
-          text: 'Freebuff is a site key only. There is no Freebuff field in Settings / Keys, and visitors cannot paste it or save it in this browser. The site owner adds it in Freebuff Sites → Secrets as FREEBUFF_API_KEY, then deploys the site. The server uses it only as the last answer fallback, without web tools. Never put it in site files or browser storage.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the Mistral card, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
-      tavily: {
-        name: 'Tavily',
-        group: 'search',
-        purpose: 'Adds web search results to answers. Free plan: 1,000 credits a month.',
-        field: 'tavily',
-        actionLabel: 'Open Settings and paste it',
+      deepseek: {
+        name: 'DeepSeek',
+        purpose: 'Writes answers with DeepSeek chat and reasoner models. Paid as you go.',
+        field: 'deepseek',
+        actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to the Tavily Platform and sign up with email, Google or GitHub. No card is needed for the free plan.',
-          links: [{ label: 'Open Tavily', url: 'https://app.tavily.com/' }]
+          text: 'Go to the DeepSeek platform and sign in or create an account. Top up your balance to use the API.',
+          links: [{ label: 'Open DeepSeek platform', url: 'https://platform.deepseek.com/' }]
         },
         create: {
-          text: 'After sign-in, your dashboard shows API keys. Copy a key, or press + next to API keys to create one. Give it a name, choose Development (100 requests per minute) or Production (1,000 requests per minute), then copy it.',
-          links: [{ label: 'Open Tavily dashboard', url: 'https://app.tavily.com/home' }]
+          text: 'Open API keys in the platform. Press Create new API key, give it a name, then copy the key. It is shown only once.',
+          links: [{ label: 'Open DeepSeek API keys', url: 'https://platform.deepseek.com/api_keys' }]
         },
         keyLooks: {
-          example: 'tvly-…',
-          text: 'Tavily keys start with tvly- followed by letters, numbers, dashes or underscores.'
+          example: 'sk-…',
+          text: 'DeepSeek keys start with sk- followed by letters and numbers.'
         },
         plan: {
-          badge: 'Free plan',
-          free: 'Yes. The free Researcher plan gives 1,000 API credits a month, with no card needed.',
-          limit: 'Credits reset on the first day of each month. The free plan allows 100 requests per minute. One search can use one or more credits depending on its depth. When credits run out, requests stop until the reset or an upgrade. Pressing Test in Settings / Keys uses one credit.'
+          badge: 'Paid as you go',
+          free: 'No permanent free API tier. New accounts sometimes get trial credit; check the platform for current offers.',
+          limit: 'You pay per token for input and output, priced per model. Check the DeepSeek pricing page for current rates.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the Tavily key field (labelled Tavily key (web search)). Press Test (it uses one credit), then press Save keys. A search key only adds web results; it does not turn chat on by itself.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the DeepSeek card, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
-      serper: {
-        name: 'Serper',
-        group: 'search',
-        purpose: 'Adds Google search results to answers. 2,500 free queries at signup.',
-        field: 'serper',
-        actionLabel: 'Open Settings and paste it',
+      xai: {
+        name: 'xAI',
+        purpose: 'Writes answers with Grok models. Paid as you go.',
+        field: 'xai',
+        actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to Serper and create a free account with your name, email and a password. No card is needed.',
-          links: [{ label: 'Create a Serper account', url: 'https://serper.dev/signup' }]
+          text: 'Go to the xAI console and sign in or create an account. Add credits or a payment method to use the API.',
+          links: [{ label: 'Open xAI console', url: 'https://console.x.ai/' }]
         },
         create: {
-          text: 'After signup, sign in and open API Keys in the Serper dashboard. Copy your API key, or create a new key and copy it.',
-          links: [{ label: 'Open Serper', url: 'https://serper.dev/' }]
+          text: 'Open API Keys in the console. Press Create API key, give it a name, then copy the key.',
+          links: [{ label: 'Open xAI API keys', url: 'https://console.x.ai/' }]
         },
         keyLooks: {
-          example: '0123456789abcdef… (40 characters)',
-          text: 'Serper keys have exactly 40 letters or numbers (hex: 0-9 and a-f). There is no prefix.'
+          example: 'xai-…',
+          text: 'xAI API keys start with xai- followed by letters and numbers.'
         },
         plan: {
-          badge: 'Free trial',
-          free: 'Yes to start. New accounts get 2,500 free queries once, with no card needed.',
-          limit: 'The 2,500 free queries are a one-time trial, not a monthly refill. After that you buy credits; top-ups start at 50,000 credits for $50 and last 6 months. Pressing Test in Settings / Keys uses one query.'
+          badge: 'Paid',
+          free: 'Paid only. Some accounts may have promotional credit; check the console.',
+          limit: 'You pay per token; rates depend on the model. Check the xAI console for current prices and limits.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the Serper key field (labelled Serper key (web search)). Press Test (it uses one query), then press Save keys. A search key only adds web results; it does not turn chat on by itself.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the xAI card, press Test, then press Save. Your key stays in this browser only.'
         }
       },
 
-      exa: {
-        name: 'Exa',
-        group: 'search',
-        purpose: 'Adds semantic web search to answers. $10 free credits a month.',
-        field: 'exa',
-        actionLabel: 'Open Settings and paste it',
+      together: {
+        name: 'Together',
+        purpose: 'Writes answers with open models hosted by Together AI. Paid as you go.',
+        field: 'together',
+        actionLabel: 'Open Settings → Keys',
         signup: {
-          text: 'Go to the Exa Dashboard and sign in or create an account. No card is needed for the free Starter plan.',
-          links: [{ label: 'Open Exa Dashboard', url: 'https://dashboard.exa.ai/' }]
+          text: 'Go to Together AI and sign in or create an account. Add credits to use the API.',
+          links: [{ label: 'Open Together AI', url: 'https://api.together.ai/' }]
         },
         create: {
-          text: 'Open API Keys in the Exa dashboard. Press Create API key, give it a name, then copy it. You can also set a usage limit for the key on this page.',
-          links: [{ label: 'Open Exa API keys', url: 'https://dashboard.exa.ai/api-keys' }]
+          text: 'Open API Keys in your Together settings. Copy an existing key or create a new one.',
+          links: [{ label: 'Open Together API keys', url: 'https://api.together.ai/settings/api-keys' }]
         },
         keyLooks: {
-          example: 'exa_…',
-          text: 'Exa keys are long strings of letters, numbers, dashes or underscores (16 or more characters). They often start with exa_.'
+          example: 'a long string of letters and numbers (about 64 characters)',
+          text: 'Together API keys are long strings with no prefix. Copy the whole value.'
         },
         plan: {
-          badge: 'Free credits',
-          free: 'Yes. The Starter plan gives $10 in free credits every month (about 2,500 Lite searches), plus a one-time $10 onboarding bonus. No card is needed.',
-          limit: 'The $10 free balance resets on the first day of every month and does not carry over. Starter allows 10 searches per second. When credits run out, add prepaid credits on the Developer plan. Pressing Test in Settings / Keys uses one search.'
+          badge: 'Paid as you go',
+          free: 'No permanent free tier. Some accounts get starter credit; check the dashboard.',
+          limit: 'You pay per token for each model. Check the Together dashboard for current rates and limits.'
         },
         paste: {
-          text: 'Open Settings / Keys in this chat. Paste the key into the Exa key field (labelled Exa key (optional)). Press Test (it uses one search), then press Save keys. A search key only adds web results; it does not turn chat on by itself.'
+          text: 'Open Settings → Keys in the chat. Paste the key into the Together card, pick a model or type one, press Test, then press Save.'
+        }
+      },
+
+      cerebras: {
+        name: 'Cerebras',
+        purpose: 'Writes very fast answers with open models on Cerebras Inference. Free tier available.',
+        field: 'cerebras',
+        actionLabel: 'Open Settings → Keys',
+        signup: {
+          text: 'Go to Cerebras Inference Cloud and sign in or create an account. A free developer tier is available.',
+          links: [{ label: 'Open Cerebras Cloud', url: 'https://cloud.cerebras.ai/' }]
+        },
+        create: {
+          text: 'Open API Keys in the Cerebras Cloud console. Press Create API Key, give it a name, then copy the key.',
+          links: [{ label: 'Open Cerebras API keys', url: 'https://cloud.cerebras.ai/' }]
+        },
+        keyLooks: {
+          example: 'csk-…',
+          text: 'Cerebras API keys start with csk- followed by letters and numbers.'
+        },
+        plan: {
+          badge: 'Free tier available',
+          free: 'Yes. A free developer tier offers limited rate and token limits. Paid tiers add limits and models.',
+          limit: 'Limits depend on your tier and model. Check the Cerebras Cloud console for current limits and prices.'
+        },
+        paste: {
+          text: 'Open Settings → Keys in the chat. Paste the key into the Cerebras card, press Test, then press Save. Your key stays in this browser only.'
+        }
+      },
+
+      cohere: {
+        name: 'Cohere',
+        purpose: 'Writes answers with Cohere Command models. Free trial keys with limits.',
+        field: 'cohere',
+        actionLabel: 'Open Settings → Keys',
+        signup: {
+          text: 'Go to the Cohere dashboard and sign in or create an account. Trial API keys are free; production keys are paid.',
+          links: [{ label: 'Open Cohere dashboard', url: 'https://dashboard.cohere.com/' }]
+        },
+        create: {
+          text: 'Open API Keys in the dashboard. Copy a trial key or create a new production key.',
+          links: [{ label: 'Open Cohere API keys', url: 'https://dashboard.cohere.com/api-keys' }]
+        },
+        keyLooks: {
+          example: 'a long string of letters and numbers',
+          text: 'Cohere API keys have no fixed prefix and are long strings of letters and numbers.'
+        },
+        plan: {
+          badge: 'Free trial or paid',
+          free: 'Trial keys are free with monthly call limits. Production keys are pay as you go.',
+          limit: 'Trial keys have rate limits and a monthly key limit. Check the Cohere dashboard for current limits and pricing.'
+        },
+        paste: {
+          text: 'Open Settings → Keys in the chat. Paste the key into the Cohere card, press Test, then press Save. Your key stays in this browser only.'
+        }
+      },
+
+      perplexity: {
+        name: 'Perplexity',
+        purpose: 'Writes answers with Sonar models and can return citations. Paid as you go.',
+        field: 'perplexity',
+        actionLabel: 'Open Settings → Keys',
+        signup: {
+          text: 'Go to the Perplexity API settings and sign in or create an account. Add billing or credits to use the API. Perplexity Pro is separate from API billing.',
+          links: [{ label: 'Open Perplexity API settings', url: 'https://www.perplexity.ai/settings/api' }]
+        },
+        create: {
+          text: 'Open the API Keys section in the Perplexity settings. Generate a key and copy it.',
+          links: [{ label: 'Open Perplexity API keys', url: 'https://www.perplexity.ai/settings/api' }]
+        },
+        keyLooks: {
+          example: 'pplx-…',
+          text: 'Perplexity API keys start with pplx- followed by letters and numbers.'
+        },
+        plan: {
+          badge: 'Paid as you go',
+          free: 'API use is paid as you go, sometimes with promotional credits. Perplexity Pro is a separate subscription.',
+          limit: 'You pay per token and per request depending on the Sonar model. Check the Perplexity pricing page for current rates.'
+        },
+        paste: {
+          text: 'Open Settings → Keys in the chat. Paste the key into the Perplexity card, pick a Sonar model, press Test, then press Save.'
+        }
+      },
+
+      'openai-compatible': {
+        name: 'OpenAI-compatible',
+        purpose: 'Any endpoint that speaks the OpenAI Chat Completions API: local servers, gateways or another host.',
+        field: 'openai-compatible',
+        actionLabel: 'Open Settings → Keys',
+        signup: {
+          text: 'There is no single signup. Use the base URL, key and model name from your endpoint. Local servers such as LM Studio or Ollama often need no key.',
+          links: []
+        },
+        create: {
+          text: 'Find the base URL (it usually ends with /v1), an API key if the endpoint needs one, and the exact model name. For a local server, use its address, for example http://127.0.0.1:1234/v1.',
+          links: []
+        },
+        keyLooks: {
+          example: 'depends on your endpoint; local servers may accept any text or none',
+          text: 'Hosted endpoints give you a key in their dashboard. Local endpoints may accept any value or no key at all.'
+        },
+        plan: {
+          badge: 'Depends on the endpoint',
+          free: 'Local servers are free to run on your own machine. Hosted endpoints bill you directly.',
+          limit: 'Your endpoint sets the limits and prices. Browser CORS support depends on the endpoint too.'
+        },
+        paste: {
+          text: 'Open Settings → Keys, open the OpenAI-compatible card, enter the base URL, key if needed, and model name, then press Save. It joins the fallback order like any other provider.'
         }
       }
     }
