@@ -48,7 +48,10 @@ export async function runHubSmokeTest({
   getStatusWindow,
   getSnapshot,
   getTrayLabels,
+  getTrayTooltip,
   getHubInfo,
+  appVersion,
+  packageVersion,
   backupNow,
   checkOwner,
   seedOwner,
@@ -58,6 +61,8 @@ export async function runHubSmokeTest({
   log
 }) {
   log('[electron-smoke] starting');
+  assert(/^\d+\.\d+\.\d+$/.test(String(appVersion || '')), `Unexpected app version: ${appVersion}`);
+  assert(appVersion === packageVersion, `App version ${appVersion} does not match package.json version ${packageVersion}.`);
 
   const statusWin = await waitFor(() => {
     const win = getStatusWindow();
@@ -73,9 +78,11 @@ export async function runHubSmokeTest({
     const ready = await execute(statusWin, `(() => {
       const hub = document.getElementById('hub-badge');
       const owner = document.getElementById('owner-code');
+      const version = document.getElementById('app-version');
       return Boolean(
         document.title === 'Nerdvark Hub' &&
         hub && hub.textContent === 'Healthy' &&
+        version && version.textContent === ${JSON.stringify(`Version ${appVersion}`)} &&
         owner && /^[0-9a-f]{48}$/.test(owner.textContent || '') &&
         !document.getElementById('owner-panel')?.hidden &&
         typeof window.hubBridge === 'object'
@@ -87,6 +94,7 @@ export async function runHubSmokeTest({
   const snapshot = getSnapshot();
   const ownerCode = snapshot.ownerSetupCode;
   assert(/^[0-9a-f]{48}$/.test(ownerCode), 'Owner setup code is not 48 hex characters.');
+  assert(snapshot.version === appVersion, `Snapshot version ${snapshot.version} does not match app version ${appVersion}.`);
   assert(snapshot.hubAddress === 'https://hub.nerdvark.com', `Unexpected Hub address: ${snapshot.hubAddress}`);
   assert(snapshot.tunnel.label === 'Not set', `Unexpected tunnel state: ${snapshot.tunnel.label}`);
   assert(snapshot.publicUrl === 'https://hub.nerdvark.com', 'Public address was not set.');
@@ -94,6 +102,7 @@ export async function runHubSmokeTest({
 
   const statusUi = await execute(statusWin, `(() => ({
     title: document.title,
+    versionText: document.getElementById('app-version')?.textContent || '',
     hubBadge: document.getElementById('hub-badge')?.textContent || '',
     tunnelBadge: document.getElementById('tunnel-badge')?.textContent || '',
     addressValue: document.getElementById('hub-address')?.value || '',
@@ -116,6 +125,7 @@ export async function runHubSmokeTest({
     noNodeGlobals: typeof require === 'undefined' && typeof process === 'undefined' && typeof Buffer === 'undefined'
   }))()`);
   assert(statusUi.title === 'Nerdvark Hub', `Unexpected status window title: ${statusUi.title}`);
+  assert(statusUi.versionText === `Version ${appVersion}`, `Status window version is wrong: ${statusUi.versionText}`);
   assert(statusUi.hubBadge === 'Healthy', `Unexpected Hub badge: ${statusUi.hubBadge}`);
   assert(statusUi.tunnelBadge === 'Not set', `Unexpected tunnel badge: ${statusUi.tunnelBadge}`);
   assert(statusUi.addressValue === 'https://hub.nerdvark.com', 'Status window did not show the saved Hub address.');
@@ -137,8 +147,11 @@ export async function runHubSmokeTest({
   for (const required of ['Open Hub', 'Site Updates', 'Open Site Updates in browser', 'Copy address', 'Backup now', 'Start with Windows', 'Quit']) {
     assert(trayLabels.includes(required), `Tray menu item missing: ${required}`);
   }
-  assert(trayLabels.some((label) => label.startsWith('Nerdvark Hub:')), 'Tray status line is missing.');
+  assert(trayLabels.some((label) => label.startsWith(`Nerdvark Hub ${appVersion}:`)), `Tray status line is missing the app version: ${trayLabels.join(' | ')}`);
+  const trayTooltip = String(getTrayTooltip() || '');
+  assert(trayTooltip.startsWith(`Nerdvark Hub ${appVersion}:`), `Tray tooltip is missing the app version: ${trayTooltip}`);
   log('[electron-smoke] tray menu has the required commands');
+  log(`[electron-smoke] version ${appVersion} shown in the status window and tray tooltip`);
 
   const storageAvailable = await store.isAvailable();
   if (process.platform === 'win32') {

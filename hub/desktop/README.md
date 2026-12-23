@@ -17,6 +17,11 @@ only to `127.0.0.1:8787`, and connects it to the internet through a named Cloudf
 - **The installer is an owner-only download.** The public repository does not publish the installer
   as an artifact. The workflow publishes it to the private GitHub release repository
   `Zacharyc999/nerdvark-hub-desktop-releases`.
+- **Updates replace the old version cleanly.** Run a newer `Nerdvark-Hub-Setup-<version>.exe` over
+  the installed copy. Setup stops the running app (a clean quit, then a forced stop if it does not
+  exit), uninstalls the old version, removes the old files, installs the new version in the same
+  folder and keeps `%APPDATA%\Nerdvark Hub`. The status window and the tray tooltip show the
+  installed version (for example `Version 0.1.2` and `Nerdvark Hub 0.1.2: Online`).
 
 ## Data and install locations
 
@@ -31,8 +36,10 @@ only to `127.0.0.1:8787`, and connects it to the internet through a named Cloudf
 | Local Hub listener | `http://127.0.0.1:8787` only (never `0.0.0.0`, never LAN) |
 
 Uninstalling removes the app, shortcuts, and bundled runtime. It keeps `%APPDATA%\Nerdvark Hub`
-(database, settings, secrets, backups, logs) so a reinstall keeps the owner account. Delete that
-folder manually only if you want a clean start.
+(database, settings, secrets, backups, logs) so a reinstall keeps the owner account. Installing a
+newer version over an older one does the same: setup stops the running app, uninstalls the old
+version, removes the old files and installs the new version in the same folder. Delete the
+`%APPDATA%\Nerdvark Hub` folder manually only if you want a clean start.
 
 ## What Zach does once (in order)
 
@@ -63,7 +70,7 @@ that names the missing secret. Nothing is uploaded to the public repository.
    paste the fine-grained token. Do not use an environment secret and do not put the token in a file.
 4. Run the **Hub Desktop (Windows)** workflow (push a change under `hub/desktop/`, or use **Actions**
    → **Hub Desktop (Windows)** → **Run workflow**). After all Windows checks pass, the last step
-   publishes `Nerdvark-Hub-Setup-0.1.1.exe` to a release tagged `hub-desktop-v0.1.1` in
+   publishes `Nerdvark-Hub-Setup-0.1.2.exe` to a release tagged `hub-desktop-v0.1.2` in
    `Zacharyc999/nerdvark-hub-desktop-releases`. If the private repository is empty, this step first
    adds an initial `README.md` commit so GitHub can create the release.
 5. Download the installer from that private repository's **Releases** page while signed in as Zach.
@@ -146,7 +153,7 @@ app runs on the PC; that is expected.
 
 ### Part D — Install and connect the app
 
-1. Run `Nerdvark-Hub-Setup-0.1.1.exe` from the private release. The installer is unsigned, so
+1. Run `Nerdvark-Hub-Setup-0.1.2.exe` from the private release. The installer is unsigned, so
    Windows SmartScreen may say **Windows protected your PC**: choose **More info** → **Run anyway**,
    but only for the file from the private release repository.
 2. The installer is per-user and needs no administrator password. It installs under
@@ -160,7 +167,8 @@ app runs on the PC; that is expected.
    - **Cloudflare Tunnel token:** paste the token from Part C.
    - Click **Save settings**. Saving restarts the Hub and tunnel.
 5. Wait up to about 20 seconds. The badges should change to **Healthy** (Hub) and **Online**
-   (Tunnel). The tray tooltip and first menu line show `Nerdvark Hub: Online`. **Tunnel** shows
+   (Tunnel). The tray tooltip and first menu line show `Nerdvark Hub 0.1.2: Online` (the
+   installed version then the status). The status window top bar shows `Version 0.1.2`. **Tunnel** shows
    **Checking** while it verifies `https://hub.nerdvark.com/healthz`; **Not set** means no token is
    saved yet.
 6. Close the window with the X if you like: the app keeps running in the notification area (tray).
@@ -194,6 +202,50 @@ The Hub address field is always editable in the status window. If the app saved 
    is tied to the old address, use one of the 10 recovery codes on the Hub sign-in page, then add a
    new passkey at the new address. The Hub database, users, devices and history stay in the same
    files.
+
+### Updating to a newer version
+
+The release repository `Zacharyc999/nerdvark-hub-desktop-releases` is private, so the app cannot
+check it for updates without a token. The app stores no GitHub token for updates and there is no
+in-app update check. To update, download the new installer from the private repository's
+**Releases** page while signed in as Zach.
+
+The current release is tag `hub-desktop-v0.1.2` with file `Nerdvark-Hub-Setup-0.1.2.exe`. Do these
+steps for every update:
+
+1. Run the new `Nerdvark-Hub-Setup-<version>.exe` (for example `Nerdvark-Hub-Setup-0.1.2.exe`). It
+   does not matter whether Nerdvark Hub is open, hidden in the tray, or closed. The installer is
+   unsigned, so SmartScreen may say **Windows protected your PC**: choose **More info** → **Run
+   anyway**, only for the file from the private release repository.
+2. Setup stops any running Nerdvark Hub before it changes files:
+   - Versions 0.1.2 and newer close cleanly. Setup starts `Nerdvark Hub.exe --quit-existing`, which
+     asks the running copy to stop the Hub, stop the tunnel and quit. Setup waits up to 8 seconds
+     for it.
+   - If the app is still running after that (for example the old version, or a leftover bundled
+     `node.exe` or `cloudflared.exe` holding files open), setup force-stops every process whose
+     program file is inside the install folder.
+   - If a process still cannot be stopped, setup shows a message and stops before changing any
+     file. Click **Quit** in the tray menu, then run setup again.
+3. Setup runs the old version's uninstaller silently. The old version's files, shortcuts and
+   Add/Remove Programs entry are removed, and the old install folder is cleared so no old files
+   stay behind.
+4. Setup installs the new version in the same folder (`%LOCALAPPDATA%\Programs\Nerdvark Hub\`).
+   It does not ask for an administrator password.
+5. On the last page, leave **Run Nerdvark Hub** checked and click **Finish** to start the new
+   version, or start it from the Start Menu.
+6. Check the version: the top bar of the status window shows **Version 0.1.2** (or the new
+   version), and the tray tooltip and first tray menu line show `Nerdvark Hub 0.1.2: ...`.
+7. Check that Hub shows **Healthy**, Tunnel shows **Online**, and the Hub address, tunnel token,
+   GitHub token, owner account, database and backups are still there. They live in
+   `%APPDATA%\Nerdvark Hub`, which setup keeps untouched.
+
+Updating from 0.1.0 or 0.1.1: those versions cannot be asked to quit, so setup force-stops them
+right away. The Hub SQLite database and `%APPDATA%\Nerdvark Hub` are not changed by the stop. The
+first version that closes cleanly when setup asks is 0.1.2, so every later update closes the app
+from the tray first and only force-stops leftovers.
+
+If a previous update left old files behind (for example a half-replaced 0.1.1 install), installing
+0.1.2 over it cleans the whole install folder first, so the stale files are removed.
 
 ### Part E — Create the owner account
 
@@ -327,12 +379,13 @@ during the cutover, and the live Freebuff site is not changed. **Until the custo
 
 ## Using the app day to day
 
-- **Status window:** badges for Hub and Tunnel, public address with **Open Hub** / **Copy address**,
+- **Status window:** the installed version badge in the top bar (**Version 0.1.2**), badges for Hub
+  and Tunnel, public address with **Open Hub** / **Copy address**,
   **Site Updates** and **Open in browser** buttons, current activity line, owner setup panel only
   while pending, Cloudflare address/tunnel form, **GitHub token for site updates** panel with
   **Save token** / **Remove token**, **Backup now** with backup and data folder paths, and the Start
   with Windows checkbox with limits.
-- **Tray menu:** disabled status line (`Nerdvark Hub: Online`, `Tunnel offline`, `Hub not healthy`,
+- **Tray menu:** disabled status line with the version (`Nerdvark Hub 0.1.2: Online`, `Nerdvark Hub 0.1.2: Tunnel offline`, `Nerdvark Hub 0.1.2: Setup needed`),
   or `Setup needed`), **Open Nerdvark Hub**, **Open Hub**, **Site Updates**, **Open Site Updates in
   browser**, **Copy address**, **Backup now**, **Start with Windows** checkbox, and **Quit**. Clicking
   the tray icon opens the window. **Site Updates** opens the Hub admin page in a locked app window;
@@ -444,7 +497,8 @@ backups to anyone.
   `preload.cjs` (context-isolated `window.hubBridge`), `status.html`/`status.js`/`ui.css` (sandboxed
   renderer with strict CSP and no Node globals), `smoke.js` (Electron smoke test).
 - **Core modules:** `hub/desktop/src/` has constants, settings validation, secure store, owner code
-  helpers, environment builders, health checks, process supervisor, and backup runner. The Hub in
+  helpers, environment builders, health checks, process supervisor, backup runner, app version and
+  tray title helpers (`app-info.js`), and the `--quit-existing` argument check (`args.js`). The Hub in
   `hub/server/` is reused unchanged except for the owner-only Site Updates feature (Hub API, owner
   admin page and SQLite update log; no site pages or Worker logic changed).
 - **Site Updates and site build:** `site/scripts/build-site.mjs` builds `site/dist/` from the
@@ -491,9 +545,32 @@ backups to anyone.
 - **Logs:** child stdout/stderr are copied to size-capped log files with tunnel token, GitHub token
   and owner code redaction. Tokens are never passed on a command line, and the owner code is never
   logged or written to `settings.json`.
+- **Installer and updates:** electron-builder builds an assisted NSIS installer (`oneClick: false`,
+  per-user, directory can be changed on a fresh install, skipped on an update) with
+  `deleteAppDataOnUninstall: false`, `runAfterFinish: true` and `include: build/installer.nsh`.
+  `build/installer.nsh` defines `customInit`, `customUnInit` and `customCheckAppRunning`. Each calls
+  `nvStopRunningApp`, which writes a PowerShell helper to `$PLUGINSDIR` and runs it. The helper
+  finds every process whose program file starts with `$INSTDIR` (the app, its Electron helpers, the
+  bundled `node.exe` and `cloudflared.exe`). For version 0.1.2 and newer it first runs
+  `Nerdvark Hub.exe --quit-existing` and waits up to 8 seconds; the running app handles that flag in
+  its `second-instance` handler by stopping the Hub and tunnel and quitting. If any process is left,
+  or the installed version is older than 0.1.2, the helper force-stops the app process first and
+  then everything else under `$INSTDIR`, and waits up to 8 seconds. Exit code 1 (a process that
+  cannot be stopped) makes setup show a message and abort before touching files. electron-builder
+  then runs the old version's uninstaller (`/S /KEEP_APP_DATA --updated --keep-shortcuts`), which
+  moves the old files out of `$INSTDIR` and removes the folder, and extracts the new version into
+  the same folder. `%APPDATA%\Nerdvark Hub` is never deleted by the hooks or the uninstaller.
+- **Version display:** `app.getVersion()` reads the version from `package.json` (the value
+  electron-builder bakes into the installer and app). The status snapshot carries `version`; the
+  status window shows `Version <version>` in the top bar, and the tray tooltip and first tray menu
+  line read `Nerdvark Hub <version>: <status>`.
+- **No in-app update check:** the release repository is private, so a check would need a GitHub
+  token inside the app. The app does not carry one and does not call GitHub for updates. The
+  installer replacement above plus the private Releases page is the update path.
 - **Unsigned build:** `CSC_IDENTITY_AUTO_DISCOVERY=false`. There is no code-signing certificate;
-  SmartScreen may warn. Windows 10/11 x64 is required. The app does not auto-update; install a newer
-  `Nerdvark-Hub-Setup-<version>.exe` over the existing install, which keeps `%APPDATA%` data.
+  SmartScreen may warn. Windows 10/11 x64 is required. There is no in-app update check; install a
+  newer `Nerdvark-Hub-Setup-<version>.exe` over the existing install. Setup stops the running app,
+  uninstalls the old version, installs the new one in the same folder and keeps `%APPDATA%` data.
 
 ## Build, test and release workflow
 
@@ -516,16 +593,25 @@ On `windows-latest` it:
 5. Runs the unpackaged Electron smoke test (`npm run test:electron`) with the bundled Node.
 6. Builds the NSIS installer (`npm run dist:win`, x64, per-user, unsigned).
 7. Silent-installs the installer, checks the installed executable, bundled resources
-   (`resources\hub`, `resources\bin\node.exe`, `resources\bin\cloudflared.exe`), and desktop/Start
-   Menu shortcuts.
-8. Runs the installed app with `--smoke-test --smoke-report <file>`: real Hub on loopback, status
-   window render, tray menu, preload isolation, encrypted secrets, owner setup code display and
-   clearing after a seeded owner, GitHub token save/clear through the preload bridge (encrypted,
-   absent from the window and snapshot, Hub restart), validation errors, Backup now, and
+   (`resources\hub`, `resources\bin\node.exe`, `resources\bin\cloudflared.exe`), desktop/Start
+   Menu shortcuts, and the HKCU uninstall entry (`DisplayName` and `DisplayVersion` equal the
+   `package.json` version).
+8. Runs the real update path while the app is running: starts the installed app hidden in the tray,
+   starts a second `resources\bin\node.exe` from the install folder as a locked leftover child,
+   and plants a stale file in the install folder. It runs the installer again silently and checks
+   that the tray app and the leftover child are stopped, the stale file is gone, the install folder
+   is the same, the uninstall entry shows the new version, and `%APPDATA%\Nerdvark Hub` (with a
+   marker file) is kept.
+9. Runs the updated installed app with `--smoke-test --smoke-report <file>`: real Hub on loopback,
+   status window render, the version in the snapshot, status window top bar and tray tooltip, tray
+   menu, preload isolation, encrypted secrets, owner setup code display and clearing after a seeded
+   owner, GitHub token save/clear through the preload bridge (encrypted, absent from the window and
+   snapshot, Hub restart), validation errors, Backup now, the address-change flow, and
    LAN-unreachable checks.
-9. Runs the installer again over the installed app as the upgrade check, then uninstalls silently
-   and confirms the executable and shortcuts are gone while `%APPDATA%\Nerdvark Hub` data is kept.
-10. On non-pull-request runs only, publishes `Nerdvark-Hub-Setup-<version>.exe` with `gh` to the
+10. Starts the app in the tray again, uninstalls silently, and confirms the running app is stopped,
+    the installer folder and shortcuts are gone, the uninstall entry is gone, and
+    `%APPDATA%\Nerdvark Hub` data is kept.
+11. On non-pull-request runs only, publishes `Nerdvark-Hub-Setup-<version>.exe` with `gh` to the
     private `Zacharyc999/nerdvark-hub-desktop-releases` repository under tag
     `hub-desktop-v<version>`. If the private repository is empty, the step first adds an initial
     `README.md` commit through the GitHub Contents API so GitHub can create the release. If
@@ -546,7 +632,9 @@ for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$f
 
 - `npm test` runs the built-in Node test suites (settings, secure store, owner code, environment,
   health, supervisor, backup via the real Hub backup CLI, and a real Hub child on loopback),
-  including GitHub token validation, DPAPI storage and environment isolation tests.
+  including GitHub token validation, DPAPI storage and environment isolation tests, plus version
+  label/tray title helpers, the `--quit-existing` flag check, and installer config checks (the NSIS
+  hooks stop the app cleanly, then force-stop, and never delete `%APPDATA%`).
 - `npm run test:electron` (Windows with a desktop session) runs the unpackaged Electron smoke test.
   Without `runtime/bin/cloudflared.exe`, leave the tunnel token blank; the smoke test does not start
   a tunnel. Set `NERDVARK_NODE_EXE` to use a specific Node 24 executable.
@@ -555,14 +643,27 @@ for file in src/*.js electron/*.js electron/*.cjs test/*.js; do node --check "$f
 
 ### Verified versus not yet verified
 
-Run in this Linux VM on December 22, 2026:
+Run in this Linux VM on December 22-23, 2026:
 
-- Desktop Node tests pass (42), including the Hub address change flow (in-window confirmation,
+- Desktop Node tests pass (49), including the Hub address change flow (in-window confirmation,
   blank token box keeps the saved token, wrong token rejected, cancel changes nothing, the old Hub
   process exits before the new one starts with the new `HUB_ORIGIN` and `RP_ID`), GitHub token
   validation and encrypted storage behavior, environment isolation, the real Hub child on loopback,
   live LAN-address rejection, backup CLI keeping 7 copies, owner detection on a real SQLite database,
-  and environment checks.
+  environment checks, the version/tray title helpers, the `--quit-existing` flag check, and the
+  installer config checks (NSIS hooks, `deleteAppDataOnUninstall: false`, generated PowerShell
+  helper).
+- The 0.1.2 NSIS installer compiled on this Linux host with the bundled `makensis` and a local Wine
+  install (`Nerdvark-Hub-Setup-0.1.2.exe`, 163.7 MB), which checks that `build/installer.nsh` is
+  accepted in both the uninstaller and installer passes. The installer could not be installed or run
+  on this Linux host; the Windows job installs it and runs the update-while-running test.
+- With a mocked Electron module and the real Hub child, `Nerdvark Hub.exe --quit-existing` exits at
+  once when no copy is running; a running copy stops its Hub child, keeps running for a plain
+  second-instance launch, and stops its Hub child and quits cleanly on `--quit-existing`. The
+  status snapshot, tray tooltip and first tray menu line showed `0.1.2`.
+- In Chromium with a fake bridge, the real `status.html`/`status.js` showed `Version 0.1.2` in the
+  top bar and kept the address-change flow working (hint, in-window confirm, cancel, wrong token,
+  confirm) with no console or page errors.
 - Hub tests pass (60, including 7 Site Updates tests for owner gate, passkey re-check, allowlist,
   zip handling, size/file limits, GitHub mock commit/build/branch-move, rollback and plain errors).
   Site build tests pass (3), Worker tests pass (5), `npm run build` produces the 15 expected files
@@ -595,7 +696,10 @@ naming the missing secret; no installer was published. No Cloudflare Pages deplo
 Windows GitHub Actions run `51197783888` (December 22, 2026, branch commit `9b1fa65`) passed every
 check step, including the publish step, and published `Nerdvark-Hub-Setup-0.1.0.exe` as release
 `hub-desktop-v0.1.0` in the private release repository. The 0.1.1 build adds the address-change
-confirmation and the real status-window address change to the installed-app smoke test.
+confirmation and the real status-window address change to the installed-app smoke test; it was
+published as `hub-desktop-v0.1.1` by run `51209783587` (branch) and run `51210959440` (`main`).
+The 0.1.2 build adds the clean-update installer hooks, the in-tray update test, and the version in
+the status window and tray tooltip.
 
 Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the private release):
 
@@ -625,4 +729,6 @@ Still not verified (needs Zach's PC, real Cloudflare/GitHub accounts and the pri
 - The tunnel token, GitHub token and pending owner setup code are protected by DPAPI for the
   Windows user on that PC. `settings.json`, the SQLite database, backups, and logs are ordinary
   user-profile files; keep the Windows account and PC secure.
-- The app is unsigned and has no auto-update. Only download it from the private release repository.
+- The app is unsigned and has no in-app update check (the release repository is private and the app
+  carries no GitHub token). Only download installers from the private release repository, and
+  install a newer `Nerdvark-Hub-Setup-<version>.exe` over the old version.

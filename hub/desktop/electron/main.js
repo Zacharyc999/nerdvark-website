@@ -36,6 +36,8 @@ import { ProcessSupervisor } from '../src/supervisor.js';
 import { applyHubSettingsSave } from '../src/settings-save.js';
 import { runBackup } from '../src/backup.js';
 import { runHubSmokeTest } from './smoke.js';
+import { requestsQuitExisting } from '../src/args.js';
+import { trayTitle } from '../src/app-info.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const iconPath = path.join(__dirname, 'assets', 'icon.png');
@@ -50,6 +52,7 @@ const argValue = (flag) => {
   return '';
 };
 const SMOKE_MODE = process.argv.includes('--smoke-test');
+const QUIT_EXISTING = requestsQuitExisting(process.argv);
 const SMOKE_REPORT = argValue('--smoke-report');
 const SMOKE_ADDRESS = 'https://hub.nerdvark.com';
 
@@ -57,6 +60,8 @@ const smokeDir = SMOKE_MODE ? fs.mkdtempSync(path.join(os.tmpdir(), 'nerdvark-hu
 
 const desktopDir = path.resolve(__dirname, '..');
 const hubRootDir = path.resolve(desktopDir, '..');
+const packageVersion = JSON.parse(fs.readFileSync(path.join(desktopDir, 'package.json'), 'utf8')).version;
+const APP_VERSION = app.getVersion();
 const profileDir = smokeDir || path.join(app.getPath('appData'), APP_FOLDER_NAME);
 fs.mkdirSync(profileDir, { recursive: true });
 // Electron needs the userData directory to exist before setPath, and this keeps
@@ -259,6 +264,7 @@ function buildSnapshot() {
   if (!tokenSaved && configured) tunnelError = 'Add the Cloudflare Tunnel token to go online.';
   return {
     appName: APP_NAME,
+    version: APP_VERSION,
     hubAddress: state.hubAddress || '',
     tunnelTokenSaved: tokenSaved,
     siteGithubTokenSaved: Boolean(state.siteGithubToken),
@@ -344,9 +350,10 @@ function updateTrayMenu() {
   if (!tray) return;
   const snapshot = buildSnapshot();
   const statusLine = snapshot.overall;
-  tray.setToolTip(`${APP_NAME}: ${statusLine}`);
+  const title = trayTitle({ appName: APP_NAME, version: APP_VERSION, status: statusLine });
+  tray.setToolTip(title);
   const template = [
-    { label: `${APP_NAME}: ${statusLine}`, enabled: false },
+    { label: title, enabled: false },
     { label: 'Open Nerdvark Hub', click: () => showStatusWindow() },
     {
       label: 'Open Hub',
@@ -901,8 +908,19 @@ ipcMain.handle('hub:copy-owner-code', () => {
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else if (QUIT_EXISTING) {
+  // The installer launches "Nerdvark Hub.exe --quit-existing" to stop a running
+  // copy. If this process got the lock, no copy was running; just exit.
+  app.exit(0);
 } else {
-  app.on('second-instance', () => showStatusWindow());
+  app.on('second-instance', (_event, commandLine) => {
+    if (requestsQuitExisting(commandLine)) {
+      quitting = true;
+      app.quit();
+      return;
+    }
+    showStatusWindow();
+  });
 
   app.whenReady().then(async () => {
     const encryptionBackend = {
@@ -958,6 +976,9 @@ if (!app.requestSingleInstanceLock()) {
           getStatusWindow: () => statusWindow,
           getSnapshot: buildSnapshot,
           getTrayLabels: () => currentTrayLabels,
+          getTrayTooltip: () => (tray ? tray.getToolTip() : ''),
+          appVersion: APP_VERSION,
+          packageVersion,
           getHubInfo: () => {
             const env = hubRuntime.env();
             return {

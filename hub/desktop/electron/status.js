@@ -81,6 +81,9 @@
   function render() {
     if (!snapshot) return;
 
+    const versionBox = $('app-version');
+    if (versionBox) versionBox.textContent = snapshot.version ? `Version ${snapshot.version}` : '';
+
     const hubBadge = $('hub-badge');
     hubBadge.textContent = snapshot.hub.label;
     hubBadge.className = badgeClass(snapshot.hub.ok, snapshot.configured && snapshot.hub.process === 'running');

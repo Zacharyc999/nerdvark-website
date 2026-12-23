@@ -1651,8 +1651,14 @@ Node install, no admin password, and no router port forward.
   with Windows** checkbox, **Quit**. Closing the window hides to tray; **Quit** stops children.
 - **Backups:** **Backup now** runs the existing `hub/server/src/backup-cli.js` with the bundled Node and
   keeps the newest 7 files in `%APPDATA%\Nerdvark Hub\backups`.
+- **Version display:** the status window top bar shows `Version 0.1.2`; the tray tooltip and first
+  tray menu line show `Nerdvark Hub 0.1.2: Online` (or the current status).
 - **Installer:** per-user NSIS at `%LOCALAPPDATA%\Programs\Nerdvark Hub\`, desktop and Start Menu
   shortcuts, unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`), uninstall keeps `%APPDATA%\Nerdvark Hub`.
+  Installing a newer version stops the running app (clean `--quit-existing` quit for 0.1.2 and
+  newer, forced stop when needed), uninstalls the old version, removes the old files and installs
+  the new version in the same folder. `%APPDATA%\Nerdvark Hub` is kept. There is no in-app update
+  check because the release repository is private and the app carries no GitHub token.
 - **Full runbook:** `hub/desktop/README.md` has the complete steps, troubleshooting, architecture,
   and test details.
 
@@ -1673,7 +1679,7 @@ installer and then fails with a clear message naming the missing secret.
    paste it into chat.
 4. Run `.github/workflows/hub-desktop-windows.yml` (push under `hub/desktop/`, or **Actions** → **Hub
    Desktop (Windows)** → **Run workflow**). After all checks, the last step publishes
-   `Nerdvark-Hub-Setup-0.1.1.exe` to release tag `hub-desktop-v0.1.1` in the private repository using
+   `Nerdvark-Hub-Setup-0.1.2.exe` to release tag `hub-desktop-v0.1.2` in the private repository using
    `gh` with that token.
 5. Download the installer from the private repository's **Releases** page while signed in as Zach.
    For anyone else, add them as a collaborator on the private release repository or send the file
@@ -1716,13 +1722,14 @@ or `Could not upload installer`. If the repository is empty, the publish step fi
 
 ### Install, connect, and create the owner account
 
-1. Run `Nerdvark-Hub-Setup-0.1.1.exe` from the private release. It is unsigned: SmartScreen may show
+1. Run `Nerdvark-Hub-Setup-0.1.2.exe` from the private release. It is unsigned: SmartScreen may show
    **Windows protected your PC** → **More info** → **Run anyway** (only for the private-release file).
    The per-user install needs no admin password and creates desktop and Start Menu shortcuts. Launch
    **Nerdvark Hub**.
 2. In the status window, paste the tunnel token and enter the Hub address `https://hub.nerdvark.com`
    (or `hub.nerdvark.com`). Click **Save settings**. Wait up to about 20 seconds for Hub **Healthy**
-   and Tunnel **Online** and the tray line `Nerdvark Hub: Online`.
+   and Tunnel **Online** and the tray line `Nerdvark Hub 0.1.2: Online`. The status window top bar
+   shows `Version 0.1.2`.
 3. While no owner exists, the **Owner setup code** panel shows a 48-character hex code. Click **Copy
    setup code**. Open `https://hub.nerdvark.com`, choose **Create account**, enter a username, paste
    the code in the **Owner setup code** field, and press **Create account with a passkey**. Complete
@@ -1738,9 +1745,26 @@ or `Could not upload installer`. If the repository is empty, the publish step fi
 6. Leave **Start with Windows** checked (default) if the Hub should start hidden in the tray at
    sign-in. Closing the window keeps the app in the tray; tray **Quit** stops the Hub and tunnel.
 
+### Updating the desktop app
+
+1. In the private repository `Zacharyc999/nerdvark-hub-desktop-releases`, open **Releases** and
+   download `Nerdvark-Hub-Setup-<version>.exe` (current: `Nerdvark-Hub-Setup-0.1.2.exe`, tag
+   `hub-desktop-v0.1.2`). The app has no in-app update check because the repository is private.
+2. Run the installer. It does not matter whether Nerdvark Hub is open, in the tray, or closed. For
+   SmartScreen choose **More info** → **Run anyway** (private-release file only).
+3. Setup stops the running app: 0.1.2 and newer close cleanly via `Nerdvark Hub.exe --quit-existing`
+   (up to 8 seconds); older versions and leftover bundled processes are force-stopped. If a process
+   still cannot be stopped, setup stops with a message before changing any file.
+4. Setup uninstalls the old version silently, clears the old install folder, and installs the new
+   version in the same folder. Leave **Run Nerdvark Hub** checked on the last page and click
+   **Finish**.
+5. Check `Version 0.1.2` in the status window top bar and `Nerdvark Hub 0.1.2: Online` in the tray,
+   with Hub **Healthy**, Tunnel **Online**, and the same owner account and data.
+
 ### Checks after setup
 
-- App shows Hub **Healthy** and Tunnel **Online**; tray shows `Nerdvark Hub: Online`.
+- App shows Hub **Healthy** and Tunnel **Online**; tray shows `Nerdvark Hub 0.1.2: Online`; the
+  status window top bar shows `Version 0.1.2`.
 - `https://hub.nerdvark.com/healthz` returns JSON with `"ok":true`; `serverKeys` lists names only.
 - On the PC, `http://127.0.0.1:8787/healthz` returns `"ok":true`. From another device on the same
   LAN, `http://<PC-LAN-IP>:8787/healthz` must fail (loopback only, no LAN exposure).
@@ -1795,12 +1819,14 @@ for the new Hub site modules; staging `hub/server/{src,public,package.json,node_
 `hub/desktop/runtime/hub`; downloading and SHA-256/version checking Node
 24.24.0 and cloudflared 2026.12.2; starting the staged Hub with bundled `node.exe` on 127.0.0.1:8787
 and checking `/healthz`; LAN-unreachable checks on every non-loopback IPv4 address; unpackaged
-Electron smoke; NSIS build; silent install plus resource/shortcut checks; installed-app
-`--smoke-test --smoke-report` (now including GitHub token save/clear through the preload bridge);
-upgrade over the installed app; silent uninstall with shortcut removal and kept `%APPDATA%\Nerdvark
-Hub`; then the non-PR private-release publish step. It never uses `actions/upload-artifact`. The full
-existing Hub suite (60 tests including the new Site Updates tests) was run in the Linux VM, not in
-this Windows job.
+Electron smoke; NSIS build; silent install plus resource, shortcut and uninstall-entry version
+checks; an update-while-running check (tray app plus a locked bundled `node.exe` and a stale file are
+cleared, the app stays in the same folder, data is kept); installed-app `--smoke-test --smoke-report`
+(including the version in the status window, tray tooltip and snapshot, the address-change flow, and
+GitHub token save/clear through the preload bridge); silent uninstall while the app is running, with
+shortcut and uninstall-entry removal and kept `%APPDATA%\Nerdvark Hub`; then the non-PR
+private-release publish step. It never uses `actions/upload-artifact`. The full existing Hub suite
+(60 tests including the new Site Updates tests) was run in the Linux VM, not in this Windows job.
 
 Local VM results (December 22, 2026): desktop tests pass (33 tests: settings including GitHub token
 validation, secure store including GitHub token encryption, owner code, environment including token
@@ -1906,7 +1932,7 @@ These match `hub/desktop/README.md` Parts A–I:
    create a fine-grained token for that repository with **Contents: Read and write** (Metadata
    read-only automatic); add it as the `HUB_DESKTOP_RELEASE_TOKEN` Actions secret in
    `Zacharyc999/nerdvark-website`; run **Actions** → **Hub Desktop (Windows)** → **Run workflow**;
-   download `Nerdvark-Hub-Setup-0.1.1.exe` from the private repo's **Releases**.
+   download `Nerdvark-Hub-Setup-0.1.2.exe` from the private repo's **Releases**.
 2. **Cloudflare zone:** add `nerdvark.com` to Cloudflare (Free plan); compare and add any missing
    website/email/verification DNS records at Porkbun; at Porkbun replace nameservers with the exact
    Cloudflare pair; wait for **Active**; confirm `https://nerdvark.com` still loads.

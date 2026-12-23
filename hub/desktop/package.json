@@ -1,7 +1,7 @@
 {
   "name": "nerdvark-hub-desktop",
   "productName": "Nerdvark Hub",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Nerdvark Hub desktop app for Windows: runs the Hub on localhost and connects it through a private Cloudflare Tunnel.",
   "author": "Nerdvark",
